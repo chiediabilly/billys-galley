@@ -85,6 +85,13 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--gc-lamp); o
 .gc-steam i:nth-child(2) { left: 10px; animation-delay: 1.3s; }
 .gc-steam i:nth-child(3) { left: -9px; animation-delay: 2.6s; }
 
+/* a placemat tab per person, over the check */
+.gc-mats { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+.gc-mats:empty { display: none; }
+.gc-mats button { min-height: 40px; max-width: 100%; padding: 6px 14px; border-radius: 10px 10px 4px 4px; border: 1px solid rgba(201, 211, 212, .45);
+  background: var(--gc-room-2); font-size: .9rem; overflow-wrap: anywhere; }
+.gc-mats button[aria-pressed="true"] { background: var(--gc-cream); border-color: var(--gc-cream); color: var(--gc-ink); font-weight: 700; }
+
 /* the chrome edge of the counter */
 .gc-scroll { position: relative; flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 24px;
   border-top: 7px solid; border-image: var(--gc-chrome) 1; background: linear-gradient(#0d2b29, var(--gc-room)); }

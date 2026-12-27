@@ -4,19 +4,26 @@ export const esc = (v) =>
   String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 /** What to draw, and what changed since the last paint. */
-export function checkModel(state, prev) {
+export function checkModel(state, prev, seat = null) {
+  const names = (state.profile?.table ?? []).map((p) => (p.kind === "me" ? state.profile.name || p.name : p.name));
+  // One person's placemat: their lines and their own total. A name no longer there shows everybody.
+  const mine = names.length > 1 && names.includes(seat) ? seat : null;
   const many = (state.profile?.table?.length ?? 0) > 1;
   const before = prev && new Map(prev.check.lines.map((l) => [l.id, l]));
-  const rows = state.check.lines.map((l) => {
+  const lines = mine ? state.check.lines.filter((l) => l.who === mine) : state.check.lines;
+  const rows = lines.map((l) => {
     const old = before?.get(l.id);
     return {
       ...l,
-      who: many ? l.who : "",
+      who: many && !mine ? l.who : "",
       fresh: !!before && !old,
       redone: !!old && old.kcal !== l.kcal,
     };
   });
-  return { rows, totals: state.check.totals };
+  if (!mine) return { rows, totals: state.check.totals };
+  const totals = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
+  for (const l of lines) for (const k of Object.keys(totals)) totals[k] += l[k] ?? 0;
+  return { rows, totals, seat: mine };
 }
 
 const macros = (o) => [["Protein", o.protein], ["Carbs", o.carbs], ["Fat", o.fat]];
@@ -41,7 +48,7 @@ export function checkHTML(model, { open = false } = {}) {
   const head = `<header class="gc-head"><h2>Guest check</h2><span>calories are rough</span></header>`;
   const foot = `<p class="gc-due">Amount due: somebody set the table</p>`;
   if (!model.rows.length)
-    return `${head}<p class="gc-empty">Nothing on the check. Say what you're about to eat.</p>${foot}`;
+    return `${head}<p class="gc-empty">${model.seat ? `Nothing on ${esc(model.seat)}'s check.` : "Nothing on the check."} Say what you're about to eat.</p>${foot}`;
   const t = model.totals;
   // With a "?" on the check the total is only part of it, and says so.
   const unknown = model.rows.filter((r) => r.kcal == null).length;
@@ -55,6 +62,14 @@ export function checkHTML(model, { open = false } = {}) {
     : `<div class="gc-total">${row}</div>`;
   return `${head}<ol class="gc-lines">${model.rows.map(rowHTML).join("")}</ol>
 ${total}${foot}`;
+}
+
+/** A placemat tab per person, only when more than one is at the table. Names only: nobody is compared. */
+export function placematsHTML(people, seat) {
+  if (people.length < 2) return "";
+  const tab = (name, label) =>
+    `<button type="button" data-seat="${esc(name)}" aria-pressed="${name === (seat ?? "")}">${esc(label)}</button>`;
+  return tab("", "Everybody") + people.map((n) => tab(n, n)).join("");
 }
 
 /** The check he is already writing when a stranger walks in. Nobody's: it never reaches the server. */

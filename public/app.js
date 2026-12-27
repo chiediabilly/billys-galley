@@ -1,6 +1,6 @@
 // The counter: hold and talk, or type. Ties Billy (billy.js) and setup (setup.js) to the server.
 // Both of those may be missing; the counter works without them.
-import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, lineSheetHTML, claimSheetHTML, SAMPLE } from "./check.js";
+import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, lineSheetHTML, claimSheetHTML, placematsHTML, SAMPLE } from "./check.js";
 import { showSign, forgetSign, tellAllergy } from "./sign.js";
 
 export const MAX_MS = 14500; // the server refuses more than 15 s
@@ -60,7 +60,7 @@ async function boot() {
     form: $("gc-form"), input: $("gc-input"), send: $("gc-send"), lunch: $("gc-lunch"), four: $("gc-four"),
     table: $("gc-table"), overlay: $("gc-setup"), host: $("gc-setup-host"), skip: $("gc-skip"), brass: $("gc-brass"),
     chest: $("gc-chest"), fridge: $("gc-fridge"),
-    carbon: $("gc-carbon"), undo: $("gc-undo"), sheet: $("gc-sheet"), card: $("gc-card"),
+    carbon: $("gc-carbon"), mats: $("gc-mats"), undo: $("gc-undo"), sheet: $("gc-sheet"), card: $("gc-card"),
     stage: $("gc-stage"), ding: $("gc-ding"), bug: $("gc-bug"), sign: document.querySelector(".gc-sign"),
   };
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -239,12 +239,13 @@ async function boot() {
 
   /* ---------- paint ---------- */
   let painted = false;
-  const MET = "gc-met", MACROS = "gc-macros";
+  const MET = "gc-met", MACROS = "gc-macros", SEAT = "gc-seat";
   const keep = {
     get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
     set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
   };
   let open = keep.get(MACROS) === "1";
+  let seat = keep.get(SEAT); // whose placemat is up; null is everybody
   el.paper.classList.toggle("gc-open", open);
   el.paper.addEventListener("click", (e) => {
     const more = e.target.closest(".gc-more");
@@ -258,7 +259,12 @@ async function boot() {
     stopSample();
     const prev = state;
     state = next;
-    const model = checkModel(next, prev);
+    const names = peopleNow();
+    // Something written for somebody else: everybody's check, so it is seen.
+    const elsewhere = prev && seat && next.check.lines.some((l) => l.who !== seat && !prev.check.lines.some((p) => p.id === l.id));
+    if (seat && (elsewhere || !names.includes(seat))) sit(null);
+    paintMats();
+    const model = checkModel(next, prev, seat);
     el.paper.innerHTML = checkHTML(model, { open });
     const dinnerChanged = JSON.stringify(prev?.dinner) !== JSON.stringify(next.dinner);
     if (dinnerChanged) el.rail.innerHTML = dinnerHTML(next.dinner, painted ? (prev?.dinner ?? undefined) : null);
@@ -279,7 +285,7 @@ async function boot() {
         const was = prev?.check.lines.find((l) => l.id === r.id);
         roll(line(r.id)?.querySelector(".gc-num b"), was?.kcal ?? 0, r.kcal);
       }
-      if (prev) roll(el.paper.querySelector(".gc-total b"), prev.check.totals.kcal, next.check.totals.kcal);
+      if (prev) roll(el.paper.querySelector(".gc-total b"), checkModel(prev, null, seat).totals.kcal, model.totals.kcal);
     }
     if (changed) {
       if (changed.fresh) feed();
@@ -295,6 +301,22 @@ async function boot() {
     painted = true;
     openChest(next.chest);
   }
+
+  /* ---------- placemats ---------- */
+  function sit(name) {
+    seat = name || null;
+    keep.set(SEAT, seat);
+  }
+  function paintMats() {
+    el.mats.innerHTML = placematsHTML(peopleNow(), seat);
+  }
+  el.mats.addEventListener("click", (e) => {
+    const tab = e.target.closest("[data-seat]");
+    if (!tab) return;
+    sit(tab.dataset.seat);
+    paintMats();
+    el.paper.innerHTML = checkHTML(checkModel(state, state, seat), { open });
+  });
 
   /* ---------- first laugh: he is already at work, then slides you a blank one ---------- */
   let sample = 0;
@@ -317,7 +339,7 @@ async function boot() {
     // The sample leaves as a copy, so the real check is there for a finger straight away.
     const gone = el.paper.cloneNode(true);
     stopSample();
-    el.paper.innerHTML = checkHTML(checkModel(state, state), { open });
+    el.paper.innerHTML = checkHTML(checkModel(state, state, seat), { open });
     keep.set(MET, "1");
     showSign();
     if (!calm.matches && el.paper.animate) {
@@ -508,7 +530,7 @@ async function boot() {
 
   /** A line of words to him, typed or tapped. */
   const tell = (text) => order(() =>
-    talk({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) }, "Hang on..."));
+    talk({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, ...(seat ? { who: seat } : {}) }) }, "Hang on..."));
   el.fridge.addEventListener("click", () => { unlock(); tell("I'm at the fridge"); });
 
   /* ---------- hold to talk ---------- */
@@ -566,6 +588,7 @@ async function boot() {
       const blob = new Blob(chunks, { type: recorder.mimeType || type });
       const form = new FormData();
       form.append("audio", blob, blob.type.includes("mp4") ? "take.mp4" : "take.webm");
+      if (seat) form.append("who", seat);
       order(() => talk({ method: "POST", body: form }, "Hang on, I'm listening back..."));
     };
     const broke = () => {
@@ -666,6 +689,7 @@ async function boot() {
       el.input.value = "";
       store.set("");
       keep.set(MET, null);
+      sit(null);
       forgetSign();
       apply(next);
       play("tear");

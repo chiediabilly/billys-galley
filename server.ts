@@ -207,10 +207,10 @@ export function createApp(options: Options = {}) {
     return { ...answer, act: "eat", lines: [food], say };
   }
 
-  async function think(text: string, visit: Visit, fact: string | null, low: boolean, table: string | null = null): Promise<Answer> {
+  async function think(text: string, visit: Visit, fact: string | null, low: boolean, table: string | null = null, seat: string | null = null): Promise<Answer> {
     if (!gateway) return cannedAnswer(text, visit);
     const story = !low && !fact && visit.tampaDay !== visit.day && visit.tampa < TAMPA.length;
-    const system = prompt(visit, clockOf(visit), fact, low, story, table);
+    const system = prompt(visit, clockOf(visit), fact, low, story, table, seat);
     const plain = plainFood(text);
     const food = plain ?? namedFood(text);
     let first: Answer | null = null;
@@ -292,12 +292,18 @@ export function createApp(options: Options = {}) {
   }
 
   // ---- what an answer does to the check ----
-  function apply(visit: Visit, answer: Answer, heard: string, low: boolean): { say: string; mood: Mood } {
+  function apply(visit: Visit, answer: Answer, heard: string, low: boolean, seat: string | null = null): { say: string; mood: Mood } {
     const at = clockOf(visit);
     // The customer is always «you», whatever the model calls them; anybody else keeps their name.
     const self = visit.profile?.name || "you";
+    // At a placemat, food that is nobody else's by name is theirs.
+    const eater = (who: string) => {
+      const unnamed = /^(the )?(customer|user|speaker|you|me|i)$/i.test(who);
+      if (seat && (unnamed || (who === self && !words(heard).some((w) => words(self).includes(w))))) return seat;
+      return unnamed ? self : who;
+    };
     const clean = (food: Answer["lines"][number]) => roundFood({
-      ...food, what: withoutPlace(foodName(food.what, heard)), who: /^(the )?(customer|user|speaker|you|me|i)$/i.test(food.who) ? self : food.who,
+      ...food, what: withoutPlace(foodName(food.what, heard)), who: eater(food.who),
     });
     const table = placeOf(heard);
     let { say, mood } = answer;
@@ -307,7 +313,8 @@ export function createApp(options: Options = {}) {
     let numbered: (number | null)[] = [];
     // A correction first, so "the last line" means the one already there.
     if (answer.act === "fix" || (answer.act === "eat" && answer.id !== null && answer.factor !== null)) {
-      const line: Line | undefined = answer.id === null ? visit.lines.at(-1) : visit.lines.find((l) => l.id === answer.id);
+      const line: Line | undefined = answer.id !== null ? visit.lines.find((l) => l.id === answer.id)
+        : visit.lines.findLast((l) => !seat || l.who === seat) ?? visit.lines.at(-1);
       const f = answer.factor;
       if (!line) {
         if (answer.id !== null) { say = LINES.whichOne; mood = "suspicious"; }
@@ -374,18 +381,19 @@ export function createApp(options: Options = {}) {
   const remember = (visit: Visit, say: string) => { visit.said = [...visit.said, say].slice(-6); };
 
   // ---- routes ----
-  async function readTalk(req: Request): Promise<{ text: string } | { audio: File }> {
+  async function readTalk(req: Request): Promise<({ text: string } | { audio: File }) & { who?: unknown }> {
     if (Number(req.headers.get("content-length") ?? 0) > MAX_BYTES + 100_000) throw new Refusal(413, "too big", LINES.tooBig);
     if (req.headers.get("content-type")?.includes("multipart/form-data")) {
-      const audio = (await req.formData().catch(() => null))?.get("audio");
+      const form = await req.formData().catch(() => null);
+      const audio = form?.get("audio");
       if (!(audio instanceof File) || !audio.size) throw new Refusal(400, "no audio", LINES.empty);
       if (audio.size > MAX_BYTES) throw new Refusal(413, "too big", LINES.tooBig);
-      return { audio };
+      return { audio, who: form?.get("who") };
     }
-    const body = (await req.json().catch(() => null)) as { text?: unknown } | null;
+    const body = (await req.json().catch(() => null)) as { text?: unknown; who?: unknown } | null;
     const text = typeof body?.text === "string" ? whole(body.text.trim()) : "";
     if (!text) throw new Refusal(400, "nothing said", LINES.empty);
-    return { text };
+    return { text, who: body?.who };
   }
 
   const yesterdayOf = (id: string, visit: Visit) => stateOf(id, visit).yesterday?.lines ?? [];
@@ -544,6 +552,9 @@ export function createApp(options: Options = {}) {
   async function talk(req: Request, id: string) {
     const input = await readTalk(req);
     still(id);
+    // Whose placemat was tapped before talking.
+    const seat = typeof input.who === "string" && input.who ? input.who : null;
+    if (seat && !people(load(id).profile).includes(seat)) throw new Refusal(400, "bad seat", LINES.badRequest);
     if ("text" in input && USUAL.test(input.text)) return usual(id, input.text);
     const paid = caps.take(id, now());
     let heard: string;
@@ -575,14 +586,14 @@ export function createApp(options: Options = {}) {
     const cold = trouble ? null : await fridge(heard, earlier, paid);
     const answer: Answer | null = trouble ? null : cold ? { ...napkins, mood: cold.mood, say: cold.say }
       : asksAboutChest(heard) ? napkins
-      : paid ? await think(heard, earlier, fact, low, placeOf(heard)) : cannedAnswer(heard, earlier);
+      : paid ? await think(heard, earlier, fact, low, placeOf(heard), seat) : cannedAnswer(heard, earlier);
 
     // Loaded again after the waiting, so a turn that finished meanwhile is kept.
     still(id);
     const visit = load(id);
     const had = JSON.stringify(visit.lines);
-    const result = cold ?? (answer ? apply(visit, answer, heard, low) : { say: LINES.starving, mood: "soft" as Mood });
-    if (cold?.line) visit.lines.push({ id: visit.nextId++, at: clockOf(visit), was: null, who: visit.profile?.name || "you", ...cold.line });
+    const result = cold ?? (answer ? apply(visit, answer, heard, low, seat) : { say: LINES.starving, mood: "soft" as Mood });
+    if (cold?.line) visit.lines.push({ id: visit.nextId++, at: clockOf(visit), was: null, who: seat ?? (visit.profile?.name || "you"), ...cold.line });
     visit.fridge = cold?.waiting ?? false;
     // Something new on the check: an undo from before it would take that away too.
     if (JSON.stringify(visit.lines) !== had) visit.undo = null;
