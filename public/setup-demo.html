@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Billy's setup, on its own</title>
+<link rel="stylesheet" href="setup.css">
+<style>
+  html, body { margin: 0; background: #071a1c; color: #f6ecd2; font: 1rem/1.4 system-ui, sans-serif; }
+  main { padding: calc(16px + env(safe-area-inset-top)) 16px; }
+  button { font: inherit; min-height: 44px; padding: 0 16px; margin: 0 8px 8px 0; border-radius: 10px; border: 0; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+</head>
+<body ontouchstart="">
+<main>
+  <button id="fresh">New customer</button><button id="edit" disabled>Change my order</button>
+  <p id="said"></p>
+  <pre id="out"></pre>
+</main>
+<div id="setup"></div>
+<script type="module">
+  import { openSetup } from "./setup.js";
+  const el = document.getElementById("setup");
+  const edit = document.getElementById("edit");
+  let profile = null;
+  const open = (current) => openSetup(el, {
+    profile: current,
+    speak: (text) => { document.getElementById("said").textContent = "Billy says: " + text; },
+    onDone: (p) => { profile = p; edit.disabled = false; document.getElementById("out").textContent = JSON.stringify(p, null, 2); },
+  });
+  document.getElementById("fresh").onclick = () => open(null);
+  edit.onclick = () => open(profile);
+  open(null);
+</script>
+</body>
+</html>

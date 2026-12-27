@@ -1,0 +1,345 @@
+// Setup: Billy takes your order in five steps.
+// openSetup(el, {profile, onDone(profile), speak(text)}) -> {close()}
+
+const DRAFT_KEY = "su-draft";
+const STEPS = 5;
+const MAX_STOOLS = 7;
+
+export const PLATES = [
+  ["Burgers", "🍔"], ["Tacos", "🌮"], ["Pizza", "🍕"], ["Spaghetti and meatballs", "🍝"],
+  ["Chicken and rice", "🍗"], ["Pancakes", "🥞"], ["Eggs and toast", "🍳"], ["Mac and cheese", "🧀"],
+  ["Tomato soup and grilled cheese", "🥪"], ["Stir-fry", "🥦"], ["Burritos", "🌯"], ["Salmon and potatoes", "🐟"],
+  ["Big salad", "🥗"], ["Ramen", "🍜"], ["Curry", "🍛"], ["Hot dogs", "🌭"],
+];
+export const ALLERGIES = ["peanuts", "tree nuts", "dairy", "eggs", "gluten", "shellfish", "fish", "soy", "sesame"];
+export const NEVERS = ["mushrooms", "onions", "olives", "spicy food", "pork", "beef", "seafood"];
+const LOUD = [["easy", "Easy"], ["loud", "Loud"], ["newyork", "New York"]];
+
+const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+const person = (name, kind) => ({ name, kind, nevers: [] });
+
+export function demoProfile() {
+  return {
+    name: "Sam",
+    table: [person("Sam", "me"), person("Robin", "adult"), person("Pip", "kid"), person("Dot", "kid")],
+    plates: ["Burgers", "Tacos", "Spaghetti and meatballs", "Chicken and rice", "Pancakes", "Tomato soup and grilled cheese"],
+    allergies: ["peanuts"],
+    nevers: ["mushrooms"],
+    loud: "loud",
+    checkAfterHours: 4,
+    dinnerAt: "16:00",
+    tz: localZone(),
+  };
+}
+
+const words = (text) => String(text || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+const unique = (list) => [...new Set(list)];
+
+function draftFrom(p) {
+  const table = p?.table || [];
+  return {
+    step: 0,
+    name: p?.name || "",
+    me: table[0]?.nevers || [],
+    stools: table.slice(1).map((s) => ({ name: s.name, kind: s.kind, nevers: s.nevers || [] })),
+    plates: [...(p?.plates || [])],
+    allergies: [...(p?.allergies || [])],
+    nevers: [...(p?.nevers || [])],
+    extraAllergy: "",
+    extraNever: "",
+    loud: p?.loud || "loud",
+    checkAfterHours: p?.checkAfterHours || 4,
+    dinnerAt: p?.dinnerAt || "16:00",
+  };
+}
+
+export function buildProfile(d) {
+  const name = d.name.trim() || "Stranger";
+  const stools = d.stools.map((s, i) => ({
+    name: s.name.trim() || `${s.kind === "kid" ? "Kid" : "Guest"} ${i + 1}`,
+    kind: s.kind,
+    nevers: s.nevers || [],
+  }));
+  return {
+    name,
+    table: [{ name, kind: "me", nevers: d.me || [] }, ...stools],
+    plates: d.plates.length ? [...d.plates] : demoProfile().plates,
+    allergies: unique([...d.allergies, ...words(d.extraAllergy)]),
+    nevers: unique([...d.nevers, ...words(d.extraNever)]),
+    loud: d.loud,
+    checkAfterHours: d.checkAfterHours,
+    dinnerAt: d.dinnerAt || "16:00",
+    tz: localZone(),
+  };
+}
+
+const QUESTIONS = [
+  "What do I call you?",
+  "Who's at the table?",
+  "What do you actually eat?",
+  "What never hits the plate?",
+  "How loud do you want me?",
+];
+
+// What Billy says about the answer to step i.
+function reaction(i, d) {
+  if (i === 0) {
+    const n = d.name.trim();
+    return n ? `${n}. Fine. I've yelled worse.` : "No name? You're Stranger.";
+  }
+  if (i === 1) {
+    const n = d.stools.length;
+    if (!n) return "Party of one. More elbow room.";
+    return n === 1 ? "Two of you. Cozy. Disgusting." : `${n + 1} mouths. I'm gonna need a bigger pan.`;
+  }
+  if (i === 2) {
+    const n = d.plates.length;
+    if (!n) return "Nothing? Then you eat what I make.";
+    if (n < 3) return "That's a short menu, pal.";
+    return n > 8 ? "You eat like a sailor. Good." : "Now that's a menu.";
+  }
+  if (i === 3) {
+    const a = unique([...d.allergies, ...words(d.extraAllergy)]).length;
+    const n = unique([...d.nevers, ...words(d.extraNever)]).length;
+    if (a) return "Allergy. Got it. That never leaves my kitchen.";
+    return n ? "Picky. I wrote it down anyway." : "You'll eat anything. I like that.";
+  }
+  if (d.loud === "easy") return "Easy. I'll use my library voice.";
+  return d.loud === "newyork" ? "NEW YORK! Now you're talkin'!" : "Loud. The regular.";
+}
+
+function h(tag, attrs = {}, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) node.setAttribute(k, v === true ? "" : v);
+  }
+  node.append(...kids.filter((c) => c != null && c !== false));
+  return node;
+}
+
+function loadStyles() {
+  const href = new URL("setup.css", import.meta.url).href;
+  if ([...document.styleSheets].some((s) => s.href === href)) return;
+  if (document.querySelector("link[data-su]")) return;
+  document.head.append(h("link", { rel: "stylesheet", href, "data-su": true }));
+}
+
+function readDraft() {
+  try { return JSON.parse(sessionStorage.getItem(DRAFT_KEY)); } catch { return null; }
+}
+
+export function openSetup(el, { profile = null, onDone = () => {}, speak = () => {} } = {}) {
+  loadStyles();
+  const d = (!profile && readDraft()) || draftFrom(profile);
+  let finished = false;
+
+  const save = () => {
+    if (profile) return;
+    try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(d)); } catch { /* private mode */ }
+  };
+  const say = (text) => { try { Promise.resolve(speak(text)).catch(() => {}); } catch { /* voice is a bonus */ } };
+
+  const back = h("button", { type: "button", class: "su-btn su-back", "aria-label": "Back", onclick: () => go(d.step - 1) }, "‹");
+  const skip = h("button", { type: "button", class: "su-btn su-skip", onclick: () => finish(profile || demoProfile()) },
+    profile ? "Never mind" : "Just feed me");
+  const rail = h("ol", { class: "su-rail", "aria-hidden": "true" },
+    ...Array.from({ length: STEPS }, (_, i) => h("li", { class: "su-stub" }, h("span", {}, String(i + 1)))));
+  const count = h("p", { class: "su-count" });
+  const react = h("p", { class: "su-react", "aria-live": "polite" });
+  const ask = h("h2", { class: "su-ask", tabindex: "-1", id: "su-ask" });
+  const pane = h("div", { class: "su-pane" });
+  const scroll = h("div", { class: "su-scroll" }, h("div", { class: "su-bubble" }, react, ask), pane);
+  const next = h("button", { type: "submit", class: "su-btn su-next" });
+  const form = h("form", { class: "su-root", role: "dialog", "aria-modal": "true", "aria-labelledby": "su-ask", novalidate: true },
+    h("header", { class: "su-top" }, back, h("p", { class: "su-sign" }, "Billy's Galley"), skip),
+    h("div", { class: "su-rail-wrap" }, rail, count),
+    scroll,
+    h("footer", { class: "su-foot" }, next));
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (d.step < STEPS - 1) go(d.step + 1);
+    else finish(buildProfile(d), reaction(STEPS - 1, d));
+  });
+  form.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && d.step > 0) go(d.step - 1);
+  });
+  form.addEventListener("touchstart", () => {}, { passive: true }); // lets :active show on iPhone
+
+  // A toggle that redraws nothing: it flips its own pressed state.
+  function toggle(list, value, cls, ...kids) {
+    const b = h("button", { type: "button", class: `su-btn ${cls}`, "aria-pressed": String(list.includes(value)) }, ...kids);
+    b.addEventListener("click", () => {
+      const at = list.indexOf(value);
+      if (at < 0) list.push(value); else list.splice(at, 1);
+      b.setAttribute("aria-pressed", String(at < 0));
+      react.textContent = reaction(d.step, d);
+      save();
+    });
+    return b;
+  }
+
+  function field(label, value, oninput, extra = {}) {
+    const input = h("input", { class: "su-input", type: "text", value, maxlength: "40", autocomplete: "off", enterkeyhint: "next", ...extra });
+    input.addEventListener("input", () => { oninput(input.value); save(); });
+    return h("label", { class: "su-field" }, h("span", { class: "su-label" }, label), input);
+  }
+
+  const views = [
+    () => [field("Your name", d.name, (v) => { d.name = v; }, { autocapitalize: "words", placeholder: "Say it or type it" })],
+
+    function table() {
+      const list = h("ul", { class: "su-stools" });
+      const add = h("button", { type: "button", class: "su-btn su-add" }, "Pull up a stool");
+      const sync = () => {
+        add.hidden = d.stools.length >= MAX_STOOLS;
+        react.textContent = reaction(1, d);
+        save();
+      };
+      const row = (s) => {
+        const kind = h("button", { type: "button", class: "su-btn su-kind" });
+        const label = () => {
+          kind.textContent = s.kind === "kid" ? "Kid" : "Grown-up";
+          kind.setAttribute("aria-label", `${kind.textContent}. Tap to change`);
+        };
+        label();
+        kind.addEventListener("click", () => { s.kind = s.kind === "kid" ? "adult" : "kid"; label(); save(); });
+        const input = h("input", { class: "su-input", type: "text", value: s.name, maxlength: "40", placeholder: "Name", "aria-label": "Name", autocapitalize: "words", autocomplete: "off" });
+        input.addEventListener("input", () => { s.name = input.value; save(); });
+        const li = h("li", { class: "su-stool" }, h("span", { class: "su-seat", "aria-hidden": "true" }), input, kind);
+        li.append(h("button", { type: "button", class: "su-btn su-remove", "aria-label": "Remove this stool", onclick: () => {
+          d.stools.splice(d.stools.indexOf(s), 1);
+          li.remove();
+          sync();
+        } }, "×"));
+        return li;
+      };
+      list.append(...d.stools.map(row));
+      add.addEventListener("click", () => {
+        const s = { name: "", kind: "adult", nevers: [] };
+        d.stools.push(s);
+        const li = row(s);
+        li.classList.add("su-pulled");
+        list.append(li);
+        sync();
+        li.querySelector("input").focus();
+      });
+      add.hidden = d.stools.length >= MAX_STOOLS;
+      const me = h("div", { class: "su-stool su-me" }, h("span", { class: "su-seat", "aria-hidden": "true" }),
+        h("span", { class: "su-myname" }, d.name.trim() || "Stranger"), h("span", { class: "su-you" }, "you"));
+      return [me, list, add];
+    },
+
+    () => [h("div", { class: "su-plates" }, ...PLATES.map(([name, food]) =>
+      toggle(d.plates, name, "su-plate",
+        h("span", { class: "su-china", "aria-hidden": "true" }, food),
+        h("span", { class: "su-plate-name" }, name))))],
+
+    () => [
+      h("h3", { class: "su-h" }, "Allergies"),
+      h("div", { class: "su-chips" }, ...ALLERGIES.map((a) => toggle(d.allergies, a, "su-chip su-allergy", a))),
+      field("Another allergy", d.extraAllergy, (v) => { d.extraAllergy = v; react.textContent = reaction(3, d); }),
+      h("h3", { class: "su-h" }, "Just won't eat"),
+      h("div", { class: "su-chips" }, ...NEVERS.map((n) => toggle(d.nevers, n, "su-chip", n))),
+      field("Anything else", d.extraNever, (v) => { d.extraNever = v; react.textContent = reaction(3, d); }),
+    ],
+
+    function volume() {
+      const knob = h("div", { class: "su-knob", role: "slider", tabindex: "0", "aria-label": "How loud", "aria-valuemin": "0", "aria-valuemax": "2" },
+        h("span", { class: "su-cap", "aria-hidden": "true" }));
+      const marks = LOUD.map(([value, label], i) =>
+        h("button", { type: "button", class: `su-btn su-mark su-mark-${i}`, onclick: () => set(i) }, label));
+      const box = h("div", { class: "su-volume" }, knob, ...marks);
+      function set(i, quiet) {
+        const at = Math.max(0, Math.min(2, i));
+        d.loud = LOUD[at][0];
+        box.dataset.loud = d.loud;
+        knob.setAttribute("aria-valuenow", String(at));
+        knob.setAttribute("aria-valuetext", LOUD[at][1]);
+        marks.forEach((m, n) => m.setAttribute("aria-pressed", String(n === at)));
+        if (!quiet) { react.textContent = reaction(4, d); save(); }
+      }
+      const index = () => LOUD.findIndex(([v]) => v === d.loud);
+      // Drag around the knob, or tap it to click to the next notch.
+      let dragging = false, moved = false, startX = 0, startY = 0;
+      knob.addEventListener("pointerdown", (e) => {
+        dragging = true; moved = false; startX = e.clientX; startY = e.clientY;
+        knob.setPointerCapture(e.pointerId);
+      });
+      knob.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        if (Math.hypot(e.clientX - startX, e.clientY - startY) < 8 && !moved) return;
+        moved = true;
+        const r = knob.getBoundingClientRect();
+        const deg = Math.atan2(e.clientX - (r.left + r.width / 2), r.top + r.height / 2 - e.clientY) * 180 / Math.PI;
+        set(deg < -30 ? 0 : deg > 30 ? 2 : 1);
+      });
+      knob.addEventListener("pointerup", () => { if (dragging && !moved) set((index() + 1) % 3); dragging = false; });
+      knob.addEventListener("pointercancel", () => { dragging = false; });
+      knob.addEventListener("keydown", (e) => {
+        const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+        if (by) { e.preventDefault(); set(index() + by); }
+      });
+      set(index() < 0 ? 1 : index(), true);
+
+      const hours = h("div", { class: "su-chips" }, ...[3, 4, 5].map((n) =>
+        h("button", { type: "button", class: "su-btn su-chip su-hours", "aria-pressed": String(d.checkAfterHours === n), onclick: (e) => {
+          d.checkAfterHours = n;
+          for (const b of hours.children) b.setAttribute("aria-pressed", String(b === e.currentTarget));
+          save();
+        } }, `${n} hours`)));
+      return [
+        box,
+        h("h3", { class: "su-h" }, "Bug me if I haven't eaten in"),
+        hours,
+        field("Call dinner at", d.dinnerAt, (v) => { d.dinnerAt = v; }, { type: "time", maxlength: false }),
+      ];
+    },
+  ];
+
+  function go(step, first) {
+    const from = d.step;
+    const forward = step > from;
+    d.step = Math.max(0, Math.min(STEPS - 1, step));
+    save();
+    const line = forward ? reaction(from, d) : "";
+    react.textContent = line || (d.step === 0 ? "Sit down. I'm Billy." : "");
+    ask.textContent = QUESTIONS[d.step];
+    pane.replaceChildren(...views[d.step]());
+    pane.dataset.from = first ? "" : forward ? "right" : "left";
+    pane.style.animation = "none";
+    void pane.offsetWidth; // restart the entrance
+    pane.style.animation = "";
+    scroll.scrollTop = 0;
+    back.disabled = d.step === 0;
+    next.textContent = d.step === STEPS - 1 ? "Send it to the kitchen" : "Next";
+    count.textContent = `${d.step + 1} of ${STEPS}`;
+    [...rail.children].forEach((li, i) => {
+      li.classList.toggle("su-done", i < d.step);
+      li.classList.toggle("su-now", i === d.step);
+    });
+    say(`${react.textContent} ${ask.textContent}`.trim());
+    if (!first) ask.focus({ preventScroll: true });
+  }
+
+  function close() {
+    form.remove();
+  }
+
+  function finish(result, line) {
+    if (finished) return;
+    finished = true;
+    try { sessionStorage.removeItem(DRAFT_KEY); } catch { /* private mode */ }
+    if (!line) { close(); onDone(result); return; }
+    react.textContent = line;
+    say(line);
+    form.append(h("p", { class: "su-stamp", role: "status" }, "Order in!"));
+    form.classList.add("su-leaving");
+    setTimeout(() => { close(); onDone(result); }, 700);
+  }
+
+  el.append(form);
+  go(d.step, true);
+  return { close };
+}
