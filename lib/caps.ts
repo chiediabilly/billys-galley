@@ -4,20 +4,33 @@ import type { Store } from "./store";
 export const PER_VISITOR = 25;
 export const PER_DAY = 120;
 export const MAX_SECONDS = 15;
-export const MAX_BYTES = 2 * 1024 * 1024;
+export const MAX_BYTES = 400 * 1024; // room for 15 seconds off a browser
+// Dropping the cookie makes a new visitor, so new visitors are rationed. No address is kept.
+export const NEW_PER_HOUR = 20;
 const USD_PER_CHAR = 0.04 / 1000;
 const LONGEST_LINE = 160;
+export const USD_PER_SECOND = 0.22 / 3600; // hearing
+// Thinking: a deliberately high estimate per token, used unless the gateway reports the cost.
+export const USD_PER_TOKEN_IN = 1e-6;
+export const USD_PER_TOKEN_OUT = 5e-6;
+export const voiceCost = (chars: number) => chars * USD_PER_CHAR;
+// What one spoken turn can cost at worst.
+const WORST_TURN = voiceCost(LONGEST_LINE) + MAX_SECONDS * USD_PER_SECOND + 0.003;
 
 export function openCaps(store: Store, budget: number) {
   const { db } = store;
   const day = (now: number) => new Date(now).toISOString().slice(0, 10);
+  const hour = (now: number) => new Date(now).toISOString().slice(0, 13);
   const spent = () => (db.query("SELECT usd FROM spend").get() as { usd: number }).usd;
-  const affords = (chars: number) => spent() + chars * USD_PER_CHAR <= budget;
+  const affords = (usd: number) => spent() + usd <= budget;
+  const add = (usd: number) => db.run("UPDATE spend SET usd = usd + ?", [usd]);
 
   function open(visitor: string, now: number) {
     const mine = db.query("SELECT n FROM turns WHERE day = ? AND visitor = ?").get(day(now), visitor) as { n: number } | null;
     const all = db.query("SELECT COALESCE(SUM(n), 0) AS n FROM turns WHERE day = ?").get(day(now)) as { n: number };
-    return (mine?.n ?? 0) < PER_VISITOR && all.n < PER_DAY && affords(LONGEST_LINE);
+    const known = db.query("SELECT 1 FROM firsts WHERE visitor = ?").get(visitor);
+    const fresh = known ? 0 : (db.query("SELECT COUNT(*) AS n FROM firsts WHERE hour = ?").get(hour(now)) as { n: number }).n;
+    return (mine?.n ?? 0) < PER_VISITOR && all.n < PER_DAY && fresh < NEW_PER_HOUR && affords(WORST_TURN);
   }
 
   return {
@@ -26,12 +39,18 @@ export function openCaps(store: Store, budget: number) {
     take(visitor: string, now: number): boolean {
       if (!open(visitor, now)) return false;
       db.run("INSERT INTO turns VALUES (?, ?, 1) ON CONFLICT (day, visitor) DO UPDATE SET n = n + 1", [day(now), visitor]);
+      db.run("INSERT OR IGNORE INTO firsts VALUES (?, ?)", [visitor, hour(now)]);
       return true;
     },
-    buyVoice(chars: number): boolean {
-      if (!affords(chars)) return false;
-      db.run("UPDATE spend SET usd = usd + ?", [chars * USD_PER_CHAR]);
+    // Held before every paid call, so a call that dies without reporting is still counted.
+    reserve(usd: number): boolean {
+      if (!affords(usd)) return false;
+      add(usd);
       return true;
+    },
+    // Swaps the reservation for what the call reported.
+    settle(reserved: number, actual: number) {
+      add(actual - reserved);
     },
   };
 }

@@ -1,5 +1,5 @@
 // Who Billy is: what he is told, what comes back, and what he says without a model.
-import type { Dinner, Line, Mood, Profile, Visit } from "./store";
+import type { Line, Mood, Profile, Visit } from "./store";
 
 export type Food = { who: string; what: string; kcal: number; protein: number; carbs: number; fat: number };
 export type Answer = {
@@ -38,14 +38,16 @@ export const inTrouble = (text: string) =>
   /starv(e|ing|ed) myself|(want|trying|need) to eat (less|nothing)|not (letting myself|allowed to) eat|(stop|quit) eating|mak(e|ing) myself (throw up|sick)|purg(e|ing)\b|skipping (meals|food) on purpose|(don'?t|do not) deserve (to eat|food)/i.test(text);
 
 // What is safe to put on the table: filtered here, never left to the model.
-const FISH = "salmon tuna cod sardine anchovy sushi";
-const SHELLFISH = "shrimp prawn crab lobster mussel clam oyster scallop sushi paella";
+const FISH = "seafood salmon tuna cod sardine anchovy sushi";
+const SHELLFISH = "seafood shrimp prawn crab lobster mussel clam oyster scallop sushi paella";
 const WHEAT = "bread pasta spaghetti noodle pizza burger burrito dog sandwich grilled toast pancake waffle lasagna ramen dumpling carbonara mac";
+// Soy sauce is brewed with wheat, and these usually carry it.
+const SOY_SAUCE = "stir teriyaki soy";
 const HIDES_IN: Record<string, string> = {
   dairy: "milk cheese butter cream yogurt mac pizza pancake waffle lasagna parmesan alfredo quesadilla risotto carbonara",
   lactose: "milk cheese butter cream yogurt mac pizza pancake waffle lasagna parmesan alfredo quesadilla risotto carbonara",
-  gluten: `wheat ${WHEAT}`,
-  wheat: `gluten ${WHEAT}`,
+  gluten: `wheat ${WHEAT} ${SOY_SAUCE}`,
+  wheat: `gluten ${WHEAT} ${SOY_SAUCE}`,
   egg: "omelet omelette frittata pancake waffle carbonara mayo quiche meatball ramen",
   fish: FISH,
   shellfish: SHELLFISH,
@@ -60,49 +62,87 @@ const HIDES_IN: Record<string, string> = {
   spicy: "curry chili salsa jalapeno kimchi buffalo",
 };
 
-const singular = (word: string) => word.replace(/(ie)?s$/, "").replace(/ie$/, "");
-const words = (s: string) => (s.toLowerCase().match(/[a-z]+/g) ?? []).map(singular);
+// One form for one and many, applied alike to plates, allergies and list words.
+const singular = (word: string) =>
+  word.replace(/ies?$/, "y").replace(/([^s])s$/, "$1").replace(/(ch|sh|x|o)e$/, "$1");
+export const words = (s: string) => (s.toLowerCase().match(/[a-z]+/g) ?? []).map(singular);
+const FILLER = ["and", "or", "no", "free", "food", "tree"];
+const meant = (rule: string) => words(rule).filter((w) => !FILLER.includes(w));
 
-export function isSafe(plate: string, profile: Profile | null): boolean {
-  if (!profile) return true;
+export type Rule = { word: string; who: string | null; kind: "allergy" | "never" };
+
+// The first allergy or never at the table that this plate runs into.
+export function brokenRule(plate: string, profile: Profile | null): Rule | null {
+  if (!profile) return null;
   const have = new Set(words(plate));
-  const nevers = [...profile.allergies, ...profile.nevers, ...profile.table.flatMap((p) => p.nevers)];
-  return !nevers.some((never) => {
-    const bad = words(never).filter((w) => !["and", "or", "no", "free", "food", "tree"].includes(w));
+  const rules: Rule[] = [
+    ...profile.allergies.map((word) => ({ word, who: null, kind: "allergy" as const })),
+    ...profile.nevers.map((word) => ({ word, who: null, kind: "never" as const })),
+    ...profile.table.flatMap((p) => p.nevers.map((word) => ({ word, who: p.name, kind: "never" as const }))),
+  ];
+  return rules.find(({ word }) => {
+    const bad = meant(word);
     const hidden = bad.flatMap((w) => words(HIDES_IN[w] ?? ""));
     return [...bad, ...hidden].some((w) => have.has(w));
-  });
+  }) ?? null;
 }
 
-const HOUSE_PLATES = ["burgers", "chicken and rice", "tomato pasta", "tacos", "bean soup"];
-const STAND_INS = ["rice and roasted vegetables", "baked potatoes and beans", "fruit and rice"];
-const PULLS: Record<string, string> = {
-  burger: "the patties", pizza: "the dough", chicken: "the chicken", taco: "the tortillas",
-  pasta: "the sauce", soup: "the soup tub", rice: "the cooked rice", fish: "the fish", salmon: "the salmon",
-  spaghetti: "the meatballs", burrito: "the tortillas", dog: "the buns", curry: "the curry tub", ramen: "the broth",
+export const isSafe = (plate: string, profile: Profile | null) => !brokenRule(plate, profile);
+
+// Allergies the lists know nothing about: only their name can be matched.
+export const unknownAllergies = (profile: Profile | null) =>
+  (profile?.allergies ?? []).filter((a) => meant(a).some((w) => !(w in HIDES_IN)));
+
+// His spoken line, with the label warning where it cannot be cut off.
+export function labelled(say: string, profile: Profile | null): string {
+  if (!unknownAllergies(profile).length) return say;
+  const warning = "Check the label.";
+  return say.length + warning.length < 140 ? `${say} ${warning}` : `${warning} ${say}`;
+}
+
+// The lines he has ready. NAME, PLATE and PULL are filled in; at most a third joke about code.
+export const VARIANTS = {
+  missed: [
+    "NAME! You're still typing. When did you eat?",
+    "NAME! Even a broken build gets attention. When did you eat?",
+    "NAME. The deploy can wait. The eggs can't.",
+    "NAME! Hands off the keyboard. Fork. It's the pointy one.",
+    "NAME! Your stomach called me. When did you eat?",
+    "NAME. Nothin' new on your check. Come eat somethin'.",
+    "NAME! Stove's hot. What are you eatin'?",
+    "NAME. Sit down. I'm feedin' you.",
+  ],
+  dinner: [
+    "NAME! Tonight it's PLATE. Pull PULL out of the freezer. Now.",
+    "Order up, NAME. PLATE. Get PULL outta the freezer now.",
+    "NAME! PLATE tonight. PULL comes out now. No merge conflicts.",
+    "Listen up, NAME. PLATE tonight. Pull PULL. Chop chop.",
+  ],
+  early: [
+    "NAME! Dinner's early, big plate: PLATE. Pull PULL out now.",
+    "NAME. We eat early, and big: PLATE. Get PULL out.",
+  ],
+  hungry: [
+    "NAME! Big plate tonight: PLATE. Pull PULL out now.",
+    "NAME. PLATE, a big one. Get PULL outta the freezer.",
+  ],
+  fix: [
+    "Fine. Pencil's out. Fixed it.",
+    "Yeah, yeah. Pencil's out. Done.",
+    "Patched it. Happy now?",
+    "Alright, alright. Scratched it.",
+  ],
+  chat: [
+    "I cook, I don't chat. What are you eatin'?",
+    "Talk's cheap, potatoes ain't. What are you eatin'?",
+    "Less yappin'. What's goin' in your mouth?",
+  ],
 };
 
-export function makeDinner(plate: string, visit: Visit, crossed: string | null = null): Dinner {
-  const pull = words(plate).map((w) => PULLS[w]).find(Boolean) ?? `whatever goes in the ${plate}`;
-  const n = visit.lines.length;
-  const because = n === 0 ? "Nothin' on your check yet today." : `${n} on your check today, now a real plate.`;
-  return { plate, for: visit.profile?.table.length || 1, pull, because, crossed };
-}
-
-export function chooseDinner(visit: Visit, today: string): Dinner | null {
-  const liked = visit.profile?.plates.length ? visit.profile.plates : HOUSE_PLATES;
-  let safe = liked.filter((p) => isSafe(p, visit.profile));
-  if (!safe.length) safe = STAND_INS.filter((p) => isSafe(p, visit.profile));
-  if (!safe.length) return null;
-  return makeDinner(safe[Number(today.replaceAll("-", "")) % safe.length]!, visit);
-}
-
-export function bellLine(kind: "missed" | "dinner", visit: Visit): { say: string; mood: Mood } {
-  const name = visit.profile?.name || "pal";
-  if (kind === "missed") return { say: `${name}! You're still typing. When did you eat?`, mood: "worried" };
-  const d = visit.dinner;
-  if (!d) return { say: `${name}, I got nothin' safe for your table. Tell me what you can eat.`, mood: "worried" };
-  return { say: `${name}! Tonight it's ${d.plate}. Pull ${d.pull} out of the freezer. Now.`, mood: "fired" };
+// The same day and turn always get the same line.
+export function pick(list: string[], visit: Visit): string {
+  const day = visit.day ? Date.parse(visit.day) / 86400_000 : 0;
+  return list[(day + visit.nextId) % list.length]!;
 }
 
 // One spoken line: one tag from the mood, under 160 characters all together.
@@ -124,6 +164,7 @@ export function prompt(visit: Visit, clock: string): string {
   return [
     "You are Billy, an angry New York diner cook who is also a pirate. Rude to everyone, secretly looks after them.",
     "The pirate is in the room, never in your words: no ahoy, matey or arr. You talk like a New York line cook.",
+    "Never say a plate is safe, for an allergy or anything else.",
     "Never mention weight, bodies, diets, targets or health claims. Never praise eating little. Too little food worries you as much as too much.",
     "If someone is going hungry on purpose: drop the act, offer food, tell them to talk to somebody they trust.",
     "Answer with ONE JSON object and nothing else:",
@@ -176,12 +217,12 @@ export function cannedAnswer(text: string, visit: Visit): Answer {
   const t = text.trim();
   if (last) {
     const factor = /\bhalf\b/i.test(t) ? 0.5 : /\b(double|twice)\b/i.test(t) ? 2 : /(didn'?t|did not|never) (eat|have)|scratch that/i.test(t) ? 0 : null;
-    if (factor !== null) return { ...base, act: "fix", factor, mood: "suspicious", say: "Fine. Pencil's out. Fixed it." };
+    if (factor !== null) return { ...base, act: "fix", factor, mood: "suspicious", say: pick(VARIANTS.fix, visit) };
   }
   const nah = t.match(/^(?:nah|no|nope)\b[\s,.!]*(.+?)[.!]*$/i);
   if (nah && visit.dinner) return { ...base, act: "dinner", plate: nah[1]!, mood: "suspicious", say: `${nah[1]}. Fine. I'm crossin' it out.` };
   if (/\?$|^(hi|hey|hello|yo|thanks|thank you)\b[\s!.]*$/i.test(t)) {
-    return { ...base, act: "chat", mood: "opening", say: "I cook, I don't chat. What are you eatin'?" };
+    return { ...base, act: "chat", mood: "opening", say: pick(VARIANTS.chat, visit) };
   }
   const what = t.replace(/^(nah|no)\b[\s,]*/i, "").replace(/^(i'?m|i am|i)?\s*(about to eat|going to eat|gonna eat|eating|having|had|ate)\s+/i, "").replace(/[.!]+$/, "").slice(0, 80) || "somethin'";
   const hits = PANTRY.filter(([re]) => re.test(what));

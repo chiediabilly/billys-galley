@@ -11,6 +11,8 @@ function formatOf(bytes: Buffer) {
   return "webm";
 }
 
+export type Usage = { cost?: number; prompt_tokens?: number; completion_tokens?: number };
+
 export function openGateway(base: string, voice: string, fetcher: typeof fetch) {
   async function call(path: string, body: unknown) {
     const res = await fetcher(base.replace(/\/$/, "") + path, {
@@ -31,12 +33,12 @@ export function openGateway(base: string, voice: string, fetcher: typeof fetch) 
       const format = formatOf(bytes);
       const res = await call("/audio/transcriptions", { model: "elevenlabs/scribe-v2", input_audio: { data, format }, language: "en" });
       const out = (await res.json()) as { text?: string; usage?: { seconds?: number } };
-      return { text: String(out.text ?? "").trim(), seconds: Number(out.usage?.seconds ?? 0) };
+      return { text: String(out.text ?? "").trim(), seconds: Number(out.usage?.seconds) };
     },
-    async chat(messages: { role: string; content: string }[]): Promise<string> {
+    async chat(messages: { role: string; content: string }[]): Promise<{ text: string; usage?: Usage }> {
       const res = await call("/chat/completions", { model: "anthropic/claude-haiku-5.5", messages, max_tokens: 400 });
-      const out = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-      return out.choices?.[0]?.message?.content ?? "";
+      const out = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: Usage };
+      return { text: out.choices?.[0]?.message?.content ?? "", usage: out.usage };
     },
     async speak(input: string): Promise<string> {
       const res = await call("/audio/speech", { model: "elevenlabs/eleven-v4-turbo", input, voice, response_format: "mp3" });
