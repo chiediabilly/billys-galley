@@ -1,7 +1,7 @@
 import { join, resolve, sep } from "node:path";
 import { MAX_REPLY_TOKENS, openGateway, type Usage } from "./lib/ai";
 import {
-  LINES, brokenRule, cannedAnswer, foodName, inTrouble, labelled, noZero, parseAnswer, prompt, roundFood, voiceLine,
+  LINES, brokenRule, cannedAnswer, foodName, inTrouble, labelled, noZero, onlyPortion, parseAnswer, prompt, roundFood, voiceLine,
   type Answer, type Rule,
 } from "./lib/billy";
 import {
@@ -141,7 +141,11 @@ export function createApp(options: Options = {}) {
   // ---- what an answer does to the check ----
   function apply(visit: Visit, answer: Answer, heard: string): { say: string; mood: Mood } {
     const at = clockOf(visit);
-    const clean = (food: Answer["lines"][number]) => roundFood({ ...food, what: foodName(food.what, heard) });
+    // The customer is always «you», whatever the model calls them; anybody else keeps their name.
+    const self = visit.profile?.name || "you";
+    const clean = (food: Answer["lines"][number]) => roundFood({
+      ...food, what: foodName(food.what, heard), who: /^(the )?(customer|user|speaker|you|me|i)$/i.test(food.who) ? self : food.who,
+    });
     let { say, mood } = answer;
     say = noZero(say);
 
@@ -152,7 +156,12 @@ export function createApp(options: Options = {}) {
       if (!line) {
         if (answer.id !== null) { say = LINES.whichOne; mood = "suspicious"; }
       } else if (f === 0) visit.lines.splice(visit.lines.indexOf(line), 1);
-      else if (f === null) Object.assign(line, clean(answer.lines[0]!), { was: line.kcal });
+      else if (f === null) {
+        const next = clean(answer.lines[0]!);
+        // "it was a big bowl" changes the figure, never the name.
+        if (onlyPortion(next.what)) Object.assign(next, { what: line.what, who: line.who });
+        Object.assign(line, next, { was: line.kcal });
+      }
       else if (line.kcal === null) say = LINES.stillNoNumber;
       else {
         const next = { ...line, kcal: line.kcal * f, protein: line.protein * f, carbs: line.carbs * f, fat: line.fat * f };

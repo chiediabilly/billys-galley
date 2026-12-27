@@ -208,3 +208,69 @@ describe("the real brain", () => {
     expect(r.body.state.check.totals.kcal).toBe(0);
   });
 });
+
+describe("a size is not a food", () => {
+  const names = (r: any) => lines(r).map((l: any) => l.what);
+  const ate = async (...whats: string[]) =>
+    brain(eat({ lines: whats.map((w, i) => food(w, 100 * (i + 1))) })).v.say("x");
+
+  test("it folds into the food before it, keeping that food's numbers", async () => {
+    const r = await ate("chili", "big bowl", "celery");
+    expect(names(r)).toEqual(["chili, big bowl", "celery"]);
+    expect(lines(r).map((l: any) => l.kcal)).toEqual([100, 300]);
+  });
+
+  test("with nothing before it, into the food after it", async () => {
+    const r = await ate("a big bowl", "chili");
+    expect(names(r)).toEqual(["a big bowl, chili"]);
+    expect(lines(r)[0].kcal).toBe(200);
+  });
+
+  test("every kind of size, amount, container and filler", async () => {
+    for (const size of ["two of them", "the whole thing", "a couple slices", "like half", "2 cups", "a large plate"]) {
+      expect(lines(await ate("chili", size))).toHaveLength(1);
+    }
+  });
+
+  test("real foods with those words stay their own line", async () => {
+    for (const real of ["rice bowl", "cup noodles", "slice of pizza", "a burrito bowl", "half and half"]) {
+      expect(names(await ate("chili", real))).toEqual(["chili", real]);
+    }
+  });
+
+  test("only a size: he asks what was in it and writes nothing", async () => {
+    for (const v of [brain(eat({ lines: [food("big bowl", 500)] })).v, fresh()]) {
+      const r = await v.say("a big bowl");
+      expect(lines(r)).toEqual([]);
+      expect(r.body.say).toContain("What was in it");
+    }
+  });
+
+  test("a corrected size never renames the line", async () => {
+    const { v } = brain(eat({ lines: [food("chili", 300)] }), eat({ act: "fix", id: 1, factor: null, lines: [food("big bowl", 600)] }));
+    await v.say("chili");
+    const r = await v.say("it was a big bowl");
+    expect(lines(r)[0]).toMatchObject({ what: "chili", kcal: 600, was: 300 });
+  });
+
+  test("without the real brain «like half» is about the last line", async () => {
+    const v = fresh();
+    await v.say("a burger");
+    expect(lines(await v.say("like half"))[0]).toMatchObject({ kcal: 300, was: 550 });
+  });
+
+  test("the real brain is told, with an example", async () => {
+    const { g, v } = brain(eat());
+    await v.say("x");
+    const system = g.calls.find((c) => c.path.endsWith("/chat/completions"))!.body.messages[0].content;
+    expect(system).toContain("«chili, a big bowl» is ONE line");
+  });
+});
+
+describe("who ate it", () => {
+  test("before setup it is always «you»; somebody else keeps their name", async () => {
+    const who = ["customer", "Customer", "the customer", "You", "me", "Dana"];
+    const { v } = brain(eat({ lines: who.map((w) => ({ ...food("chili", 100), who: w })) }));
+    expect(lines(await v.say("chili")).map((l: any) => l.who)).toEqual(["you", "you", "you", "you", "you", "Dana"]);
+  });
+});

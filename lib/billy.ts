@@ -27,6 +27,7 @@ export const LINES = {
   badRequest: "I can't read that ticket. Try again.",
   badProfile: "I can't seat that. Try that again.",
   notHere: "Nothin' here by that name.",
+  whatWasIn: "A size ain't a meal. What was in it?",
   whichOne: "I don't see that on the check. Which one?",
   stillNoNumber: "Noted. Still got no number for that one.",
 };
@@ -98,6 +99,31 @@ const singular = (word: string) =>
 export const words = (s: string) => (s.toLowerCase().match(/[a-z]+/g) ?? []).map(singular);
 const FILLER = ["and", "or", "no", "free", "food", "tree"];
 const meant = (rule: string) => words(rule).filter((w) => !FILLER.includes(w));
+
+// Sizes, amounts, containers and the talk between them: none of it is a food.
+const PORTION = words("a an the of it them that this one ones two three four five six seven eight nine ten half quarter third couple few some more bit lot whole thing things stuff all rest another other each like about maybe just only or and so really pretty very kind sort big small large huge giant little tiny medium regular full double bowl plate cup mug glass glasses piece slice serving portion helping scoop spoon spoonful handful bite can bottle box bag container pot dish gram g kg oz ounce ml liter pound lb");
+
+export function onlyPortion(name: string) {
+  const said = words(name);
+  if (/\bhalf\s*(and|&|n)\s*half\b/i.test(name)) return false; // that one you drink
+  return (said.length > 0 || /\d/.test(name)) && said.every((w) => PORTION.includes(w));
+}
+
+// A size said on its own joins the food before it, or else the one after. The food keeps its numbers.
+export function foldPortions(lines: Food[]): Food[] {
+  const out: Food[] = [];
+  let waiting: string[] = [];
+  for (const l of lines) {
+    if (!onlyPortion(l.what)) {
+      out.push({ ...l, what: [...waiting, l.what].join(", ").slice(0, 80) });
+      waiting = [];
+    } else if (out.length) {
+      const last = out.at(-1)!;
+      last.what = `${last.what}, ${l.what}`.slice(0, 80);
+    } else waiting.push(l.what);
+  }
+  return out;
+}
 
 export type Rule = { word: string; who: string | null; kind: "allergy" | "never" };
 
@@ -200,6 +226,7 @@ export function prompt(visit: Visit, clock: string): string {
     '{"act":"eat"|"fix"|"dinner"|"chat","lines":[{"who":string,"what":string,"kcal":number|null,"protein":number|null,"carbs":number|null,"fat":number|null}],"id":number|null,"factor":number|null,"plate":string|null,"mood":"opening"|"taking"|"suspicious"|"fired"|"worried"|"soft","say":string}',
     "They can say anything: several foods, a story around them, a joke, a question, somebody else's plate.",
     "eat: they are about to eat or ate something; one line for EVERY food, with rough honest estimates (grams for macros). Never log what was not eaten.",
+    "A size, amount or container said on its own is not a food: it goes with the food next to it. «chili, a big bowl» is ONE line, what «chili, a big bowl». If no food was named at all, act chat and ask what was in it.",
     "what: the food in the customer's own words. Add no grams, sizes or guesses. who: whoever ate it, if they say it was somebody else.",
     "If you cannot tell what a food is well enough to estimate it, set its kcal, protein, carbs and fat to null. Never make a number up.",
     'fix: they correct a line on today\'s check, any line, not only the last. Set "id" to that line\'s id, then factor to scale it ("half" = 0.5, "take it off" or "didn\'t eat it" = 0), or give the corrected food as the single entry in lines with factor null.',
@@ -237,7 +264,12 @@ export function parseAnswer(raw: string): Answer {
   if (o.act === "fix" && factor === null && !lines.length) fail("fix with nothing to change");
   if (o.act === "dinner" && !plate) fail("dinner with no plate");
   const id = Number.isInteger(o.id) ? (o.id as number) : null;
-  return { act: o.act, lines, factor, id, plate, mood: MOODS.includes(o.mood) ? o.mood : "taking", say: o.say };
+  const answer: Answer = { act: o.act, lines, factor, id, plate, mood: MOODS.includes(o.mood) ? o.mood : "taking", say: o.say };
+  if (answer.act !== "eat") return answer;
+  answer.lines = foldPortions(lines);
+  // Nothing but a size: nothing to write, unless it came with a correction.
+  if (!answer.lines.length && (id === null || factor === null)) Object.assign(answer, { act: "chat", say: LINES.whatWasIn });
+  return answer;
 }
 
 // The only foods he has figures for without the real brain.
@@ -289,7 +321,7 @@ function correction(t: string): number | null {
   return /\btwice\b|\b(it|that|was)\b.*\bdouble\b|^double\b/i.test(t) ? 2 : null;
 }
 
-const CORRECTING = words("nah no nope the that it was is only just actually honestly really though sorry wait please had have ate eat did didn t not never half of take off remove scratch double twice make i a an some and with my");
+const CORRECTING = words("like nah no nope the that it was is only just actually honestly really though sorry wait please had have ate eat did didn t not never half of take off remove scratch double twice make i a an some and with my");
 
 // The line they named; null for the last one; -1 when they name something that is not there.
 function named(t: string, lines: Line[]): number | null {
@@ -316,6 +348,7 @@ export function cannedAnswer(text: string, visit: Visit): Answer {
     return { ...base, act: "chat", mood: "opening", say: pick(VARIANTS.chat, visit) };
   }
   const what = foodSaid(t);
+  if (onlyPortion(what)) return { ...base, act: "chat", mood: "suspicious", say: LINES.whatWasIn };
   const sum = figures(what);
   const food = { who: visit.profile?.name || "you", what, ...(sum ?? { kcal: null, protein: 0, carbs: 0, fat: 0 }) };
   const say = sum ? `${what}. About ${round(sum.kcal, 50)}. It's on your check.`
