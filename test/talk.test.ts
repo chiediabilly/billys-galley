@@ -93,7 +93,7 @@ describe("the check", () => {
   });
 });
 
-const VOICE = "JBFqnCBsd6RMkjVDRZzb";
+const VOICE = "ZSWSO3mSuEXk4sBLKioG";
 
 describe("the gateway", () => {
   test("a recording is heard, answered and spoken, with the tag off the screen", async () => {
@@ -106,8 +106,8 @@ describe("the gateway", () => {
     expect(stt.file.name).toBe("talk.m4a");
     expect(llm.model).toBe("claude-haiku-5-5");
     expect(tts.model_id).toBe("eleven_v4_turbo");
-    expect(tts.text).toMatch(/^\[[a-z ]+\] [^\[\]]+$/);
-    expect(tts.text.length).toBeLessThan(160);
+    expect(tts.text).toMatch(/^\[[a-z ]+\]\[gravelly, raspy[a-z ,]*\] [^\[\]]+$/);
+    expect(tts.text.replace("[gravelly, raspy, talking fast]", "").replace("[gravelly, raspy]", "").length).toBeLessThan(160);
     expect(body.say).not.toContain("[");
     expect(body.speech).toBe(Buffer.from("ID3").toString("base64"));
     expect(body.state.check.lines[0]).toMatchObject({ what: "bagel", kcal: 300, protein: 10, carbs: 60, fat: 0 });
@@ -124,7 +124,7 @@ describe("the gateway", () => {
     const g = gateway({ chat: [eat({ say: "Eat the whole thing. ".repeat(30) })] });
     const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
     const { body } = await v.say("a bagel");
-    expect(g.calls.at(-1)!.body.text.length).toBeLessThan(160);
+    expect(g.calls.at(-1)!.body.text.replace("[gravelly, raspy, talking fast]", "").replace("[gravelly, raspy]", "").length).toBeLessThan(160);
     expect(body.say.length).toBeGreaterThan(20);
   });
 

@@ -104,6 +104,6 @@ describe("the bell", () => {
     const { body } = await v.post("/api/bell", { at: "16:00" });
     expect(body.speech).toBeString();
     expect(g.calls.map((c) => c.path)).toEqual([expect.stringContaining("/v1/text-to-speech/")]);
-    expect(g.calls[0]!.body.text.length).toBeLessThan(160);
+    expect(g.calls[0]!.body.text.replace("[gravelly, raspy, talking fast]", "").replace("[gravelly, raspy]", "").length).toBeLessThan(160);
   });
 });

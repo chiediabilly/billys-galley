@@ -64,7 +64,8 @@ export function openGateway(bases: { claude?: string; eleven?: string }, voice: 
     // mp3 is what comes back unless another format is asked for.
     const res = await call(eleven!, `/v1/text-to-speech/${encodeURIComponent(voice)}`, {
       headers: json,
-      body: JSON.stringify({ text, model_id: VOICE_MODEL }),
+      // Low stability: rougher, and he shouts when he should.
+      body: JSON.stringify({ text, model_id: VOICE_MODEL, voice_settings: { stability: 0.3 } }),
     });
     return Buffer.from(await res.arrayBuffer()).toString("base64");
   }

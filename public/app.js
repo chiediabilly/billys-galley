@@ -1,5 +1,6 @@
 // The counter: hold and talk, or type. Ties Billy (billy.js) and setup (setup.js) to the server.
 // Both of those may be missing; the counter works without them.
+import { quicken } from "./voice.js";
 import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, lineSheetHTML, claimSheetHTML, placematsHTML, SAMPLE } from "./check.js";
 import { showSign, forgetSign, tellAllergy } from "./sign.js";
 
@@ -151,7 +152,9 @@ async function boot() {
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 512;
       const frame = new Uint8Array(analyser.fftSize);
-      src.buffer = buffer;
+      const fast = quicken(buffer.getChannelData(0), buffer.sampleRate);
+      src.buffer = ctx.createBuffer(1, fast.length, buffer.sampleRate);
+      src.buffer.getChannelData(0).set(fast);
       src.connect(analyser);
       analyser.connect(ctx.destination);
       const p = (playing = { src });

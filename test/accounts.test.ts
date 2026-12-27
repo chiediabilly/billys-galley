@@ -33,7 +33,7 @@ describe("the requests", () => {
     expect(stt!.body).toMatchObject({ model_id: "scribe_v2", language_code: "en", tag_audio_events: "false" });
     expect(stt!.body.file.type).toBe("audio/mp4");
     expect(stt!.body.file.size).toBe(1000);
-    expect(Object.keys(tts!.body).sort()).toEqual(["model_id", "text"]);
+    expect(Object.keys(tts!.body).sort()).toEqual(["model_id", "text", "voice_settings"]);
     for (const c of [stt!, tts!]) {
       expect(c.headers.get("xi-api-key")).toBeNull();
       expect(c.headers.get("authorization")).toBeNull();

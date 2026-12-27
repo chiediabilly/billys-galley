@@ -274,7 +274,10 @@ export function pick(list: string[], visit: Visit): string {
   return turn.find((line) => !visit.said.some((s) => s.startsWith(line))) ?? turn[0]!;
 }
 
-// One spoken line: one tag from the mood, under 160 characters all together.
+// How he always sounds, on top of the mood. No hurry when he goes quiet.
+const manner = (mood: Mood) => (mood === "soft" || mood === "worried" ? "[gravelly, raspy]" : "[gravelly, raspy, talking fast]");
+
+// One spoken line: one tag from the mood, under 160 characters with it, and his manner.
 export function voiceLine(say: string, mood: Mood): { shown: string; spoken: string } {
   const tag = TAGS[mood];
   const room = 159 - tag.length - 1;
@@ -284,7 +287,7 @@ export function voiceLine(say: string, mood: Mood): { shown: string; spoken: str
     const stop = Math.max(cut.lastIndexOf("."), cut.lastIndexOf("!"), cut.lastIndexOf("?"));
     shown = stop > 20 ? cut.slice(0, stop + 1) : cut.slice(0, cut.lastIndexOf(" ")).trim();
   }
-  return { shown, spoken: `${tag} ${shown}` };
+  return { shown, spoken: `${tag}${manner(mood)} ${shown}` };
 }
 
 export function prompt(visit: Visit, clock: string, fact: string | null = null, low = false, story = false, table: string | null = null, seat: string | null = null): string {

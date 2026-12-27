@@ -64,7 +64,7 @@ export function createApp(options: Options = {}) {
   const caps = openCaps(store, Number(env.BILLY_BUDGET ?? 7));
   // Each side can be there without the other. The voice is an ElevenLabs voice id.
   const gateway = !fake && (env.BILLY_CLAUDE || env.BILLY_ELEVEN)
-    ? openGateway({ claude: env.BILLY_CLAUDE, eleven: env.BILLY_ELEVEN }, env.BILLY_VOICE || "JBFqnCBsd6RMkjVDRZzb", options.fetch ?? fetch)
+    ? openGateway({ claude: env.BILLY_CLAUDE, eleven: env.BILLY_ELEVEN }, env.BILLY_VOICE || "ZSWSO3mSuEXk4sBLKioG", options.fetch ?? fetch)
     : null;
   if (!fake && !gateway) throw new Error("Set BILLY_CLAUDE and BILLY_ELEVEN (one is enough), or BILLY_FAKE=1.");
   const deaf = gateway !== null && !gateway.hear;
