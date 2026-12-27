@@ -33,7 +33,7 @@ function rowHTML(r) {
   const cls = ["gc-line", r.fresh && "gc-fresh", r.redone && "gc-redone"].filter(Boolean).join(" ");
   return `<li class="${cls}" data-id="${esc(r.id)}">
 <div class="gc-item"><span class="gc-what">${esc(r.what)}</span><span class="gc-num">${was}<b${r.kcal == null ? ' title="No number yet" aria-label="no number yet"' : ""}>${amount(r.kcal)}</b></span></div>
-<div class="gc-sub"><time>${esc(r.at)}</time>${r.who ? `<span>${esc(r.who)}</span>` : ""}${grams(r)}</div>
+<div class="gc-sub"><time>${esc(r.at)}</time>${r.who ? `<span>${esc(r.who)}</span>` : ""}${r.table ? `<span class="gc-place">${esc(r.table)}</span>` : ""}${grams(r)}</div>
 </li>`;
 }
 

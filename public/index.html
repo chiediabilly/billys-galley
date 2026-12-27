@@ -56,7 +56,10 @@
   </main>
 
   <footer class="gc-dock">
-    <button type="button" class="gc-hold" id="gc-hold"><span class="gc-dot" aria-hidden="true"></span><span id="gc-hold-text">Hold and talk</span></button>
+    <div class="gc-mic">
+      <button type="button" class="gc-hold" id="gc-hold"><span class="gc-dot" aria-hidden="true"></span><span id="gc-hold-text">Hold and talk</span></button>
+      <button type="button" class="gc-fridge" id="gc-fridge" aria-label="I'm at the fridge"><span aria-hidden="true">I'm at the<br>fridge</span></button>
+    </div>
     <form class="gc-form" id="gc-form" autocomplete="off">
       <input id="gc-input" name="text" type="text" maxlength="200" enterkeyhint="send" aria-label="Type what you're about to eat" placeholder="Or type: two eggs and toast">
       <button type="submit" class="gc-send" id="gc-send">Send</button>

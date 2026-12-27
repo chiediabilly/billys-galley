@@ -38,6 +38,7 @@ function murmur() {
 }
 
 function talk(text: string) {
+  if (/at the fridge/i.test(text)) return "Refrigerator Room. What's in there? Name me three things.";
   const last = state.check.lines.at(-1);
   if (/burger/i.test(text) && state.dinner) {
     state.dinner = { ...state.dinner, crossed: state.dinner.plate, plate: "Burgers", pull: "buns", because: "you said nah" };

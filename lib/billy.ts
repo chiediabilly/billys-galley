@@ -1,5 +1,6 @@
 // Who Billy is: what he is told, what comes back, and what he says without a model.
 import { SHEET } from "./character";
+import { withoutPlace } from "./fridge";
 import type { Line, Mood, Profile, Visit } from "./store";
 
 export type Food = { who: string; what: string; kcal: number | null; protein: number; carbs: number; fat: number };
@@ -33,6 +34,8 @@ export const LINES = {
   gotIt: "Got it down. It's on your check.",
   stillNoNumber: "Noted. That one's still got no number. It's shy.",
   chest: "Napkins. It's napkins. What're you havin'?",
+  whatsInThere: "Refrigerator Room. What's in there? Name me three things.",
+  emptyFridge: "Empty box with a light in it. Tell me what else you got.",
 };
 
 const round = (n: number, step: number) => Math.round(Math.max(0, n) / step) * step;
@@ -162,14 +165,14 @@ export function labelled(say: string, profile: Profile | null): string {
 // The lines he has ready. NAME, PLATE, PULL and WHAT are filled in; at most a third joke about code.
 export const VARIANTS = {
   missed: [
-    "NAME! You're still typing. When did you eat?",
-    "NAME! Even a broken build gets attention. When did you eat?",
-    "NAME. The deploy can wait. The eggs would like a word. Eat.",
-    "NAME. Your fork filed a missing person report. Go eat.",
-    "NAME! Your stomach called here. Collect. When did you eat?",
-    "NAME. Your check's so clean I could frame it. Come eat.",
-    "NAME! The stove's hot and it's takin' this personally. What'll you eat?",
-    "NAME. I kept your stool. Come eat somethin'.",
+    "NAME! When did you eat? Refrigerator Room's open. No cooking.",
+    "NAME. Refrigerator Room, table for one. When did you eat?",
+    "NAME! Even a broken build gets attention. Refrigerator Room. Go.",
+    "NAME. The deploy can wait. The Refrigerator Room can't. Eat.",
+    "NAME. Your fork filed a missing person report. Try the Refrigerator Room.",
+    "NAME! Your stomach called here. Collect. Refrigerator Room. Open the door.",
+    "NAME. Your check's so clean I could frame it. Refrigerator Room's waitin'.",
+    "NAME. I kept your stool in the Refrigerator Room. Come eat somethin'.",
   ],
   dinner: [
     "NAME! Tonight it's PLATE. Pull PULL out of the freezer. Now.",
@@ -229,7 +232,7 @@ export function voiceLine(say: string, mood: Mood): { shown: string; spoken: str
   return { shown, spoken: `${tag} ${shown}` };
 }
 
-export function prompt(visit: Visit, clock: string, fact: string | null = null, low = false, story = false): string {
+export function prompt(visit: Visit, clock: string, fact: string | null = null, low = false, story = false, table: string | null = null): string {
   const p = visit.profile;
   return [
     "You are Billy, an angry New York diner cook who is also a pirate. The pirate is in the room, never in your words: you talk like a New York line cook.",
@@ -240,6 +243,9 @@ export function prompt(visit: Visit, clock: string, fact: string | null = null, 
     "Never tell the Tampa story: it is added for you. The chest, if asked: «napkins», nothing more.",
     "Never repeat or rework a line from lastLines or from the examples above.",
     `FACT FOR THIS TURN: ${fact ?? "none this turn"}`,
+    "Where they are (sink, open fridge, car, bed, desk, counter) is their table, never a food and never a line. No table is wrong.",
+    ...(table ? [`TABLE THIS TURN: ${table}. Be its proud maitre d', never sarcastic at them.`] : []),
+    "Never say «next time, cook», and never say old or leftover food is still good, fine or safe.",
     ...(low ? ["They sound tired, hurried or low: drop the act. Quiet and kind, one or two short sentences, no joke, no orders (not even «eat a few, drink some water»)."] : []),
     "Never say a plate is safe, for an allergy or anything else.",
     "Never mention weight, bodies, diets, targets or health claims. Never praise eating little. Too little food worries you as much as too much.",
@@ -320,7 +326,7 @@ function figures(what: string) {
 
 // What they said they ate, without the talk around it.
 function foodSaid(text: string) {
-  let what = text.replace(/[.!]+$/, "");
+  let what = withoutPlace(text.replace(/[.!]+$/, ""));
   const around = [
     /^(nah|no|and|oh|so|well|then|also|just|only|now)\b[\s,]*/i, /^(i'?m|i am|i've|i)\b\s*/i,
     /^(about to eat|going to eat|gonna eat|eating|having|have|had|ate)\s+/i, /^some\s+/i,
@@ -330,7 +336,7 @@ function foodSaid(text: string) {
     before = what;
     for (const re of around) what = what.replace(re, "");
   }
-  return what.slice(0, 80) || "somethin'";
+  return what.slice(0, 80);
 }
 
 // How much of a line to keep, if this is a correction at all.
@@ -370,7 +376,7 @@ export function cannedAnswer(text: string, visit: Visit): Answer {
     return { ...base, act: "chat", mood: "opening", say: pick(VARIANTS.chat, visit) };
   }
   const what = foodSaid(t);
-  if (onlyPortion(what)) return { ...base, act: "chat", mood: "suspicious", say: LINES.whatWasIn };
+  if (!what || onlyPortion(what)) return { ...base, act: "chat", mood: "suspicious", say: LINES.whatWasIn };
   const sum = figures(what);
   const food = { who: visit.profile?.name || "you", what, ...(sum ?? { kcal: null, protein: 0, carbs: 0, fat: 0 }) };
   const say = sum

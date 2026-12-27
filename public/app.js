@@ -58,7 +58,7 @@ async function boot() {
     paper: $("gc-check"), rail: $("gc-rail"), scroll: $("gc-scroll"), hold: $("gc-hold"), holdText: $("gc-hold-text"),
     form: $("gc-form"), input: $("gc-input"), send: $("gc-send"), lunch: $("gc-lunch"), four: $("gc-four"),
     table: $("gc-table"), overlay: $("gc-setup"), host: $("gc-setup-host"), skip: $("gc-skip"), brass: $("gc-brass"),
-    chest: $("gc-chest"),
+    chest: $("gc-chest"), fridge: $("gc-fridge"),
     stage: $("gc-stage"), ding: $("gc-ding"), bug: $("gc-bug"), sign: document.querySelector(".gc-sign"),
   };
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -368,7 +368,7 @@ async function boot() {
   function setBusy(on) {
     busy = on;
     document.body.classList.toggle("gc-busy", on);
-    for (const b of [el.send, el.lunch, el.four, el.table]) b.disabled = on;
+    for (const b of [el.send, el.lunch, el.four, el.table, el.fridge]) b.disabled = on;
     paintHold();
   }
   /** One request at a time: a double tap never writes a line twice. */
@@ -415,10 +415,14 @@ async function boot() {
     const text = el.input.value.trim();
     if (!text || busy) return;
     el.input.blur();
-    const ok = await order(() =>
-      talk({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) }, "Hang on..."));
+    const ok = await tell(text);
     if (ok) { el.input.value = ""; store.set(""); }
   });
+
+  /** A line of words to him, typed or tapped. */
+  const tell = (text) => order(() =>
+    talk({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) }, "Hang on..."));
+  el.fridge.addEventListener("click", () => { unlock(); tell("I'm at the fridge"); });
 
   /* ---------- hold to talk ---------- */
   const canRecord = !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);

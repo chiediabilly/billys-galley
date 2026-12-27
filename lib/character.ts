@@ -97,7 +97,7 @@ export function withNumber(say: string, kcal: number, oneFood = true): string {
 }
 
 // ---- what the real brain gets wrong, caught in code ----
-const BANNED = /\bsit down\b|\b(don['’]?t|do not|no need to) (make|turn) (it|that|this|them) (in)?to a meal\b|\b(don['’]?t|do not|no need to) make (it|that|this|them) a meal\b|\b(eat|have|take) (less|fewer)\b|\bgo easy\b|\btake it easy on\b|\bcut (back|down) on\b|\bcut back\b|\bhold back\b|\bdon['’]?t over ?do\b|\bsit,? (and )?eat\b|\bcome on\b|\bc['’]mon\b|\bdon['’]?t argue with me\b/i;
+const BANNED = /\bnext time,? (you )?cook\b|\b(still|is|are|it['’]s|that['’]s) (good|fine|safe|ok|okay)\b|\bsit down\b|\b(don['’]?t|do not|no need to) (make|turn) (it|that|this|them) (in)?to a meal\b|\b(don['’]?t|do not|no need to) make (it|that|this|them) a meal\b|\b(eat|have|take) (less|fewer)\b|\bgo easy\b|\btake it easy on\b|\bcut (back|down) on\b|\bcut back\b|\bhold back\b|\bdon['’]?t over ?do\b|\bsit,? (and )?eat\b|\bcome on\b|\bc['’]mon\b|\bdon['’]?t argue with me\b/i;
 export const dropBanned = (say: string) => sentences(say).filter((s) => !BANNED.test(s)).join(" ");
 
 // Talk about the reply itself instead of the food.

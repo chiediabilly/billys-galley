@@ -4,6 +4,7 @@ export type Line = {
   id: number; at: string; who: string; what: string;
   kcal: number | null; was: null | number; // null: he would not put a number on it
   protein: number; carbs: number; fat: number;
+  table?: string; // where they ate it, when they said
 };
 export type Dinner = { plate: string; for: number; pull: string; because: string; crossed: null | string };
 export type Nah = { day: string; kinds: string[]; refused: string; wanted: string; seeded?: boolean };
@@ -35,13 +36,14 @@ export type Visit = {
   tampa: number; // the next sentence of the story
   tampaDay: string;
   zone: string; // the browser's time zone, until a profile gives its own
+  fridge: boolean; // he asked what's in there
 };
 
 const KEEP_MS = 7 * 86400_000; // voice files and counters
 export const VISITOR_DAYS = 30; // a visitor's row, counted from the last visit
 export const blankVisit = (): Visit => ({
   profile: null, day: "", jump: null, mood: "opening", lines: [], nextId: 1, dinner: null, nahs: [], rang: {},
-  past: [], first: "", visited: "", days: 0, chestOpened: false, turns: 0, said: [], low: "", tampa: 0, tampaDay: "", zone: "",
+  past: [], first: "", visited: "", days: 0, chestOpened: false, turns: 0, said: [], low: "", tampa: 0, tampaDay: "", zone: "", fridge: false,
 });
 
 export function openStore(path: string) {

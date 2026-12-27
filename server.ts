@@ -1,4 +1,5 @@
 import { join, resolve, sep } from "node:path";
+import { atFridge, coldPlate, emptyFridge, placeOf, thingsSeen, withoutPlace } from "./lib/fridge";
 import { MAX_REPLY_TOKENS, openGateway, type Usage } from "./lib/ai";
 import {
   LINES, VARIANTS, brokenRule, cannedAnswer, foodName, inTrouble, labelled, noZero, onlyPortion, parseAnswer, pick, prompt, roundFood, voiceLine, words,
@@ -84,7 +85,7 @@ export function createApp(options: Options = {}) {
     }
     if (visit.day !== day) {
       putAway(visit);
-      if (visit.day) Object.assign(visit, { lines: [], dinner: null, jump: null, mood: "opening", rang: {} });
+      if (visit.day) Object.assign(visit, { lines: [], dinner: null, jump: null, mood: "opening", rang: {}, fridge: false });
       visit.day = day;
       changed = true;
     }
@@ -121,6 +122,7 @@ export function createApp(options: Options = {}) {
       check: { lines: visit.lines, totals }, dinner: visit.dinner,
       canTalk: caps.open(id, now()),
       days: visit.days,
+      fridge: visit.fridge,
       yesterday: visit.past.find((d) => d.date === before) ?? null,
       chest: null as null | { days: Visit["past"] },
     };
@@ -182,10 +184,10 @@ export function createApp(options: Options = {}) {
     return { ...answer, act: "eat", lines: [food], say };
   }
 
-  async function think(text: string, visit: Visit, fact: string | null, low: boolean): Promise<Answer> {
+  async function think(text: string, visit: Visit, fact: string | null, low: boolean, table: string | null = null): Promise<Answer> {
     if (!gateway) return cannedAnswer(text, visit);
     const story = !low && !fact && visit.tampaDay !== visit.day && visit.tampa < TAMPA.length;
-    const system = prompt(visit, clockOf(visit), fact, low, story);
+    const system = prompt(visit, clockOf(visit), fact, low, story, table);
     const food = namedFood(text);
     let first: Answer | null = null;
     let missed: string | null = null; // a food they named, that he only talked about
@@ -225,14 +227,52 @@ export function createApp(options: Options = {}) {
     }
   }
 
+  // A rough figure for food named in their own words; no number when the brain cannot give one.
+  async function figure(what: string, visit: Visit, paid: boolean) {
+    const clean = { ...visit, lines: [], dinner: null, said: [] };
+    let answer: Answer | null = null;
+    try {
+      answer = paid ? await think(`I'm eating ${what}`, clean, null, false) : cannedAnswer(what, clean);
+    } catch (error) {
+      console.error(error);
+    }
+    const lines = answer?.act === "eat" ? answer.lines : [];
+    if (!lines.length || lines.some((l) => l.kcal === null)) return { kcal: null, protein: 0, carbs: 0, fat: 0 };
+    const sum = lines.reduce((a, l) => ({ kcal: a.kcal + l.kcal!, protein: a.protein + l.protein, carbs: a.carbs + l.carbs, fat: a.fat + l.fat }),
+      { kcal: 0, protein: 0, carbs: 0, fat: 0 });
+    const { who, what: _, ...rounded } = roundFood({ who: "", what: "", ...sum });
+    return rounded;
+  }
+
+  // The fridge: the words are written here from what they named; the brain only guesses the figure.
+  type Turn = { say: string; mood: Mood; line?: Omit<Line, "id" | "at" | "was" | "who">; waiting: boolean };
+  async function fridge(heard: string, visit: Visit, paid: boolean): Promise<Turn | null> {
+    const arrived = atFridge(heard);
+    if (!arrived && !visit.fridge) return null;
+    const seen = arrived ? arrived.seen : heard;
+    if (arrived && !seen) return { say: LINES.whatsInThere, mood: "taking", waiting: true };
+    if (emptyFridge(seen)) return { say: LINES.emptyFridge, mood: "worried", waiting: false };
+    const things = thingsSeen(seen);
+    if (!things) return null;
+    const { on, out } = coldPlate(things, visit.profile);
+    const left = out.length ? ` Left off: ${out.join(", ").slice(0, 40)}.` : "";
+    if (!on.length) return { say: `Nothin' there goes on a plate at this table.${left} Name me somethin' else.`, mood: "worried", waiting: true };
+    const what = on.join(", ").slice(0, 80);
+    const number = await figure(what, visit, paid);
+    let say = `${what[0]!.toUpperCase()}${what.slice(1)}. That's a plate. Go.${left}`;
+    if (number.kcal !== null) say = withNumber(say, number.kcal);
+    return { say: labelled(say, visit.profile), mood: "taking", line: { what, table: "Refrigerator Room", ...number }, waiting: false };
+  }
+
   // ---- what an answer does to the check ----
   function apply(visit: Visit, answer: Answer, heard: string, low: boolean): { say: string; mood: Mood } {
     const at = clockOf(visit);
     // The customer is always «you», whatever the model calls them; anybody else keeps their name.
     const self = visit.profile?.name || "you";
     const clean = (food: Answer["lines"][number]) => roundFood({
-      ...food, what: foodName(food.what, heard), who: /^(the )?(customer|user|speaker|you|me|i)$/i.test(food.who) ? self : food.who,
+      ...food, what: withoutPlace(foodName(food.what, heard)), who: /^(the )?(customer|user|speaker|you|me|i)$/i.test(food.who) ? self : food.who,
     });
+    const table = placeOf(heard);
     let { say, mood } = answer;
     say = dropBanned(noZero(say)) || LINES.gotIt;
 
@@ -249,7 +289,7 @@ export function createApp(options: Options = {}) {
         const next = clean(answer.lines[0]!);
         // "it was a big bowl" changes the figure, never the name.
         if (onlyPortion(next.what)) Object.assign(next, { what: line.what, who: line.who });
-        Object.assign(line, next, { was: line.kcal });
+        Object.assign(line, next, { what: next.what || line.what, was: line.kcal });
         if (answer.act === "fix") numbered = [line.kcal];
       }
       else if (line.kcal === null) say = LINES.stillNoNumber;
@@ -262,7 +302,8 @@ export function createApp(options: Options = {}) {
     if (answer.act === "eat") {
       for (const food of answer.lines) {
         const next = clean(food);
-        visit.lines.push({ id: visit.nextId++, at, was: null, ...next });
+        if (!next.what) continue; // where they are is not a food
+        visit.lines.push({ id: visit.nextId++, at, was: null, ...next, ...(table ? { table } : {}) });
         numbered.push(next.kcal);
       }
     }
@@ -346,18 +387,22 @@ export function createApp(options: Options = {}) {
     // Only the real brain can use a fact; his ready lines carry none.
     const fact = low || !gateway || !paid ? null : factFor(earlier);
     const napkins: Answer = { act: "chat", lines: [], factor: null, id: null, plate: null, mood: "suspicious", say: LINES.chest };
-    const answer = trouble ? null : asksAboutChest(heard) ? napkins
-      : paid ? await think(heard, earlier, fact, low) : cannedAnswer(heard, earlier);
+    const cold = trouble ? null : await fridge(heard, earlier, paid);
+    const answer: Answer | null = trouble ? null : cold ? { ...napkins, mood: cold.mood, say: cold.say }
+      : asksAboutChest(heard) ? napkins
+      : paid ? await think(heard, earlier, fact, low, placeOf(heard)) : cannedAnswer(heard, earlier);
 
     // Loaded again after the waiting, so a turn that finished meanwhile is kept.
     const visit = load(id);
-    const result = answer ? apply(visit, answer, heard, low) : { say: LINES.starving, mood: "soft" as Mood };
+    const result = cold ?? (answer ? apply(visit, answer, heard, low) : { say: LINES.starving, mood: "soft" as Mood });
+    if (cold?.line) visit.lines.push({ id: visit.nextId++, at: clockOf(visit), was: null, who: visit.profile?.name || "you", ...cold.line });
+    visit.fridge = cold?.waiting ?? false;
     visit.mood = result.mood;
     visit.turns++;
     if (low) visit.low = visit.day;
     let line = voiceLine(result.say, result.mood);
     // A turn that carried a fact carries no story.
-    if (answer && !fact) line = voiceLine(tampa(visit, line.shown, result.mood, answer.act), result.mood);
+    if (answer && !cold && !fact) line = voiceLine(tampa(visit, line.shown, result.mood, answer.act), result.mood);
     // The trouble line is said whole: it is fixed, and the part about trusting somebody must not be cut.
     const shown = trouble ? LINES.starving : line.shown;
     remember(visit, shown);
