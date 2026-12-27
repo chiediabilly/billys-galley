@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Billy: every mood and act</title>
+<link rel="stylesheet" href="billy.css">
+<style>
+  body { margin: 0; background: #0b2a2c; color: #f4ecd9; font-family: ui-rounded, system-ui, sans-serif;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); }
+  main { max-width: 760px; margin: 0 auto; }
+  h1, h2 { font-family: Rockwell, "American Typewriter", serif; font-size: 1.2rem; }
+  #stage { width: min(100%, 360px); aspect-ratio: 9 / 10; margin: 0 auto; border-bottom: 10px solid #c9d3d6; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+  button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; background: #fbf1d3; color: #1b1412;
+    font: 600 1rem ui-rounded, system-ui, sans-serif; box-shadow: 0 4px 0 #8f7f57; touch-action: manipulation;
+    transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1); }
+  button:active { transform: translateY(3px) scale(.97); }
+  button[aria-pressed="true"] { background: #f2b84b; }
+  label { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+  input[type=range] { flex: 1; }
+  #all { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  figure { margin: 0; text-align: center; }
+  figure div { aspect-ratio: 9 / 10; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Billy</h1>
+  <div id="stage"></div>
+  <div class="row" id="moods"></div>
+  <div class="row" id="acts"></div>
+  <label>Mouth <input type="range" id="mouth" min="0" max="1" step="0.02" value="0"></label>
+  <div class="row"><button id="talk">Make him talk</button></div>
+  <h2>All six moods</h2>
+  <div id="all"></div>
+</main>
+<script type="module">
+  import { createBilly, MOODS, ACTS } from './billy.js';
+  const $ = (id) => document.getElementById(id);
+  const billy = createBilly($('stage'));
+  const button = (row, text, on) => {
+    const b = Object.assign(document.createElement('button'), { textContent: text, type: 'button' });
+    b.addEventListener('click', () => on(b));
+    $(row).append(b);
+    return b;
+  };
+  const mood = (m) => {
+    billy.setMood(m);
+    for (const b of $('moods').children) b.setAttribute('aria-pressed', String(b.textContent === m));
+  };
+  MOODS.forEach((m) => button('moods', m, () => mood(m)));
+  ACTS.forEach((a) => button('acts', a, () => billy.act(a)));
+  $('mouth').addEventListener('input', (e) => billy.setMouth(e.target.value));
+  let frame;
+  $('talk').addEventListener('click', () => {
+    cancelAnimationFrame(frame);
+    const start = performance.now();
+    const step = (t) => {
+      const s = (t - start) / 1000;
+      billy.setMouth(s < 2.5 ? Math.abs(Math.sin(s * 11) * Math.sin(s * 3.7)) : 0);
+      if (s < 2.5) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+  });
+  MOODS.forEach((m) => {
+    const fig = document.createElement('figure');
+    const box = document.createElement('div');
+    fig.append(box, Object.assign(document.createElement('figcaption'), { textContent: m }));
+    $('all').append(fig);
+    createBilly(box).setMood(m);
+  });
+  mood('opening');
+  // ?mood=fired&act=ring&mouth=.8 for screenshots
+  const p = new URLSearchParams(location.search);
+  if (p.get('mood')) mood(p.get('mood'));
+  if (p.get('mouth')) billy.setMouth(p.get('mouth'));
+  window.billy = billy;
+</script>
+</body>
+</html>
