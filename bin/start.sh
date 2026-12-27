@@ -8,7 +8,7 @@ mkdir -p "$(dirname "$BILLY_DB")"
 # Fly's own ElevenLabs connector refuses speech both ways, so it is never picked.
 found=$(curl -sS -m 10 "http://sprite.internal/v1/gateway/list" | bun -e '
   const { connections = [] } = await Bun.stdin.json();
-  const claude = connections.find((c) => c.provider === "claude");
+  const claude = connections.find((c) => c.provider === "claude") ?? connections.find((c) => c.provider === "anthropic"); // linked billing, else a Claude API key
   const eleven = connections.find((c) => String(c.provider).startsWith("custom") && /eleven/i.test(JSON.stringify(c)));
   console.log(claude?.gateway_base_url ?? "");
   console.log(eleven?.gateway_base_url ?? "");') || found=""

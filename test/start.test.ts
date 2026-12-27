@@ -37,6 +37,11 @@ describe("start.sh", () => {
     expect(start(list(at("custom_api", "e1", { provider_account_name: "ElevenLabs" }))).out).toBe(`claude= eleven=${E} fake= run=server.ts`);
   });
   test("Claude alone", () => expect(start(list(claude)).out).toBe(`claude=${C} eleven= fake= run=server.ts`));
+  test("a Claude API key connector works, linked billing wins", () => {
+    const key = at("anthropic", "k1");
+    expect(start(list(key)).out).toBe("claude=http://sprite.internal/v1/gateway/anthropic/k1 eleven= fake= run=server.ts");
+    expect(start(list(key, claude)).out).toBe(`claude=${C} eleven= fake= run=server.ts`);
+  });
   test("Fly's own ElevenLabs and OpenRouter connectors are not used", () => {
     const r = start(list(at("elevenlabs", "f1"), at("openrouter", "o1")));
     expect(r.out).toBe("claude= eleven= fake=1 run=server.ts");
