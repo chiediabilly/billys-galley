@@ -54,7 +54,7 @@ export const LINES = {
   whichBit: "Which bit goes? Or say take the plate off.",
   goalFeed: "You forget, I don't. I'll make you eat.",
   goalSlow: "Slow it is. One move at a time, and no lectures.",
-  goalBoth: "Both. I'll chase you early so the icebox lives at night.",
+  goalBoth: "Both. I feed you early, so you don't clean out the icebox at ten.",
   goalWrite: "Pencil only. I just write it down.",
   goalLater: "Noted for later. Today you're short, so I'm feedin' you.",
   kidGoal: "Small stools just eat. What're you havin'?",

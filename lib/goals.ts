@@ -50,16 +50,22 @@ const minutesOf = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.
 // Never shown to anybody: under this by that hour is too little to slow anybody down.
 const LITTLE: [number, number][] = [[21, 1000], [18, 800], [14, 500], [11, 200]];
 
+const PROPER = 800;
+
 export function isShort(visit: Visit, who: string, minutes: number): boolean {
   if (visit.moves.missed || visit.moves.trouble) return true;
   const mine = linesOf(visit, who);
   const noLunch = minutes >= 14 * 60 && !mine.some((l) => minutesOf(l.at) >= 10 * 60 && minutesOf(l.at) < 15 * 60);
   const least = LITTLE.find(([hour]) => minutes >= hour * 60)?.[1] ?? 0;
-  return noLunch || mine.reduce((sum, l) => sum + (l.kcal ?? 0), 0) < least;
+  const eaten = mine.reduce((sum, l) => sum + (l.kcal ?? 0), 0);
+  // A lunch written down late is still a lunch: a proper amount on the check settles it.
+  return (noLunch && eaten < PROPER) || eaten < least;
 }
 
+// «Bit of both»: he feeds by day, and from five o'clock, once they have eaten, he slows.
+const EVENING = 17 * 60;
 export const slowing = (visit: Visit, who: string, minutes: number) =>
-  goalOf(visit, who) === "slow" && !isKid(visit, who) && !isShort(visit, who, minutes);
+  (goalOf(visit, who) === "slow" || (goalOf(visit, who) === "both" && minutes >= EVENING)) && !isKid(visit, who) && !isShort(visit, who, minutes);
 
 // ---- what they ask him ----
 export const asksTotal = (said: string) => /\bhow (?:am i|'?m i|i'?m) doin['g]?\s*(?:\?|$|today|so far)|\bwhat'?s my total\b/i.test(said);

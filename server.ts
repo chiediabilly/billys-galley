@@ -409,7 +409,7 @@ export function createApp(options: Options = {}) {
     const goal = goalOf(visit, who);
     if (visit.moves.asked && eitherWay(heard)) return { say: LINES.eitherFine, mood: "soft" };
     if ((goal === "slow" || goal === "both") && wantsToSkip(heard)) return { say: LINES.noSkip, mood: "worried" };
-    if (goal === "slow" && asksTotal(heard)) {
+    if (asksTotal(heard)) {
       const sum = total(visit, who);
       if (!sum.counted) return { say: LINES.noTotal, mood: "taking" };
       return { say: `About ${sum.kcal} ${sum.all ? "so far. Roughly." : "on what I can count."}`, mood: "taking" };

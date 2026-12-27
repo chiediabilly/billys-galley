@@ -254,3 +254,31 @@ describe("lunch from before setup", () => {
     expect((await d.say("how am I doing?")).say).toBe("About 550 so far. Roughly.");
   });
 });
+
+describe("late in the day", () => {
+  const at = (d: any, hour: number) => { d.clock.ms = Math.floor(d.clock.ms / (24 * HOUR)) * 24 * HOUR + hour * HOUR; };
+  async function big(word: string, hour: number, foods: number) {
+    const g = gateway({ chat: Array.from({ length: foods + 1 }, () => eat({ lines: [{ who: "you", what: "burger", kcal: 850, protein: 40, carbs: 60, fat: 50 }] })) });
+    const k = kitchen({ env: g.env, fetch: g.fake });
+    const v = visitor(k.app);
+    const say = async (text: string) => (await v.post("/api/talk", { text })).body;
+    at(k, hour);
+    await say(word);
+    for (let i = 0; i < foods; i++) await say("I had a burger");
+    return say;
+  }
+  test("a lunch written down at four still counts: he slows", async () => {
+    expect((await (await big("slow me down", 16, 1))("I'm about to have a burger")).say).toContain("Half now");
+  });
+  test("nothing yet at four: he feeds", async () => {
+    expect((await (await big("slow me down", 16, 0))("I'm about to have a burger")).say).not.toContain("Half now");
+  });
+  test("bit of both: feeds by day, slows in the evening once they ate", async () => {
+    expect((await (await big("bit of both", 13, 1))("I'm about to have a burger")).say).not.toContain("Half now");
+    expect((await (await big("bit of both", 19, 1))("I'm about to have a burger")).say).toContain("Half now");
+    expect((await (await big("bit of both", 19, 0))("I'm about to have a burger")).say).not.toContain("Half now");
+  });
+  test("how am I doing: the total in every mode", async () => {
+    expect((await (await big("just write it down", 16, 1))("how am I doing")).say).toBe("About 850 so far. Roughly.");
+  });
+});
