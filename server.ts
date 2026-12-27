@@ -1,15 +1,15 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
-import { mergeHow, openFoods, type How } from "./lib/foods";
+import { mergeHow, openFoods, readHow, type How } from "./lib/foods";
 import { atFridge, coldPlate, emptyFridge, givesUp, mentioned, placeOf, plateCut, thingsSeen, wholePlate, withoutPlace, type Cut } from "./lib/fridge";
-import { openGateway } from "./lib/ai";
+import { Busy, openGateway } from "./lib/ai";
 import {
-  LINES, VARIANTS, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, noZero, onlyPortion, parseAnswer, pick, prompt, roundFood, voiceLine, words,
+  LINES, VARIANTS, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, noZero, onlyPortion, parseAnswer, pick, plainPlate, prompt, quantity, roundFood, tokens, vague, voiceLine, words,
   type Answer, type Rule,
 } from "./lib/billy";
-import { SPOKEN_ROOM, TAMPA, asksAboutChest, bodyAche, dropBanned, dropCheckup, dropQuiz, emergency, factFor, isLow, leaks, namedFood, oneNumber, plainFood, soften, withNumber } from "./lib/character";
+import { SPOKEN_ROOM, TAMPA, asksAboutChest, bodyAche, dropBanned, dropCheckup, dropQuiz, emergency, factFor, foodTalk, isLow, leaks, namedFood, oneNumber, plainFood, soften, withNumber } from "./lib/character";
 import {
-  CREDITS_PER_SECOND, MAX_BYTES, MAX_SECONDS, MONTH_CREDITS, VISITOR_CREDITS, openCaps, voiceCredits,
+  CREDITS_PER_SECOND, LIE_SECONDS, MAX_BYTES, MAX_SECONDS, MONTH_CREDITS, VISITOR_CREDITS, openCaps, voiceCredits,
 } from "./lib/caps";
 import { recordingSeconds } from "./lib/length";
 import { chooseDinner, dueCall, keepNah, makeDinner, platesFor, ring, seedMemory, unlean } from "./lib/dinner";
@@ -157,7 +157,7 @@ export function createApp(options: Options = {}) {
     return {
       profile: visit.profile, clock: clockOf(visit), mood: visit.mood,
       check: { lines: visit.lines, totals }, dinner: visit.dinner,
-      canTalk: !deaf && caps.open(id, now()) && caps.voiceOpen(id, now()),
+      canTalk: !deaf && caps.open(id, now()) && caps.voiceOpen(id, now()) && caps.earsOpen(id, now()),
       days: visit.days,
       ...(goalOf(visit) ? { goal: goalOf(visit) } : {}),
       fridge: visit.fridge,
@@ -185,20 +185,32 @@ export function createApp(options: Options = {}) {
 
   // ---- voice ----
   // `owner` is who may hear it again («» anybody); `payer` is whose day it comes out of.
+  const buying = new Map<string, Promise<string | null>>(); // the same line asked twice at once is bought once
   async function speech(spoken: string, owner: string, payer?: string): Promise<string | null> {
     if (!gateway?.speak) return null;
     const key = `${gateway.voice}\n${spoken}`;
     const kept = store.voice(owner, key);
     if (kept) return kept;
-    if (!caps.reserve(voiceCredits(spoken.length), now(), payer)) return null;
-    try {
-      const mp3 = await gateway.speak(spoken);
-      store.keepVoice(owner, key, now(), mp3);
-      return mp3;
-    } catch (error) {
-      console.error(error);
-      return null;
-    }
+    const flight = `${owner}\n${key}`;
+    const going = buying.get(flight);
+    if (going) return going;
+    const credits = voiceCredits(spoken.length);
+    if (!caps.reserve(credits, now(), payer)) return null;
+    const bought = (async () => {
+      try {
+        const mp3 = await gateway.speak!(spoken);
+        store.keepVoice(owner, key, now(), mp3);
+        return mp3;
+      } catch (error) {
+        console.error(error);
+        if (error instanceof Busy) caps.settle(credits, 0, now(), payer);
+        return null;
+      } finally {
+        buying.delete(flight);
+      }
+    })();
+    buying.set(flight, bought);
+    return bought;
   }
 
   function refusal(plate: string, rule: Rule, visit: Visit): string {
@@ -247,8 +259,8 @@ export function createApp(options: Options = {}) {
         answer = parseAnswer(raw, foods);
       } catch (error) {
         if (!attempt) { reminder = `${AGAIN}\n`; continue; }
-        if (first) return repair(first, missed, visit);
-        throw error;
+        console.error(error);
+        return first ? repair(first, missed, visit) : byTable(text, visit, food);
       }
       const talkedOnly = answer.act === "chat" && food !== null
         && (plain !== null || words(food).some((w) => words(answer.say).includes(w)));
@@ -258,6 +270,43 @@ export function createApp(options: Options = {}) {
       missed = talkedOnly ? food : null;
       reminder = `${AGAIN}${talkedOnly ? ` ${AS_FOOD}` : ""}\n`;
     }
+  }
+
+  // The brain twice unreadable: the food still goes on the check, and talk that is no food stays talk.
+  function byTable(text: string, visit: Visit, food: string | null): Answer {
+    const answer = cannedAnswer(text, visit, foods);
+    if (answer.act !== "eat" || answer.lines.every((l) => l.kcal !== null)) return answer;
+    if (!food) return { ...answer, act: "chat", lines: [], say: pick(VARIANTS.chat, visit) };
+    return { ...answer, say: LINES.gotIt, lines: [counted({ who: "you", what: food, how: { food, amount: null, unit: null, size: null, kind: "other" } }, foods)] };
+  }
+
+  // The same words, the same number: plain food is read by code, amounts said win, and what only the brain could
+  // read is kept the way it was read the first time. A correction is left alone and teaches nothing.
+  function steady(heard: string, answer: Answer, visit: Visit): Answer {
+    if (!foods.house || (answer.act !== "eat" && !(answer.act === "fix" && !visit.lines.length))) return answer;
+    if (answer.id !== null && visit.lines.length) return answer;
+    const plate = plainPlate(heard, foods);
+    if (plate) return { ...answer, act: "eat", id: null, factor: null, lines: plate };
+    if (answer.act !== "eat") return answer;
+    const said = tokens(heard);
+    const named = new Set(answer.lines.flatMap((l) => tokens(l.what)));
+    // Words beyond the food itself (a story, an instruction) are never learned from.
+    const clean = said.every((w) => named.has(w));
+    const lines = answer.lines.map((line) => {
+      const phrase = answer.lines.length === 1 ? said : tokens(line.what);
+      const lasting = phrase.length > 0 && !vague(answer.lines.length === 1 ? heard : line.what);
+      const key = lasting ? new Bun.CryptoHasher("sha256").update(phrase.join(" ")).digest("hex") : null;
+      const kept = key ? store.reading(key) : null;
+      let how = kept ? readHow(JSON.parse(kept), line.what) : line.how;
+      if (!how) return line;
+      const q = quantity(line.what);
+      if (q.amount !== null) how = { ...how, amount: q.amount, unit: q.unit, size: q.size ?? how.size };
+      const next = counted({ who: line.who, what: line.what, how }, foods);
+      if (next.kcal === null) return line;
+      if (key && !kept && clean && answer.model) store.keepReading(key, JSON.stringify(how), now());
+      return next;
+    });
+    return { ...answer, lines };
   }
 
   // The figure for food named in their own words: the brain reads it, the table counts it; «?» when either cannot.
@@ -270,7 +319,7 @@ export function createApp(options: Options = {}) {
     } catch (error) {
       console.error(error);
     }
-    const lines = answer?.act === "eat" ? answer.lines : [];
+    const lines = answer?.act === "eat" ? (plainPlate(what, foods) ?? answer.lines) : [];
     // The keys are always there, so an old count never stays on a line that was counted again.
     const none = { kcal: null, protein: 0, carbs: 0, fat: 0, how: undefined, counted: undefined };
     if (!lines.length || lines.some((l) => l.kcal === null)) return none;
@@ -687,7 +736,8 @@ export function createApp(options: Options = {}) {
     visit.moves.trouble = true;
     remember(visit, LINES.emergency);
     const out = reply(id, visit, LINES.emergency, "soft");
-    const mp3 = await speech(LINES.emergency, ""); // bought once, then from the file
+    // Bought once, then from the file. The words never wait long for it.
+    const mp3 = await Promise.race([speech(LINES.emergency, ""), Bun.sleep(1500).then(() => null)]);
     still(id);
     return { ...out, speech: mp3 };
   }
@@ -700,17 +750,19 @@ export function createApp(options: Options = {}) {
     if (seat && !people(load(id).profile).includes(seat)) throw new Refusal(400, "bad seat", LINES.badRequest);
     if ("text" in input && emergency(input.text)) return { heard: input.text, ...(await alarm(id)) };
     if ("text" in input && USUAL.test(input.text)) return usual(id, input.text);
-    const typeIt = () => {
+    const typeIt = (say: string = LINES.typeIt) => {
       still(id);
       const visit = load(id);
-      return { heard: "", say: LINES.typeIt, speech: null, mood: visit.mood, state: stateOf(id, visit) };
+      return { heard: "", say, speech: null, mood: visit.mood, state: stateOf(id, visit) };
     };
-    if ("audio" in input && deaf) return typeIt(); // no ears, and no turn spent
+    if ("audio" in input && (deaf || !caps.earsOpen(id, now()))) return typeIt(); // no ears, and no turn spent
+    let measured = 0;
     if ("audio" in input) {
       // Read from the file, before anybody is paid to hear it.
       const seconds = recordingSeconds(new Uint8Array(await input.audio.arrayBuffer()));
       if (seconds === null) throw new Refusal(400, "unreadable", LINES.garbled);
       if (seconds > TOO_LONG) throw new Refusal(413, "too long", LINES.tooBig);
+      measured = seconds;
       still(id);
     }
     const paid = caps.take(id, now());
@@ -724,12 +776,15 @@ export function createApp(options: Options = {}) {
       try {
         out = await gateway.hear!(input.audio);
       } catch (error) {
-        // Refused or out of credit: typing still works. The reservation stays counted.
+        // Refused or out of credit: typing still works. The reservation stays counted, unless nothing was taken on.
         console.error(error);
-        return typeIt();
+        if (!(error instanceof Busy)) return typeIt();
+        caps.settle(held, 0, now(), id);
+        return typeIt(LINES.busy);
       }
       const billed = Number.isFinite(out.seconds) && out.seconds > 0 ? out.seconds : MAX_SECONDS;
       caps.settle(held, billed * CREDITS_PER_SECOND, now(), id);
+      if (billed === out.seconds && out.seconds > measured + LIE_SECONDS) caps.lied(id, now());
       if (out.seconds > TOO_LONG) throw new Refusal(413, "too long", LINES.tooBig);
       if (!out.text) throw new Refusal(400, "nothing heard", LINES.empty);
       heard = whole(out.text);
@@ -738,6 +793,9 @@ export function createApp(options: Options = {}) {
 
     if (emergency(heard)) return { heard, ...(await alarm(id)) };
     if (USUAL.test(heard)) return usual(id, heard);
+
+    // «Can't breathe, ate so much» is a joke about dinner: the kitchen is given the dinner.
+    const said = foodTalk(heard);
 
     // Trouble never goes to the model and never goes on the check.
     const trouble = inTrouble(heard);
@@ -754,7 +812,9 @@ export function createApp(options: Options = {}) {
     const cold = trouble || own || cut ? null : await fridge(heard, earlier, paid);
     let answer: Answer | null = trouble ? null : own ? napkins : cut ? { ...napkins } : cold ? { ...napkins, mood: cold.mood, say: cold.say }
       : asksAboutChest(heard) ? napkins
-      : paid ? await think(heard, earlier, fact, low, placeOf(heard), seat) : cannedAnswer(heard, earlier, foods);
+      : paid ? await think(said, earlier, fact, low, placeOf(heard), seat) : cannedAnswer(said, earlier, foods);
+
+    if (answer && !own && !cut && !cold && answer !== napkins) answer = steady(said, answer, earlier);
 
     // The model may not throw a whole plate away over one thing on it.
     if (!cut && answer && answer.factor === 0 && (answer.act === "fix" || (answer.act === "eat" && answer.id !== null)) && !wholePlate(heard)) {

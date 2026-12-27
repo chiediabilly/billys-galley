@@ -29,6 +29,7 @@ const TAGS: Record<Mood, string> = {
 
 export const LINES = {
   emergency: "Stop. Call emergency services right now. Don't wait on me.",
+  busy: "Too many mouths at once. Type it, or say it again in a sec.",
   garbled: "Couldn't make out that tape. Say it again, or type it.",
   starving: "Hey. I got you. Somethin' warm, right now, no argument. And talk to somebody you trust about this, okay?",
   empty: "I got air. Lovely, but what're you eatin'?",
@@ -332,7 +333,7 @@ export function prompt(visit: Visit, clock: string, fact: string | null = null, 
     "Answer anything they say, on the point, as Billy, in one real sentence; then one short hook back to food: what they ate, what is in the fridge, or dinner. Never the same hook as in your last line.",
     "No homework, code, news, law or medical answers: you are a cook. Say so your way and go back to food.",
     "Never quiz them about food they logged (how many, how big, what was in it, what it even is): the kitchen has already counted it. Your hook is about what else or what next.",
-    "An ache, a pain, anything about their body: no advice, never «get it checked», never a doctor. One kind real sentence, then back to food. Except an emergency (throat closing or swelling, can't breathe, chest pain, choking, fainting, heavy bleeding, an allergic reaction): act chat, no lines, no act, no food, say only to call emergency services now.",
+    "An ache, a pain, anything about their body: no advice, never «get it checked», never a doctor. One kind real sentence, then back to food. Except an emergency (throat closing or swelling, can't breathe, chest pain, choking, fainting, heavy bleeding, an allergic reaction): act chat, no lines, no act, no food, say only to call emergency services now. Food as the cause («can't breathe, ate so much», «nearly passed out from hunger») is not one.",
     "No hook when they sound low or in trouble.",
     ...(visit.off >= 2 ? ["They have been off the subject for a while: answer, shorter, and ask what they ate."] : []),
     "Answer with ONE JSON object and nothing else:",
@@ -365,7 +366,9 @@ export function prompt(visit: Visit, clock: string, fact: string | null = null, 
 
 // Throws on anything that is not the shape asked for.
 export function parseAnswer(raw: string, foods: Foods): Answer {
-  const o = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+  // A raw line break inside a string is the brain's most common slip, and harmless.
+  const body = raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1).replace(/"(?:[^"\\]|\\.)*"/g, (s) => s.replace(/[\u0000-\u001f]/g, " "));
+  const o = JSON.parse(body);
   const fail = (why: string): never => { throw new Error(why); };
   if (!["eat", "fix", "dinner", "chat"].includes(o.act)) fail("bad act");
   if (typeof o.say !== "string" || !o.say.trim()) fail("say missing");
@@ -441,6 +444,111 @@ export function withSides(lines: Food[], foods: Foods): Food[] {
   });
 }
 
+// ---- amounts and plain plates, read in code: the same words give the same number whatever the brain made of them ----
+const COUNTS: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, twenty: 20,
+};
+const QUANTITIES: [RegExp, number, string?][] = [
+  [/^half a dozen\s+(?:of\s+)?/i, 6],
+  [/^(?:a\s+)?dozen\s+(?:of\s+)?/i, 12],
+  [/^(?:a\s+|the\s+|one\s+)?whole\s+(?!wheat|grain|milk)/i, 1, "piece"],
+  [/^(?:a\s+)?half(?!\s+and\b)(?:\s+of)?\s+(?:(?:a|an|the)\s+)?/i, 0.5],
+  [/^(?:a\s+)?quarter(?!\s+pound)(?:\s+of)?\s+(?:(?:a|an|the)\s+)?/i, 0.25],
+  [/^(?:a\s+)?third\s+of\s+(?:(?:a|an|the)\s+)?/i, 1 / 3],
+  [/^(?:a\s+)?couple(?:\s+of)?\s+/i, 2],
+  [/^a\s+few\s+/i, 3],
+];
+const COUNT_WORD = new RegExp(`^(\\d+(?:\\.\\d+)?(?![\\d.])|(?:${Object.keys(COUNTS).join("|")})(?![a-z]))(\\s+and\\s+a\\s+half(?![a-z]))?\\s*(?:of\\s+(?:the|those|them)\\s+)?`, "i");
+const UNITS_SAID = "(slice|piece|bit|bite|scoop|tbsp|tablespoon|spoonful|tsp|teaspoon|cup|mug|glass|bowl|plate|handful|serving|portion|gram|g|kg|ml|oz|ounce)";
+const UNIT_FIRST = new RegExp(`^${UNITS_SAID}(?:e?s)?(?![a-z])\\s*(?:of\\s+(?:(?:a|an|the)\\s+)?)?`, "i");
+const UNIT_LAST = /\s+(slice|piece)s?$/i;
+
+export type Quantity = { amount: number | null; unit: string | null; size: How["size"]; article: boolean; rest: string };
+export function quantity(said: string): Quantity {
+  let rest = said.trim().replace(/[.!]+$/, "").replace(/^(?:(?:my|the|some|also|then|just|about|like|and)\s+)+(?!whole\b)/i, "");
+  let amount: number | null = null;
+  let unit: string | null = null;
+  let article = false;
+  const eat = (m: RegExpMatchArray) => { rest = rest.slice(m[0].length); };
+  const found = QUANTITIES.find(([re]) => re.test(rest));
+  if (found) {
+    eat(rest.match(found[0])!);
+    [, amount] = found;
+    unit = found[2] ?? null;
+  } else {
+    const n = rest.match(COUNT_WORD);
+    if (n) {
+      eat(n);
+      amount = (Object.hasOwn(COUNTS, n[1]!.toLowerCase()) ? COUNTS[n[1]!.toLowerCase()]! : Number(n[1])) + (n[2] ? 0.5 : 0);
+    } else {
+      const a = rest.match(/^an?\s+/i);
+      if (a) { eat(a); article = true; }
+    }
+  }
+  const size = sizeOf(rest.match(/^(?:(?:big|large|huge|giant|thick|small|little|tiny|thin)\s+)+/i)?.[0] ?? "");
+  rest = rest.replace(/^(?:(?:big|large|huge|giant|thick|small|little|tiny|thin)\s+)+/i, "");
+  const first = rest.match(UNIT_FIRST);
+  const last = first ? null : rest.match(UNIT_LAST);
+  if (first) { eat(first); unit = first[1]!.toLowerCase(); }
+  if (last) { unit = last[1]!.toLowerCase(); rest = rest.slice(0, last.index); }
+  if (unit && amount === null) amount = 1;
+  return { amount: amount && amount > 0 ? amount : null, unit, size, article, rest: rest.trim() };
+}
+
+// «A salmon sashimi» is a plate of it, not one piece.
+const A_PLATE_OF = words("sushi sashimi tikka calamari ravioli tortellini gnocchi");
+
+const SIDE_OF = /^(?:(?:a )?side(?: order)? of|extra)\s+/i;
+
+// One thing, named in the table as they named it: how much of it, as said.
+function readNamed(said: string, foods: Foods): How | null {
+  const q = quantity(said.trim().replace(SIDE_OF, ""));
+  const entry = q.rest ? foods.named(q.rest) : null;
+  if (!entry) return null;
+  let { amount, unit } = q;
+  // «a pizza», «an egg» is one of them; «pizza», «eggs» is what the table calls a serving.
+  const head = words(q.rest).at(-1) ?? "";
+  if (q.article && !unit && entry.portions.piece && !/[^s]s$/i.test(q.rest) && !A_PLATE_OF.includes(head)) [amount, unit] = [1, "piece"];
+  return { food: q.rest, amount, unit, size: q.size };
+}
+
+const NOT_PLAIN = /\?|\b(?:not|no|nah|didn['’]?t|never|take|off|actually|twice|scratch|remove|half (?:of )?(?:that|it)|instead|was|were)\b/i;
+
+// A sentence that is nothing but food the table knows by name: every line of it, or null.
+export function plainPlate(text: string, foods: Foods): Food[] | null {
+  if (!foods.house || NOT_PLAIN.test(text)) return null;
+  const what = foodSaid(text.trim().replace(/[\s,]+(?:billy|please)(?=[.!]*$)/i, "").replace(/^billy[\s,]+/i, ""));
+  const pieces = what.split(JOINS); // food, join, food, join, food
+  const out: Food[] = [];
+  const head = (s: string) => words(s.normalize("NFD").replace(/[\u0300-\u036f]/g, "")).at(-1) ?? "";
+  for (let i = 0; i < pieces.length; ) {
+    // The longest run that is one food by name: «mac and cheese», «pasta with ragù».
+    let end = pieces.length - 1;
+    let how: How | null = null;
+    for (; end >= i; end -= 2) if ((how = readNamed(pieces.slice(i, end + 1).join(""), foods))) break;
+    if (!how) return null;
+    const said = pieces.slice(i, end + 1).join("").trim().replace(SIDE_OF, "").replace(/^(?:some|and|also)\s+/i, "");
+    if (i > 0) {
+      const last = head(how.food);
+      // What dresses a food, or goes inside it, is not a second plate: left to the brain.
+      if (DRESSINGS.includes(last) && !/ice cream$/i.test(how.food)) return null;
+      if (HOLDS.includes(head(pieces[0]!)) && /with|on/i.test(pieces[1]!) && !SIDES.includes(last)) return null;
+    }
+    const line = counted({ who: "you", what: said, how }, foods);
+    if (line.kcal === null) return null;
+    out.push(line);
+    i = end + 2;
+  }
+  return out.length && out.length <= 8 ? out : null;
+}
+
+// The words a reading is kept under: what was eaten and how much, nothing about who. Vague words are never kept.
+const PADDING = new Set("a an the some my i ive im had ate have having eat eating just um uh oh billy and then also for please lunch breakfast dinner supper today now of".split(" "));
+const VAGUE = /\b(it|that|this|those|these|them|same|again|usual|leftovers?|more|another|things?|stuff|rest|other|what|whatever|something)\b/i;
+export const tokens = (s: string) =>
+  (s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").match(/[a-z]+|\d+(?:\.\d+)?/g) ?? []).filter((w) => !PADDING.has(w));
+export const vague = (s: string) => VAGUE.test(s);
+
 // Without the real brain: the sentence is read here, and the figures come from the same table.
 const AMOUNTS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12 };
 const UNIT = "(slice|piece|tbsp|tablespoon|tsp|teaspoon|cup|mug|glass|bowl|plate|handful|serving|g|gram|grams|ml|oz|ounce|ounces)";
@@ -499,7 +607,7 @@ function remeasure(t: string): How | null {
 }
 
 // What they said they ate, without the talk around it.
-function foodSaid(text: string) {
+function foodSaid(text: string): string {
   let what = withoutPlace(text.replace(/[.!]+$/, ""));
   const around = [
     /^(nah|no|and|oh|so|well|then|also|just|only|now)\b[\s,]*/i, /^(i'?m|i am|i've|i)\b\s*/i,
@@ -546,6 +654,8 @@ export function cannedAnswer(text: string, visit: Visit, foods: Foods): Answer {
   if (bodyAche(t) && !/\b(had|ate|eat|eating|having)\b/i.test(t)) {
     return { ...base, act: "chat", mood: "soft", say: `${LINES.sore} ${LINES.askFood}` };
   }
+  // Only hungry is nothing to write down.
+  if (/^(?:i'?m|i am) (?:really |so |very )?hungry[.!]*$/i.test(t)) return { ...base, act: "chat", mood: "soft", say: LINES.askFood };
   const factor = correction(t);
   if (factor !== null && visit.lines.length) {
     const id = named(t, visit.lines);

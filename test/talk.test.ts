@@ -1,3 +1,4 @@
+import { LINES } from "../lib/billy";
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
@@ -152,12 +153,13 @@ describe("the gateway", () => {
     expect(g.calls.filter((c) => c.path.endsWith("/v1/messages"))).toHaveLength(2);
   });
 
-  test("two bad answers give an error in Billy's voice", async () => {
+  test("two bad answers: the food still goes on the check, by the table", async () => {
     const g = gateway({ chat: ['{"act":"dance"}'] });
     const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
     const r = await v.say("a bagel");
-    expect(r.status).toBe(502);
-    expect(r.body.say).toBeString();
+    expect(r.status).toBe(200);
+    expect(r.body.say).not.toBe(LINES.broken);
+    expect(r.body.state.check.lines[0].kcal).toBeGreaterThan(0);
     expect(g.calls.filter((c) => c.path.endsWith("/v1/messages"))).toHaveLength(2);
   });
 

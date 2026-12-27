@@ -77,6 +77,10 @@ export function openStore(path: string) {
   // visitor '' marks a fixed line from the code, the only kind anybody else may hear from the file.
   db.run("CREATE TABLE IF NOT EXISTS voice (visitor TEXT, key TEXT, created INTEGER, mp3 TEXT, PRIMARY KEY (visitor, key))");
   db.run("CREATE TABLE IF NOT EXISTS firsts (visitor TEXT PRIMARY KEY, hour TEXT)");
+  // Times the ears heard much more than the file seemed to hold.
+  db.run("CREATE TABLE IF NOT EXISTS lies (visitor TEXT, at INTEGER)");
+  // How a phrase was read, for everybody: a hash of the words and the reading. No person, no sentence.
+  db.run("CREATE TABLE IF NOT EXISTS readings (key TEXT PRIMARY KEY, how TEXT, at INTEGER)");
   // Its own table, so rows from before it need no change: without an entry, the day they were made counts.
   db.run("CREATE TABLE IF NOT EXISTS seen (visitor TEXT PRIMARY KEY, at INTEGER)");
 
@@ -88,6 +92,8 @@ export function openStore(path: string) {
       db.run("DELETE FROM voice WHERE created <= ? OR (visitor != '' AND visitor NOT IN (SELECT id FROM visitors))", [now - KEEP_MS]);
       db.run("DELETE FROM turns WHERE day < ?", [new Date(now - KEEP_MS).toISOString().slice(0, 10)]);
       db.run("DELETE FROM visitor_credits WHERE day < ?", [new Date(now - KEEP_MS).toISOString().slice(0, 10)]);
+      db.run("DELETE FROM lies WHERE at <= ?", [now - 2 * 86400_000]);
+      db.run("DELETE FROM readings WHERE at <= ?", [now - VISITOR_DAYS * 86400_000]);
       db.run("DELETE FROM firsts WHERE hour < ?", [new Date(now - KEEP_MS).toISOString().slice(0, 13)]);
     },
     ids(): string[] {
@@ -115,6 +121,13 @@ export function openStore(path: string) {
       if (visitor && !db.query("SELECT 1 FROM visitors WHERE id = ?").get(visitor)) return;
       db.run("INSERT OR REPLACE INTO voice VALUES (?, ?, ?, ?)", [visitor, key, now, mp3]);
     },
+    reading(key: string): string | null {
+      return (db.query("SELECT how FROM readings WHERE key = ?").get(key) as { how: string } | null)?.how ?? null;
+    },
+    // The first reading stands.
+    keepReading(key: string, how: string, now: number) {
+      db.run("INSERT OR IGNORE INTO readings SELECT ?, ?, ? WHERE (SELECT COUNT(*) FROM readings) < 20000", [key, how, now]);
+    },
     counted(id: string): boolean {
       return db.query("SELECT 1 FROM turns WHERE visitor = ?").get(id) !== null;
     },
@@ -124,6 +137,7 @@ export function openStore(path: string) {
       const next = crypto.randomUUID();
       db.run("UPDATE turns SET visitor = ? WHERE visitor = ?", [next, id]);
       db.run("UPDATE visitor_credits SET visitor = ? WHERE visitor = ?", [next, id]);
+      db.run("UPDATE lies SET visitor = ? WHERE visitor = ?", [next, id]);
       db.run("UPDATE firsts SET visitor = ? WHERE visitor = ?", [`wiped ${crypto.randomUUID()}`, id]); // still counts as one newcomer that hour
       db.run("DELETE FROM visitors WHERE id = ?", [id]);
       db.run("DELETE FROM seen WHERE visitor = ?", [id]);

@@ -5,6 +5,9 @@ import type { Store } from "./store";
 export const PER_VISITOR = 60;
 export const PER_DAY = 1000;
 export const MAX_SECONDS = 15;
+// Heard this much more than the file seemed to hold, and the file lied.
+export const LIE_SECONDS = 2;
+const LIES_AN_HOUR = 3;
 export const MAX_BYTES = 400 * 1024; // room for 15 seconds off a browser
 // Dropping the cookie makes a new visitor, so new visitors are rationed. No address is kept.
 export const NEW_PER_HOUR = 20;
@@ -48,8 +51,17 @@ export function openCaps(store: Store, limit: number, each: number = VISITOR_CRE
     return (mine?.n ?? 0) < PER_VISITOR && all.n < PER_DAY && fresh < NEW_PER_HOUR;
   }
 
+  // No more hearing today for who sent a lying file; three in an hour and nobody is heard for the hour.
+  function earsOpen(visitor: string, now: number) {
+    const mine = db.query("SELECT at FROM lies WHERE visitor = ?").all(visitor) as { at: number }[];
+    const all = db.query("SELECT COUNT(*) AS n FROM lies WHERE at > ?").get(now - 3600_000) as { n: number };
+    return !mine.some((l) => day(l.at) === day(now)) && all.n < LIES_AN_HOUR;
+  }
+
   return {
     open,
+    earsOpen,
+    lied(visitor: string, now: number) { db.run("INSERT INTO lies VALUES (?, ?)", [visitor, now]); },
     // Room left for him to hear and speak, this month and for this visitor today. Past it he still reads and writes.
     voiceOpen: (visitor: string, now: number) => affords(WORST_TURN, now, visitor),
     // Counted before any call goes out, so requests in flight cannot overrun the cap.

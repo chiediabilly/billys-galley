@@ -92,8 +92,9 @@ describe("what comes with it is counted too", () => {
   }
 
   test("already in the parts, or on its own line: not twice", async () => {
+    // Code splits it first, whatever parts the model made: each is there once.
     const parts = await logged("schnitzel with fries", "schnitzel with fries", { parts: [{ food: "schnitzel" }, { food: "french fries" }] });
-    expect(names(parts)).toEqual(["schnitzel with fries"]);
+    expect(names(parts)).toEqual(["schnitzel", "fries"]);
     const two = (await table(answer([line("schnitzel with fries", "schnitzel"), line("fries", "french fries")])).v.say("schnitzel with fries")).body;
     expect(two.state.check.lines).toHaveLength(2);
   });

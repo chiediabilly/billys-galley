@@ -11,10 +11,10 @@ import { eat, gateway, kitchen, visitor, NOON } from "./helpers";
 
 const DIR = join(import.meta.dir, "recordings");
 const file = (name: string) => new Uint8Array(readFileSync(join(DIR, name)));
-const real = readdirSync(DIR).filter((n) => !n.startsWith("long-"));
+const real = readdirSync(DIR).filter((n) => !n.startsWith("long-") && !n.endsWith(".ogg"));
 
 describe("real recordings pass, with about their length", () => {
-  // Recorded on this Mac by Chrome and by WebKit (Safari's engine); one Ogg made by ffmpeg, as Firefox writes it.
+  // Recorded on this Mac by Chrome and by WebKit (Safari's engine). The Ogg files are kept to show they are refused.
   for (const name of real) {
     test(name, () => {
       const said = Number(name.match(/(\d+)s\./)![1]);
@@ -26,13 +26,17 @@ describe("real recordings pass, with about their length", () => {
 });
 
 describe("a minute squeezed small is still a minute", () => {
-  for (const name of ["long-60s.webm", "long-60s.ogg", "long-60s.mp4", "long-60s-frag.mp4"]) {
+  for (const name of ["long-60s.webm", "long-60s.mp4", "long-60s-frag.mp4"]) {
     test(name, () => {
       expect(file(name).length).toBeLessThan(400 * 1024);
       expect(recordingSeconds(file(name))!).toBeGreaterThan(59);
     });
   }
-  test("a WAV", () => expect(recordingSeconds(wav(40))!).toBeCloseTo(40, 1));
+  test("only what a browser records is read: no WAV, no Ogg", () => {
+    expect(recordingSeconds(wav(1))).toBeNull();
+    expect(recordingSeconds(file("long-60s.ogg"))).toBeNull();
+    expect(recordingSeconds(file("ffmpeg-opus-3s.ogg"))).toBeNull();
+  });
 });
 
 describe("what the container claims is not believed", () => {

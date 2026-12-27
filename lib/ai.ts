@@ -1,10 +1,16 @@
 // The calls out: Claude for thinking, ElevenLabs for ears and voice. Each goes through a connector that adds the key;
 // there is none here. Either side can be missing, and then its calls are null.
 const TIMEOUT_MS = 20_000;
-export const MAX_REPLY_TOKENS = 1200; // room for eight lines, their parts and what he says
+export const MAX_REPLY_TOKENS = 2400; // room for eight lines, their parts and what he says
 const BRAIN = "claude-haiku-5-5";
 const EARS = "scribe_v2";
 const VOICE_MODEL = "eleven_v4_turbo";
+// ElevenLabs takes three requests at once, hearing and speaking together.
+const AT_ONCE = 3;
+const WAIT_MS = 4000;
+const RETRY_MS = 600;
+// Turned away for being too many: nothing was bought.
+export class Busy extends Error {}
 
 // Read from the file itself: Bun drops the type of an uploaded file. Safari records MP4, the others WebM.
 function formatOf(bytes: Buffer) {
@@ -19,10 +25,38 @@ function formatOf(bytes: Buffer) {
 export type Usage = { input_tokens?: number; output_tokens?: number };
 type Message = { role: string; content: string };
 
-export function openGateway(bases: { claude?: string; eleven?: string }, voice: string, fetcher: typeof fetch) {
+export function openGateway(bases: { claude?: string; eleven?: string }, voice: string, fetcher: typeof fetch, pace: { waitMs?: number; retryMs?: number } = {}) {
+  const { waitMs = WAIT_MS, retryMs = RETRY_MS } = pace;
+  let running = 0;
+  const line: (() => void)[] = [];
+  async function inTurn<T>(work: () => Promise<T>): Promise<T> {
+    if (running >= AT_ONCE) {
+      await new Promise<void>((go, give) => {
+        const mine = () => { clearTimeout(timer); go(); };
+        const timer = setTimeout(() => { line.splice(line.indexOf(mine), 1); give(new Busy("the line is too long")); }, waitMs);
+        line.push(mine);
+      });
+    } else running++;
+    try {
+      try {
+        return await work();
+      } catch (error) {
+        if (!(error instanceof Busy)) throw error;
+        await Bun.sleep(retryMs);
+        return await work();
+      }
+    } finally {
+      const next = line.shift(); // the place is handed on, not given up
+      if (next) next();
+      else running--;
+    }
+  }
   async function call(base: string, path: string, init: { headers?: Record<string, string>; body: BodyInit }) {
     const res = await fetcher(base.replace(/\/$/, "") + path, { method: "POST", ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
-    if (!res.ok) throw new Error(`${path} ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    if (!res.ok) {
+      const why = `${path} ${res.status}: ${(await res.text()).slice(0, 300)}`;
+      throw res.status === 429 && base !== claude && !/quota/i.test(why) ? new Busy(why) : new Error(why);
+    }
     return res;
   }
   const json = { "content-type": "application/json" };
@@ -36,8 +70,7 @@ export function openGateway(bases: { claude?: string; eleven?: string }, voice: 
     form.append("language_code", "en");
     form.append("tag_audio_events", "false"); // no «(laughter)» in what they said
     form.append("file", new File([bytes], `talk.${ext}`, { type }));
-    const res = await call(eleven!, "/v1/speech-to-text", { body: form });
-    const out = (await res.json()) as { text?: string; audio_duration_secs?: number | null };
+    const out = await inTurn(async () => (await (await call(eleven!, "/v1/speech-to-text", { body: form })).json()) as { text?: string; audio_duration_secs?: number | null });
     return { text: String(out.text ?? "").trim(), seconds: Number(out.audio_duration_secs) };
   }
 
@@ -56,18 +89,21 @@ export function openGateway(bases: { claude?: string; eleven?: string }, voice: 
     });
     const out = (await res.json()) as { stop_reason?: string; content?: { type: string; text?: string }[]; usage?: Usage };
     if (out.stop_reason === "refusal") throw new Error("/v1/messages refused");
+    if (out.stop_reason === "max_tokens") console.error("/v1/messages ran out of tokens: the answer is cut");
     const text = (out.content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("");
     return { text, usage: out.usage };
   }
 
   async function speak(text: string): Promise<string> {
     // mp3 is what comes back unless another format is asked for.
-    const res = await call(eleven!, `/v1/text-to-speech/${encodeURIComponent(voice)}`, {
-      headers: json,
-      // Low stability: rougher, and he shouts when he should.
-      body: JSON.stringify({ text, model_id: VOICE_MODEL, voice_settings: { stability: 0.3 } }),
+    return inTurn(async () => {
+      const res = await call(eleven!, `/v1/text-to-speech/${encodeURIComponent(voice)}`, {
+        headers: json,
+        // Low stability: rougher, and he shouts when he should.
+        body: JSON.stringify({ text, model_id: VOICE_MODEL, voice_settings: { stability: 0.3 } }),
+      });
+      return Buffer.from(await res.arrayBuffer()).toString("base64");
     });
-    return Buffer.from(await res.arrayBuffer()).toString("base64");
   }
 
   return { voice, hear: eleven ? hear : null, speak: eleven ? speak : null, chat: claude ? chat : null };

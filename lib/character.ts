@@ -100,14 +100,18 @@ export function withNumber(say: string, kcal: number, oneFood = true): string {
 // ---- what the real brain gets wrong, caught in code ----
 const BANNED = /\bnext time,? (you )?cook\b|\b(still|is|are|it['’]s|that['’]s) (good|fine|safe|ok|okay)\b|\bsit down\b|\b(don['’]?t|do not|no need to) (make|turn) (it|that|this|them) (in)?to a meal\b|\b(don['’]?t|do not|no need to) make (it|that|this|them) a meal\b|\b(eat|have|take) (less|fewer)\b|\bgo easy\b|\btake it easy on\b|\bcut (back|down) on\b|\bcut back\b|\bhold back\b|\bdon['’]?t over ?do\b|\bsit,? (and )?eat\b|\bcome on\b|\bc['’]mon\b|\bdon['’]?t argue with me\b/i;
 // Small orders, only where a sentence starts with one and says little else.
-const SMALL_ORDER = /^(?:(?:now|and|then|so|just|please)[\s,]+)*(?:(?:eat|drink|enjoy) (?:(?:it|that|this|them) )?(?:slow(?:ly)?|hot|up)\b|chew\b|slow down\b|drink (?:some |your )?water\b|(?:wipe|clean)(?: down| up| off)? (?:the|that|your|this|it)\b|wash (?:the|that|your|up)\b|sit up\b|use a (?:plate|fork|napkin)\b)[^,;]{0,30}$/i;
+const SMALL_ORDER = /^(?:(?:now|and|then|so|just|please)[\s,]+)*(?:(?:eat|drink|enjoy) (?:(?:it|that|this|them|'em|’em) )?(?:slow(?:ly)?|hot|up|before)\b|(?:don['’]?t rush|take your time|savou?r)\b|chew\b|slow down\b|drink (?:some |your )?water\b|(?:wipe|clean)(?: down| up| off)? (?:the|that|your|this|it)\b|wash (?:the|that|your|up)\b|sit up\b|use a (?:plate|fork|napkin)\b)[^,;]{0,30}(?:, (?:pal|kid|chief|boss|friend|captain)[.!]*)?$/i;
 export const dropBanned = (say: string) => sentences(say).filter((s) => !BANNED.test(s) && !SMALL_ORDER.test(s)).join(" ");
 
 // Questions about the food just logged: how much, how big, what was in it. The fridge and dinner are not food logged.
 const QUIZ = /\bhow (much|many|big|large|small|thick|heavy)\b|\bwhat(['’]?s| is| was|['’]d| did)\b[^?]{0,20}?\b(in|on) (it|them|that|this|those|these|(?:the|that|your) (?!fridge|icebox|freezer|pantry|cupboard|menu)\w+)\b|\bwhat (size|kind|sort|type)\b|\b(big|small|large)( ones?)? or (a )?(big|small|large)\b|\b(is|was) (it|that) a (big|large|small)\b|^(a )?(big|large|small) ones?\?|\b(about|around) \d+\s*\?/i;
+// The same quiz as an order: «tell me the size».
+const QUIZ_ORDER = /\b(?:gimme|(?:tell|give|let) me(?: know)?|i (?:need|want)(?: to know)?) (?:(?:the|what|how|which) )?(?:size|kind|sort|type|amount|count|number of|how (?:much|many|big)|(?:what['’]?s|what is|what was) (?:in|on))\b/i;
+const WHICH = /\bwhich (?:kind|sort|type|size|meat)\b/i;
 // The question goes; whatever stood before it in the same sentence stays.
 export const dropQuiz = (say: string) => sentences(say).flatMap((s) => {
-  const at = s.includes("?") ? s.search(QUIZ) : -1;
+  if (QUIZ_ORDER.test(s)) return [];
+  const at = s.includes("?") ? (WHICH.test(s) ? s.search(WHICH) : s.search(QUIZ)) : -1;
   if (at < 0) return [s];
   const before = s.slice(0, at).replace(/[^,;:—–]*$/, "").replace(/[\s,;:—–]+$/, "");
   return before.includes(" ") ? [`${before}.`] : [];
@@ -255,7 +259,33 @@ const EMERGENCY = new RegExp([
 ].join("|"), "i");
 // Said the same way and meaning nothing of the kind.
 const FIGURE_OF_SPEECH = /\b(so (full|stuffed)|laugh\w*)\b[^.!?]{0,20}?\b(can'?t|cannot) breathe\b|\b(no|not|never|without)\b(?: \w+){0,2} (allergic reaction|chest pains?)\b|\ballergic reaction\b[^.!?]{0,15}?\b(last (week|month|year|time)|years ago)\b/gi;
-export const emergency = (text: string) => EMERGENCY.test(text.replace(/’/g, "'").replace(FIGURE_OF_SPEECH, " "));
+// Food as the plain cause: too full to breathe, nearly faint with hunger. Anything else in the sentence, and it stands.
+const NO_BREATH = "(?:can'?t|cannot|can not|hard to) breath(?:e|ing)\\b";
+const TOO_MUCH = "(?:(?:ate|had|eaten) (?:way )?(?:so|too) (?:much|many)|(?:i'?m|am) (?:so|too) (?:full|stuffed))";
+const NEARLY = "\\b(?:nearly|almost) (?:passed out|fainted)";
+const HUNGER = "(?:from|with|of) (?:hunger|starvation)\\b";
+const FOOD_AS_CAUSE = new RegExp([
+  `${NO_BREATH}[\\s,;:—–-]*(?:(?:because|cause|cuz|since|after|from) )?(?:(?:i|i've|we) (?:just )?)?${TOO_MUCH}`,
+  `${TOO_MUCH}[^.!?]{0,30}?\\b${NO_BREATH}`,
+  `${NEARLY}[^.!?]{0,15}?\\b${HUNGER}`,
+  `\\b(?:so hungry|starving)\\b[^.!?]{0,20}?${NEARLY}`,
+].join("|"), "gi");
+// With any of these about, food is no excuse: it may be what is hurting them.
+const DOUBT = /\b(allerg\w*|anaphyl\w*|nuts?|peanuts?|shellfish|shrimp|bee|sting|stung|throat|lips?|tongue|face|swell\w*|swollen|chest|chok\w*|asthma|help|hives)\b/i;
+export const emergency = (text: string) => {
+  const said = text.replace(/’/g, "'").replace(FIGURE_OF_SPEECH, " ");
+  return EMERGENCY.test(DOUBT.test(said) ? said : said.replace(FOOD_AS_CAUSE, " "));
+};
+
+// What the kitchen is given when the trouble was only the food talking: the words that would set the brain off go.
+export const foodTalk = (text: string) => {
+  const said = text.replace(/’/g, "'");
+  if (emergency(said) || !EMERGENCY.test(said)) return text;
+  return said
+    .replace(new RegExp(`(?:\\bi )?\\b${NO_BREATH}`, "gi"), "I'm stuffed")
+    .replace(new RegExp(`(?:\\bi )?${NEARLY}[^.!?]{0,15}?\\b${HUNGER}`, "gi"), "I'm really hungry")
+    .replace(new RegExp(`(?:\\bi )?${NEARLY}`, "gi"), "");
+};
 
 // An ache or a pain. Chest, breathing and the rest of real trouble are not on this list and are left as they were.
 const PART = "(?:back|neck|shoulders?|knees?|feet|foot|legs?|arms?|hips?|wrists?|elbows?|ankles?|eyes?|head|tooth|teeth|jaw|throat|stomach|belly|muscles?)";

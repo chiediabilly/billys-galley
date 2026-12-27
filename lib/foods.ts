@@ -106,7 +106,8 @@ export function openFoods(table: Entry[], house?: House) {
     return fits.sort((a, b) => b.said.length - a.said.length)[0]?.entry ?? null;
   }
 
-  function lookup(said: string[]): Entry | null {
+  // Ours, the survey's own name, or the Italian one: no guessing by words.
+  function strict(said: string[]): Entry | null {
     if (!said.length) return null;
     const bare = said.filter((w) => !DRESSING.includes(w));
     const hit = ours.get(key(said)) ?? exact(said) ?? (bare.length ? ours.get(key(bare)) ?? exact(bare) : undefined);
@@ -119,8 +120,13 @@ export function openFoods(table: Entry[], house?: House) {
         if (found) return found;
       }
     }
-    return house && bare.length ? byWords(bare) : null;
+    return null;
   }
+  const lookup = (said: string[]): Entry | null => {
+    const bare = said.filter((w) => !DRESSING.includes(w));
+    return strict(said) ?? (house && bare.length ? byWords(bare) : null);
+  };
+  const named_ = (food: string) => strict(words(plain(food)));
   const whole = (food: string) => lookup(words(plain(food))); // that name itself, never a neighbor
   const find = (food: string, known = false) => whole(food) ?? neighbor(food, known);
 
@@ -213,7 +219,7 @@ export function openFoods(table: Entry[], house?: House) {
     return { ...sum, counted: [whole, `about ${Math.round(grams)} g`].filter(Boolean).join(", ") };
   }
 
-  return { find, whole, count };
+  return { find, whole, count, named: named_, house: !!house };
 }
 export type Foods = ReturnType<typeof openFoods>;
 

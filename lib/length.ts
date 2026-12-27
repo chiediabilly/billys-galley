@@ -3,6 +3,11 @@
 // 1,024 samples. Anything not understood to the last byte is null: unreadable.
 
 const fail = (): never => { throw new Error("unreadable"); };
+// Far more than 15 seconds off a browser ever holds: past these nobody is reading on.
+const MAX_PARTS = 8000; // boxes or elements
+const MAX_FRAMES = 20_000;
+let parts = 0; // counted across one file; reading is all in one go
+const part = () => { if (++parts > MAX_PARTS) fail(); };
 const text = (b: Uint8Array, at: number, n: number) => String.fromCharCode(...b.subarray(at, at + n));
 const view = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
 
@@ -16,62 +21,6 @@ function opus(packet: Uint8Array): number {
   const frames = code === 0 ? 1 : code < 3 ? 2 : packet.length > 1 ? packet[1]! & 63 : 0;
   const total = frames * ms;
   return total > 0 && total <= 120 ? total / 1000 : fail();
-}
-
-// ---- WAV: plain samples only ----
-function wav(b: Uint8Array): number {
-  const v = view(b);
-  let rate = 0;
-  for (let at = 12; at + 8 <= b.length; ) {
-    const id = text(b, at, 4);
-    const size = v.getUint32(at + 4, true);
-    if (id === "fmt ") {
-      const format = v.getUint16(at + 8, true);
-      if (rate || ![1, 3, 0xfffe].includes(format)) return fail();
-      rate = v.getUint32(at + 12, true) * v.getUint16(at + 10, true) * (v.getUint16(at + 22, true) / 8);
-      if (!(rate > 0)) return fail();
-    }
-    // Everything after the header counts, whatever size it claims.
-    if (id === "data") return rate ? (b.length - at - 8) / rate : fail();
-    at += 8 + size + (size & 1);
-  }
-  return fail();
-}
-
-// ---- Ogg, as Firefox records it: one Opus stream ----
-function ogg(b: Uint8Array): number {
-  const v = view(b);
-  let serial: number | null = null;
-  let held: Uint8Array[] = [];
-  let packets = 0;
-  let seconds = 0;
-  let granule = 0;
-  for (let at = 0; at < b.length; ) {
-    if (text(b, at, 4) !== "OggS") return fail();
-    const mine = v.getUint32(at + 14, true);
-    if (serial !== null && mine !== serial) return fail();
-    serial = mine;
-    const clock = v.getBigInt64(at + 6, true);
-    if (clock > 0n) granule = Math.max(granule, Number(clock));
-    const count = v.getUint8(at + 26);
-    let from = at + 27 + count;
-    for (let i = 0; i < count; i++) {
-      const size = v.getUint8(at + 27 + i);
-      if (from + size > b.length) return fail();
-      held.push(b.subarray(from, from + size));
-      from += size;
-      if (size === 255) continue; // the packet goes on
-      const packet = held.length === 1 ? held[0]! : Buffer.concat(held);
-      held = [];
-      if (packets === 0 && text(packet, 0, 8) !== "OpusHead") return fail();
-      if (packets === 1 && text(packet, 0, 8) !== "OpusTags") return fail();
-      if (packets > 1) seconds += opus(packet);
-      packets++;
-    }
-    at = from;
-  }
-  if (held.length || packets < 3) return fail();
-  return Math.max(seconds, granule / 48000);
 }
 
 // ---- WebM ----
@@ -112,6 +61,7 @@ function webm(b: Uint8Array): number {
   let tracks = 0;
   let segments = 0;
   let codec = "";
+  let frames = 0;
 
   function block(from: number, size: number) {
     const end = from + size;
@@ -148,6 +98,7 @@ function webm(b: Uint8Array): number {
     let inBlock = 0;
     for (const n of sizes) {
       if (!(n > 0) || at + n > end) fail();
+      if (++frames > MAX_FRAMES) fail();
       inBlock += opus(b.subarray(at, at + n));
       at += n;
     }
@@ -161,6 +112,7 @@ function webm(b: Uint8Array): number {
   while (at < b.length) {
     while (ends.length && at >= ends.at(-1)!) ends.pop();
     const id = number(true);
+    if (id !== 0xa3 && id !== 0xa1) part(); // blocks are counted as frames
     const size = number(false);
     const end = at + size;
     if (size >= 0 && (end > b.length || (ends.length && end > ends.at(-1)!))) return fail();
@@ -198,6 +150,7 @@ function boxes(b: Uint8Array, from: number, to: number): Box[] {
     if (size === 1) { size = Number(v.getBigUint64(at + 8)); body = at + 16; }
     else if (size === 0) size = to - at;
     if (size < body - at || at + size > to) return fail();
+    part();
     out.push({ type: text(b, at + 4, 4), start: at, body, end: at + size });
     at += size;
   }
@@ -247,7 +200,8 @@ function mp4(b: Uint8Array): number {
   const top = boxes(b, 0, b.length);
   if (top.some((x) => !TOP.includes(x.type))) return fail();
   const moov = inside(only(top, "moov"));
-  const mdia = inside(only(inside(only(moov, "trak")), "mdia"));
+  const trak = inside(only(moov, "trak"));
+  const mdia = inside(only(trak, "mdia"));
   const mdhd = only(mdia, "mdhd");
   const timescale = u32(mdhd.body + (b[mdhd.body] === 1 ? 20 : 12));
   if (!timescale) return fail();
@@ -266,21 +220,25 @@ function mp4(b: Uint8Array): number {
   } else if (entry.type !== "Opus") return fail();
 
   const media = top.filter((x) => x.type === "mdat");
+  let box = 0; // samples only move forward, so this does too
   let frames = 0;
   let ticks = 0;
   let sound = 0; // seconds, Opus
   let used = 0;
   let free = 0; // nothing before this has been read twice
   function sample(at: number, size: number, duration: number) {
-    if (!size || at < free || !media.some((m) => at >= m.body && at + size <= m.end)) fail();
+    while (media[box] && at >= media[box]!.end) box++;
+    const m = media[box];
+    if (!size || at < free || !m || at < m.body || at + size > m.end || frames >= MAX_FRAMES) fail();
     free = at + size;
     used += size;
     frames++;
     ticks += duration;
     if (!rate) sound += opus(b.subarray(at, at + size));
   }
-  // A table can claim billions of samples in a few bytes: never more than there are bytes.
-  const sane = (n: number) => (n <= b.length ? n : fail());
+  // A table can claim billions of samples in a few bytes.
+  const sane = (n: number) => (n <= MAX_FRAMES ? n : fail());
+  if (stbl.some((x) => x.type === "stz2")) return fail(); // no browser writes it
 
   // The plain tables. A fragmented file leaves them empty.
   const stsz = stbl.find((x) => x.type === "stsz");
@@ -289,7 +247,7 @@ function mp4(b: Uint8Array): number {
     const fixed = u32(stsz!.body + 4);
     const durations: number[] = [];
     const stts = only(stbl, "stts");
-    for (let i = 0, at = stts.body + 8; i < u32(stts.body + 4); i++, at += 8) {
+    for (let i = 0, at = stts.body + 8; i < sane(u32(stts.body + 4)); i++, at += 8) {
       const n = sane(durations.length + u32(at)) - durations.length;
       for (let k = 0; k < n; k++) durations.push(u32(at + 4));
     }
@@ -297,10 +255,13 @@ function mp4(b: Uint8Array): number {
     const wide = chunks.type === "co64";
     const stsc = only(stbl, "stsc");
     const runs = Array.from({ length: sane(u32(stsc.body + 4)) }, (_, i) => ({ first: u32(stsc.body + 8 + i * 12), each: u32(stsc.body + 12 + i * 12) }));
+    if (runs.some((r, i) => i > 0 && r.first <= runs[i - 1]!.first)) return fail();
     let done = 0;
-    for (let chunk = 0; chunk < u32(chunks.body + 4) && done < count; chunk++) {
+    let run = -1;
+    for (let chunk = 0; chunk < sane(u32(chunks.body + 4)) && done < count; chunk++) {
       let at = wide ? Number(v.getBigUint64(chunks.body + 8 + chunk * 8)) : u32(chunks.body + 8 + chunk * 4);
-      const each = runs.findLast((r) => r.first <= chunk + 1)?.each ?? fail();
+      while (runs[run + 1] && runs[run + 1]!.first <= chunk + 1) run++;
+      const each = runs[run]?.each ?? fail();
       for (let k = 0; k < each && done < count; k++, done++) {
         const size = fixed || u32(stsz!.body + 12 + done * 4);
         sample(at, size, durations[done] ?? 0);
@@ -347,7 +308,27 @@ function mp4(b: Uint8Array): number {
   // Sound the tables say nothing about could be anything.
   const room = media.reduce((n, m) => n + m.end - m.body, 0);
   if (!frames || room - used > 4096 + room / 10) return fail();
-  return Math.max(ticks / timescale, rate ? (frames * 1024) / rate : sound);
+  const seconds = Math.max(ticks / timescale, rate ? (frames * 1024) / rate : sound);
+
+  // An edit list may trim the sound, never stretch it: not by playing slow, not by playing it again.
+  const edts = trak.find((x) => x.type === "edts");
+  const elst = edts ? only(inside(edts), "elst") : null;
+  if (elst) {
+    const mvhd = only(moov, "mvhd");
+    const scale = u32(mvhd.body + (b[mvhd.body] === 1 ? 20 : 12));
+    const wide = b[elst.body] === 1;
+    const step = wide ? 20 : 12;
+    const n = u32(elst.body + 4);
+    if (!scale || n > 16 || elst.body + 8 + n * step > elst.end) return fail();
+    let total = 0;
+    for (let i = 0; i < n; i++) {
+      const at = elst.body + 8 + i * step;
+      if (u32(at + step - 4) !== 0x10000) return fail(); // normal speed only
+      total += wide ? Number(v.getBigUint64(at)) : u32(at);
+    }
+    if (total / scale > seconds + 1) return fail();
+  }
+  return seconds;
 }
 
 /** Seconds of sound in the file, or null when that cannot be told for certain. */
@@ -355,7 +336,9 @@ export function recordingSeconds(bytes: Uint8Array): number | null {
   try {
     const at = (from: number) => text(bytes, from, 4);
     // Told apart the same way as when it is sent on (lib/ai.ts).
-    const read = at(4) === "ftyp" ? mp4 : at(0) === "RIFF" ? wav : at(0) === "OggS" ? ogg : at(0) === "\x1a\x45\xdf\xa3" ? webm : null;
+    // Only what browsers record for us (public/app.js asks for MP4 or WebM).
+    const read = at(4) === "ftyp" ? mp4 : at(0) === "\x1a\x45\xdf\xa3" ? webm : null;
+    parts = 0;
     const seconds = read?.(bytes) ?? null;
     return seconds !== null && seconds > 0 && Number.isFinite(seconds) ? seconds : null;
   } catch {
