@@ -1,10 +1,13 @@
 import { join, resolve, sep } from "node:path";
-import { openGateway } from "./lib/ai";
+import { openGateway, type Usage } from "./lib/ai";
 import {
-  LINES, bellLine, cannedAnswer, chooseDinner, inTrouble, isSafe, makeDinner, parseAnswer, prompt, roundFood, voiceLine,
-  type Answer,
+  LINES, brokenRule, cannedAnswer, inTrouble, labelled, parseAnswer, prompt, roundFood, voiceLine,
+  type Answer, type Rule,
 } from "./lib/billy";
-import { MAX_BYTES, MAX_SECONDS, openCaps } from "./lib/caps";
+import {
+  MAX_BYTES, MAX_SECONDS, USD_PER_SECOND, USD_PER_TOKEN_IN, USD_PER_TOKEN_OUT, openCaps, voiceCost,
+} from "./lib/caps";
+import { chooseDinner, dueCall, keepNah, makeDinner, platesFor, ring, seedMemory } from "./lib/dinner";
 import { blankVisit, openStore, type Line, type Mood, type Person, type Profile, type Visit } from "./lib/store";
 
 type Options = {
@@ -41,10 +44,12 @@ export function createApp(options: Options = {}) {
     return { day: `${parts.year}-${parts.month}-${parts.day}`, minutes: Number(parts.hour) * 60 + Number(parts.minute) };
   }
 
+  const minutesNow = (visit: Visit) => visit.jump
+    ? Math.min(1439, visit.jump.minutes + Math.floor((now() - visit.jump.ms) / 60_000))
+    : local(visit).minutes;
+
   function clockOf(visit: Visit) {
-    const minutes = visit.jump
-      ? Math.min(1439, visit.jump.minutes + Math.floor((now() - visit.jump.ms) / 60_000))
-      : local(visit).minutes;
+    const minutes = minutesNow(visit);
     return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
   }
 
@@ -53,7 +58,7 @@ export function createApp(options: Options = {}) {
     const visit = store.load(id) ?? blankVisit();
     const { day } = local(visit);
     if (visit.day !== day) {
-      if (visit.day) Object.assign(visit, { lines: [], dinner: null, jump: null, mood: "opening" });
+      if (visit.day) Object.assign(visit, { lines: [], dinner: null, jump: null, mood: "opening", rang: {} });
       visit.day = day;
       store.save(id, visit);
     }
@@ -78,7 +83,7 @@ export function createApp(options: Options = {}) {
     const key = `${gateway.voice}\n${spoken}`;
     const kept = store.voice(key);
     if (kept) return kept;
-    if (!caps.buyVoice(spoken.length)) return null;
+    if (!caps.reserve(voiceCost(spoken.length))) return null;
     try {
       const mp3 = await gateway.speak(spoken);
       store.keepVoice(key, now(), mp3);
@@ -89,11 +94,33 @@ export function createApp(options: Options = {}) {
     }
   }
 
+  function reported(usage?: Usage): number | null {
+    if (Number.isFinite(usage?.cost)) return usage!.cost!;
+    const { prompt_tokens: i, completion_tokens: o } = usage ?? {};
+    return Number.isFinite(i) && Number.isFinite(o) ? i! * USD_PER_TOKEN_IN + o! * USD_PER_TOKEN_OUT : null;
+  }
+
+  function refusal(plate: string, rule: Rule, visit: Visit): string {
+    const offers = platesFor(visit);
+    const offer = offers.find((p) => p !== visit.dinner?.plate) ?? offers[0];
+    const why = rule.kind === "allergy"
+      ? `${rule.word.slice(0, 30)} allergy at this table`
+      : `${rule.who ?? "somebody"} never eats ${rule.word.slice(0, 30)}`;
+    const next = offer ? `How about ${offer.toLowerCase()}?` : "Give me another.";
+    return labelled(`No ${plate.slice(0, 30)}: ${why}. ${next}`, visit.profile);
+  }
+
   async function think(text: string, visit: Visit): Promise<Answer> {
     if (!gateway) return cannedAnswer(text, visit);
     const messages = [{ role: "system", content: prompt(visit, clockOf(visit)) }, { role: "user", content: text }];
     for (let attempt = 0; ; attempt++) {
-      const raw = await gateway.chat(messages);
+      // Each attempt is held at its worst case: three characters a token in, the whole reply limit out.
+      const chars = messages.reduce((n, m) => n + m.content.length, 0);
+      const reserved = (chars / 3) * USD_PER_TOKEN_IN + 400 * USD_PER_TOKEN_OUT;
+      if (!caps.reserve(reserved)) return cannedAnswer(text, visit);
+      const { text: raw, usage } = await gateway.chat(messages);
+      const cost = reported(usage);
+      if (cost !== null) caps.settle(reserved, cost);
       try {
         return parseAnswer(raw);
       } catch (error) {
@@ -124,11 +151,15 @@ export function createApp(options: Options = {}) {
     }
     if (answer.act === "dinner") {
       const plate = answer.plate!;
-      if (!isSafe(plate, visit.profile)) {
-        say = `Not ${plate}. Somebody at your table can't have it. Pick another.`;
+      const rule = brokenRule(plate, visit.profile);
+      if (rule) {
+        say = refusal(plate, rule, visit);
         mood = "worried";
       } else {
-        visit.dinner = makeDinner(plate, visit, visit.dinner?.plate ?? null);
+        const old = visit.dinner?.plate ?? null;
+        if (old) keepNah(visit, minutesNow(visit), old, plate);
+        visit.dinner = makeDinner(plate, visit, old);
+        say = labelled(say, visit.profile);
       }
     }
     return { say, mood };
@@ -153,13 +184,16 @@ export function createApp(options: Options = {}) {
     const input = await readTalk(req);
     const paid = caps.take(id, now());
     let heard: string;
+    const held = MAX_SECONDS * USD_PER_SECOND;
     if ("text" in input) heard = input.text;
-    else if (!paid) {
+    else if (!paid || (gateway && !caps.reserve(held))) {
       const visit = load(id);
       return { heard: "", say: LINES.typeIt, speech: null, mood: visit.mood, state: stateOf(id, visit) };
     } else if (!gateway) heard = "I'm having a bagel";
     else {
       const out = await gateway.hear(input.audio);
+      const billed = Number.isFinite(out.seconds) && out.seconds > 0 ? out.seconds : MAX_SECONDS;
+      caps.settle(held, billed * USD_PER_SECOND);
       if (out.seconds > MAX_SECONDS + 0.5) throw new Refusal(413, "too long", LINES.tooBig);
       if (!out.text) throw new Refusal(400, "nothing heard", LINES.empty);
       heard = out.text.slice(0, 300);
@@ -190,15 +224,32 @@ export function createApp(options: Options = {}) {
       if (!m) throw new Refusal(400, "bad time", LINES.badRequest);
       visit.jump = { minutes: Number(m[1]) * 60 + Number(m[2]), ms: now() };
     }
-    const kind = clockOf(visit) < "15:30" ? "missed" as const : "dinner" as const;
-    if (kind === "dinner" && !visit.dinner) visit.dinner = chooseDinner(visit, visit.day);
-    const out = bellLine(kind, visit);
+    return call(id, visit, clockOf(visit) < "15:30" ? "missed" : "dinner");
+  }
+
+  async function call(id: string, visit: Visit, kind: "missed" | "dinner") {
+    const out = ring(kind, visit, minutesNow(visit));
     visit.mood = out.mood;
-    store.save(id, visit);
+    store.save(id, visit); // marked as made before any waiting, so it is not made twice
     const paid = caps.take(id, now());
     const line = voiceLine(out.say, out.mood);
     const mp3 = paid ? await speech(line.spoken) : null;
     return { kind, say: line.shown, speech: mp3, mood: out.mood, state: stateOf(id, visit) };
+  }
+
+  // What the Sprite's clock runs: dinner is picked before anyone asks. Nothing is bought.
+  function tick() {
+    store.purge(now());
+    let dinner = 0;
+    for (const id of store.ids()) {
+      const visit = load(id);
+      if (visit.dinner || dueCall(visit, minutesNow(visit)) !== "dinner") continue;
+      visit.dinner = chooseDinner(visit, minutesNow(visit));
+      if (!visit.dinner) continue;
+      store.save(id, visit);
+      dinner++;
+    }
+    return { dinner };
   }
 
   function cleanProfile(input: unknown): Profile {
@@ -232,8 +283,11 @@ export function createApp(options: Options = {}) {
     if (route === "GET /api/state") return stateOf(id, load(id));
     if (route === "POST /api/talk") return talk(req, id);
     if (route === "POST /api/bell") return bell(req, id);
-    // Nothing waits yet: he does not speak first until the Sprite's clock rings.
-    if (route === "GET /api/bell") return null;
+    if (route === "GET /api/bell") {
+      const visit = load(id);
+      const due = dueCall(visit, minutesNow(visit));
+      return due ? call(id, visit, due) : null;
+    }
     if (route === "POST /api/reset") {
       store.save(id, blankVisit());
       return stateOf(id, load(id));
@@ -244,8 +298,14 @@ export function createApp(options: Options = {}) {
       const visit = load(id);
       visit.profile = profile;
       visit.day = local(visit).day;
-      if (visit.dinner) {
-        visit.dinner = isSafe(visit.dinner.plate, profile) ? { ...visit.dinner, for: profile.table.length } : null;
+      const seeded = visit.nahs.some((n) => n.seeded);
+      seedMemory(visit);
+      const d = visit.dinner;
+      if (d) {
+        // A memory that belonged to the demo family goes with it.
+        const stale = seeded && !visit.nahs.some((n) => n.seeded);
+        visit.dinner = brokenRule(d.plate, profile) ? null
+          : makeDinner(d.plate, visit, stale ? null : d.crossed, stale ? undefined : d.because.split(" Check the label")[0]);
       }
       store.save(id, visit);
       return stateOf(id, visit);
@@ -285,7 +345,7 @@ export function createApp(options: Options = {}) {
     return response;
   }
 
-  return { handle };
+  return { handle, tick };
 }
 
 if (import.meta.main) {

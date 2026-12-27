@@ -42,16 +42,17 @@ export function visitor(app: ReturnType<typeof createApp>) {
 export type Call = { path: string; body: any };
 
 // A stand-in for the gateway: records each request, answers with what the test lines up.
-export function gateway(opts: { chat?: string[]; seconds?: number; heard?: string; ttsFails?: boolean } = {}) {
+export function gateway(opts: { chat?: string[]; seconds?: number; heard?: string; ttsFails?: boolean; chatFails?: boolean; noSeconds?: boolean; usage?: object } = {}) {
   const calls: Call[] = [];
   const chat = [...(opts.chat ?? [])];
   const fake = (async (url: any, init: any) => {
     const path = new URL(String(url)).pathname;
     calls.push({ path, body: JSON.parse(init.body) });
     if (path.endsWith("/audio/transcriptions"))
-      return Response.json({ text: opts.heard ?? "a bagel", usage: { seconds: opts.seconds ?? 3 } });
+      return Response.json({ text: opts.heard ?? "a bagel", usage: opts.noSeconds ? {} : { seconds: opts.seconds ?? 3 } });
+    if (path.endsWith("/chat/completions") && opts.chatFails) return new Response("down", { status: 500 });
     if (path.endsWith("/chat/completions"))
-      return Response.json({ choices: [{ message: { content: chat.length > 1 ? chat.shift() : chat[0] } }] });
+      return Response.json({ usage: opts.usage, choices: [{ message: { content: chat.length > 1 ? chat.shift() : chat[0] } }] });
     if (opts.ttsFails) return new Response("no credit", { status: 402 });
     return new Response(new Uint8Array([73, 68, 51]));
   }) as typeof fetch;

@@ -91,8 +91,10 @@ describe("the bell", () => {
     expect((await v.post("/api/bell", {})).body.kind).toBe("missed");
   });
 
-  test("nothing is waiting until he speaks first", async () => {
-    const v = await seated();
+  test("nothing is waiting when nothing is due", async () => {
+    const k = kitchen();
+    k.clock.ms -= 2 * 3600_000; // 10:00
+    const v = await seated(k.app);
     expect((await v.send("/api/bell")).body).toBeNull();
   });
 
