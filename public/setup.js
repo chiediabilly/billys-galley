@@ -317,10 +317,10 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
     () => [
       h("h3", { class: "su-h" }, "Allergies"),
       h("div", { class: "su-chips" }, ...ALLERGIES.map((a) => toggle(d.allergies, a, "su-chip su-allergy", a))),
-      field("Another allergy", d.extraAllergy, (v) => { d.extraAllergy = v; answer(3, false); }),
+      field("Another allergy", d.extraAllergy, (v) => { d.extraAllergy = v; answer(3, false); }, { maxlength: "300" }),
       h("h3", { class: "su-h" }, "Just won't eat"),
       h("div", { class: "su-chips" }, ...NEVERS.map((n) => toggle(d.nevers, n, "su-chip", n))),
-      field("Anything else", d.extraNever, (v) => { d.extraNever = v; answer(3, false); }),
+      field("Anything else", d.extraNever, (v) => { d.extraNever = v; answer(3, false); }, { maxlength: "300" }),
     ],
 
     function volume() {
@@ -460,7 +460,7 @@ export function openAllergies(el, { onDone = () => {}, onClose = () => {}, speak
     });
     return b;
   });
-  const input = h("input", { class: "su-input", type: "text", maxlength: "40", autocomplete: "off", enterkeyhint: "done" });
+  const input = h("input", { class: "su-input", type: "text", maxlength: "300", autocomplete: "off", enterkeyhint: "done" });
   input.addEventListener("input", () => { extra = input.value; relabel(); });
   const sheet = h("form", { class: "su-sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "su-allergic", novalidate: true },
     h("h2", { class: "su-ask", id: "su-allergic", tabindex: "-1" }, "Anybody allergic?"),

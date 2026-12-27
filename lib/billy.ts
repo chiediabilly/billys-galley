@@ -121,11 +121,11 @@ export function foldPortions(lines: Food[]): Food[] {
   let waiting: string[] = [];
   for (const l of lines) {
     if (!onlyPortion(l.what)) {
-      out.push({ ...l, what: [...waiting, l.what].join(", ").slice(0, 80) });
+      out.push({ ...l, what: [...waiting, l.what].join(", ") });
       waiting = [];
     } else if (out.length) {
       const last = out.at(-1)!;
-      last.what = `${last.what}, ${l.what}`.slice(0, 80);
+      last.what = `${last.what}, ${l.what}`;
     } else waiting.push(l.what);
   }
   return out;
@@ -147,6 +147,17 @@ export function brokenRule(plate: string, profile: Profile | null): Rule | null 
     const hidden = bad.flatMap((w) => words(hidesIn(w)));
     return [...bad, ...hidden].some((w) => have.has(w));
   }) ?? null;
+}
+
+// A long name shortened to be shown, keeping the word that breaks a rule. Never used before a check.
+export function excerpt(name: string, profile: Profile | null, max = 30): string {
+  if (name.length <= max) return name;
+  const hit = [...name.matchAll(/[a-z]+/gi)].find((m) => brokenRule(m[0], profile));
+  const end = hit ? Math.max(max, hit.index + hit[0].length) : max;
+  const part = name.slice(end - max, end);
+  // No half words at either end.
+  const clean = hit ? part.replace(/^\S*\s+/, "") : part.replace(/\s+\S*$/, "");
+  return hit ? `…${clean}` : `${clean}…`;
 }
 
 export const isSafe = (plate: string, profile: Profile | null) => !brokenRule(plate, profile);
@@ -284,10 +295,10 @@ export function parseAnswer(raw: string): Answer {
     const nums = unknown ? [] : [l?.kcal, l?.protein, l?.carbs, l?.fat];
     if (typeof l?.what !== "string" || !l.what.trim() || !nums.every((n) => Number.isFinite(n) && n >= 0 && n <= 6000)) fail("bad line");
     const [protein, carbs, fat] = unknown ? [0, 0, 0] : [l.protein, l.carbs, l.fat];
-    return { who: String(l.who || "you").slice(0, 40), what: l.what.trim().slice(0, 80), kcal: l.kcal, protein, carbs, fat };
+    return { who: String(l.who || "you").slice(0, 40), what: l.what.trim(), kcal: l.kcal, protein, carbs, fat };
   });
   const factor = Number.isFinite(o.factor) && o.factor >= 0 && o.factor <= 10 ? (o.factor as number) : null;
-  const plate = typeof o.plate === "string" && o.plate.trim() ? o.plate.trim().slice(0, 60) : null;
+  const plate = typeof o.plate === "string" && o.plate.trim() ? o.plate.trim() : null;
   if (o.act === "eat" && !lines.length) fail("eat with no lines");
   if (o.act === "fix" && factor === null && !lines.length) fail("fix with nothing to change");
   if (o.act === "dinner" && !plate) fail("dinner with no plate");
@@ -336,7 +347,7 @@ function foodSaid(text: string) {
     before = what;
     for (const re of around) what = what.replace(re, "");
   }
-  return what.slice(0, 80);
+  return what;
 }
 
 // How much of a line to keep, if this is a correction at all.

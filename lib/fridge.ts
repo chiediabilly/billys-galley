@@ -41,7 +41,7 @@ export function thingsSeen(said: string): string[] | null {
     .map((s) => s
       .replace(/^(?:(?:um|uh|oh|well|ok|okay|and|also|then|i see|i got|i have|got|there'?s|there is|there are|we have|we got)\s+)+/i, "")
       .replace(/^(?:(?:a|an|the|some|that|this|these|those|my|one)\s+)+/i, "")
-      .trim().slice(0, 30))
+      .trim())
     .filter((s) => /[a-z]/i.test(s));
   return things.length ? things : null;
 }

@@ -2,7 +2,7 @@ import { join, resolve, sep } from "node:path";
 import { atFridge, coldPlate, emptyFridge, placeOf, thingsSeen, withoutPlace } from "./lib/fridge";
 import { MAX_REPLY_TOKENS, openGateway, type Usage } from "./lib/ai";
 import {
-  LINES, VARIANTS, brokenRule, cannedAnswer, foodName, inTrouble, labelled, noZero, onlyPortion, parseAnswer, pick, prompt, roundFood, voiceLine, words,
+  LINES, VARIANTS, brokenRule, cannedAnswer, excerpt, foodName, inTrouble, labelled, noZero, onlyPortion, parseAnswer, pick, prompt, roundFood, voiceLine, words,
   type Answer, type Rule,
 } from "./lib/billy";
 import { SPOKEN_ROOM, TAMPA, asksAboutChest, dropBanned, factFor, isLow, leaks, namedFood, oneNumber, soften, withNumber } from "./lib/character";
@@ -23,6 +23,9 @@ const PUBLIC = resolve(import.meta.dir, "public");
 const COOKIE = "billy";
 const CHEST_AFTER_DAYS = 7;
 const KEPT_DAYS = 400;
+// Longer than anything sayable: what is checked for allergies is never cut short.
+const HEARD = 1000;
+const RULE_CHARS = 300;
 
 class Refusal extends Error {
   constructor(public status: number, public code: string, public say: string) { super(code); }
@@ -165,11 +168,10 @@ export function createApp(options: Options = {}) {
   function refusal(plate: string, rule: Rule, visit: Visit): string {
     const offers = platesFor(visit);
     const offer = offers.find((p) => p !== visit.dinner?.plate) ?? offers[0];
-    const why = rule.kind === "allergy"
-      ? `${rule.word.slice(0, 30)} allergy at this table`
-      : `${rule.who ?? "somebody"} never eats ${rule.word.slice(0, 30)}`;
+    const word = excerpt(rule.word, visit.profile);
+    const why = rule.kind === "allergy" ? `${word} allergy at this table` : `${rule.who ?? "somebody"} never eats ${word}`;
     const next = offer ? `How about ${offer.toLowerCase()}?` : "Name another.";
-    return labelled(`No ${plate.slice(0, 30)}: ${why}. ${next}`, visit.profile);
+    return labelled(`No ${excerpt(plate, visit.profile)}: ${why}. ${next}`, visit.profile);
   }
 
   // Said to the brain only, in its instructions: the customer never hears about any of this.
@@ -255,9 +257,9 @@ export function createApp(options: Options = {}) {
     const things = thingsSeen(seen);
     if (!things) return null;
     const { on, out } = coldPlate(things, visit.profile);
-    const left = out.length ? ` Left off: ${out.join(", ").slice(0, 40)}.` : "";
+    const left = out.length ? ` Left off: ${out.map((t) => excerpt(t, visit.profile)).join(", ")}.` : "";
     if (!on.length) return { say: `Nothin' there goes on a plate at this table.${left} Name me somethin' else.`, mood: "worried", waiting: true };
-    const what = on.join(", ").slice(0, 80);
+    const what = on.join(", ");
     const number = await figure(what, visit, paid);
     let say = `${what[0]!.toUpperCase()}${what.slice(1)}. That's a plate. Go.${left}`;
     if (number.kcal !== null) say = withNumber(say, number.kcal);
@@ -356,7 +358,7 @@ export function createApp(options: Options = {}) {
       return { audio };
     }
     const body = (await req.json().catch(() => null)) as { text?: unknown } | null;
-    const text = typeof body?.text === "string" ? body.text.trim().slice(0, 300) : "";
+    const text = typeof body?.text === "string" ? body.text.trim().slice(0, HEARD) : "";
     if (!text) throw new Refusal(400, "nothing said", LINES.empty);
     return { text };
   }
@@ -377,7 +379,7 @@ export function createApp(options: Options = {}) {
       caps.settle(held, billed * USD_PER_SECOND);
       if (out.seconds > MAX_SECONDS + 0.5) throw new Refusal(413, "too long", LINES.tooBig);
       if (!out.text) throw new Refusal(400, "nothing heard", LINES.empty);
-      heard = out.text.slice(0, 300);
+      heard = out.text.slice(0, HEARD);
     }
 
     // Trouble never goes to the model and never goes on the check.
@@ -459,7 +461,7 @@ export function createApp(options: Options = {}) {
     if (!input || typeof input !== "object" || Array.isArray(input)) throw bad();
     const p = input as Record<string, any>;
     const text = (v: unknown, max = 60) => (typeof v === "string" ? v.replace(/[\x00-\x1f\[\]]/g, " ").trim().slice(0, max) : "");
-    const list = (v: unknown) => (Array.isArray(v) ? v.map((x) => text(x)).filter(Boolean).slice(0, 40) : []);
+    const list = (v: unknown) => (Array.isArray(v) ? v.map((x) => text(x, RULE_CHARS)).filter(Boolean).slice(0, 100) : []);
     const name = text(p.name, 30) || "pal";
     const people: Person[] = (Array.isArray(p.table) ? p.table : []).slice(0, 10).map((x: any) => ({
       name: text(x?.name, 30) || "somebody",
