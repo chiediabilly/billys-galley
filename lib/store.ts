@@ -7,7 +7,10 @@ export type Line = {
   table?: string; // where they ate it, when they said
   copyOf?: string; // the line of an earlier day it was copied from
 };
-export type Dinner = { plate: string; for: number; pull: string; because: string; crossed: null | string };
+export type Dinner = {
+  plate: string; for: number; pull: string; because: string; crossed: null | string;
+  rough?: { kcal: number | null; protein: number; carbs: number; fat: number }; // one portion, asked for once
+};
 export type Nah = { day: string; kinds: string[]; refused: string; wanted: string; seeded?: boolean };
 export type Person = { name: string; kind: "me" | "adult" | "kid"; nevers: string[] };
 export type Profile = {

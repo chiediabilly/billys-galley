@@ -106,6 +106,10 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--gc-lamp); o
 .gc-plate span { font-size: .95rem; font-weight: 400; }
 .gc-crossed { font-family: var(--gc-hand); color: var(--gc-pencil); font-size: 1.1rem; }
 .gc-pull { margin-top: 6px; }
+.gc-ticket { cursor: pointer; transition: transform 150ms var(--gc-ease), background-color 150ms var(--gc-ease); }
+.gc-ticket:active { background-color: #efe6cf; }
+.gc-ticket:focus-visible { outline: 3px solid var(--gc-lamp); outline-offset: 2px; }
+.gc-claim { margin-top: 8px; font-size: .8rem; color: #2f6b47; text-decoration: underline dotted; text-underline-offset: 3px; }
 .gc-because { margin-top: 4px; font: 1.02rem/1.35 var(--gc-hand); color: var(--gc-pencil); }
 
 .gc-paper { transform-origin: 50% 0; background: repeating-linear-gradient(transparent 0 27px, rgba(159, 191, 154, .45) 27px 28px), var(--gc-cream);

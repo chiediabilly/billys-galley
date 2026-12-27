@@ -1,6 +1,6 @@
 // The counter: hold and talk, or type. Ties Billy (billy.js) and setup (setup.js) to the server.
 // Both of those may be missing; the counter works without them.
-import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, lineSheetHTML, SAMPLE } from "./check.js";
+import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, lineSheetHTML, claimSheetHTML, SAMPLE } from "./check.js";
 import { showSign, forgetSign, tellAllergy } from "./sign.js";
 
 export const MAX_MS = 14500; // the server refuses more than 15 s
@@ -443,15 +443,25 @@ async function boot() {
   }
   const openCopy = () => state?.yesterday?.lines?.length && openSheet(copySheetHTML(state.yesterday), el.carbon);
   el.carbon.addEventListener("click", openCopy);
+  /** Who can have eaten something: «me» goes by the name on the profile. */
+  const peopleNow = () => (state?.profile?.table ?? []).map((s) => (s.kind === "me" ? state.profile.name || s.name : s.name));
+  function openClaim(e) {
+    const ticket = e.target.closest(".gc-ticket");
+    if (!ticket || !state?.dinner || busy) return false;
+    openSheet(claimSheetHTML(state.dinner, peopleNow()), ticket);
+    return true;
+  }
+  el.rail.addEventListener("click", openClaim);
+  el.rail.addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && openClaim(e)) e.preventDefault();
+  });
   let tapped = null; // the line the sheet is about
   function openLine(e) {
     const row = e.target.closest(".gc-line");
     const line = row && state?.check.lines.find((l) => String(l.id) === row.dataset.id);
     if (!line || busy) return false;
     tapped = line.id;
-    const p = state.profile;
-    const people = (p?.table ?? []).map((s) => (s.kind === "me" ? p.name || s.name : s.name));
-    openSheet(lineSheetHTML(line, people), row);
+    openSheet(lineSheetHTML(line, peopleNow()), row);
     return true;
   }
   el.paper.addEventListener("click", openLine);
@@ -474,6 +484,8 @@ async function boot() {
     const what = e.target.closest("[data-do]")?.dataset.do;
     if (what === "remove") change("/api/line", { id: tapped, remove: true });
     if (what === "close") closeSheet();
+    if (what === "everybody") for (const box of el.card.querySelectorAll("input")) box.checked = true;
+    if (what === "claim") change("/api/claim", { who: [...el.card.querySelectorAll("input:checked")].map((i) => i.value) });
     if (what === "copy") change("/api/copy", { ids: [...el.card.querySelectorAll("input:checked")].map((i) => Number(i.value)) });
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });

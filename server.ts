@@ -491,6 +491,56 @@ export function createApp(options: Options = {}) {
     return { ...out, speech: mp3 };
   }
 
+  // Tonight's special, for whoever is eating it: one line each, with one rough figure asked for once.
+  async function claim(req: Request, id: string) {
+    const body = (await req.json().catch(() => null)) as { who?: unknown } | null;
+    still(id);
+    let visit = load(id);
+    const table = people(visit.profile);
+    const self = visit.profile?.name || "you";
+    const who = table.length < 2 ? [self] : [...new Set(Array.isArray(body?.who) ? body.who : [])] as string[];
+    if (who.length > MOST.people || (table.length > 1 && who.some((name) => !table.includes(name))))
+      throw new Refusal(400, "bad change", LINES.badRequest);
+    // Checked again after any waiting: the dinner or the allergies may have changed.
+    const stopped = () => {
+      const plate = visit.dinner?.plate;
+      if (!plate) return reply(id, visit, LINES.noDinner, "suspicious");
+      const rule = brokenRule(plate, visit.profile);
+      if (rule) return reply(id, visit, refusal(plate, rule, visit), "worried");
+      if (!who.length) return reply(id, visit, LINES.nobodyEating, "suspicious");
+      const on = new Set(visit.lines.filter((l) => l.copyOf === `tonight:${plate}`).map((l) => l.who));
+      return who.every((name) => on.has(name)) ? reply(id, visit, LINES.alreadyOn, "suspicious") : null;
+    };
+    const first = stopped();
+    if (first) return first;
+    const plate = visit.dinner!.plate;
+    let rough = visit.dinner!.rough;
+    let paid = false;
+    if (!rough) {
+      paid = caps.take(id, now());
+      rough = await figure(plate, visit, paid);
+      still(id);
+      visit = load(id);
+      const late = stopped();
+      if (late) return late;
+      if (visit.dinner!.plate !== plate) return reply(id, visit, LINES.noDinner, "suspicious");
+      // With no turn to spend it was not really asked: ask again another time.
+      if (paid || rough.kcal !== null) visit.dinner!.rough = rough;
+    }
+    const tag = `tonight:${plate}`;
+    keepUndo(visit);
+    for (const name of who) {
+      if (visit.lines.some((l) => l.copyOf === tag && l.who === name)) continue;
+      visit.lines.push({ id: visit.nextId++, at: clockOf(visit), who: name, what: plate, was: null, copyOf: tag, ...rough });
+    }
+    const say = labelled(rough.kcal === null ? LINES.claimed : withNumber(LINES.claimed, rough.kcal), visit.profile);
+    const { shown, spoken } = voiceLine(say, "taking");
+    const out = reply(id, visit, shown, "taking");
+    const mp3 = paid ? await speech(spoken, FIXED.has(shown) ? "" : id) : null;
+    still(id);
+    return { ...out, speech: mp3 };
+  }
+
   async function talk(req: Request, id: string) {
     const input = await readTalk(req);
     still(id);
@@ -638,6 +688,7 @@ export function createApp(options: Options = {}) {
     if (route === "POST /api/talk") return talk(req, id);
     if (route === "POST /api/copy") return copy(req, id);
     if (route === "POST /api/undo") return undo(id);
+    if (route === "POST /api/claim") return claim(req, id);
     if (route === "POST /api/line") return edit(req, id);
     if (route === "POST /api/chest/seen") {
       const visit = load(id);

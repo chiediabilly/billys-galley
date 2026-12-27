@@ -90,6 +90,17 @@ export function copySheetHTML(yesterday) {
 <button type="button" class="gc-shut-sheet" data-do="close">Close</button>`;
 }
 
+/** Tonight's special: who is eating it. Alone at the table there is nothing to pick. */
+export function claimSheetHTML(dinner, people = []) {
+  const many = people.length > 1;
+  const rows = !many ? "" : `<ul class="gc-ticks">${people.map((n) => `<li><label class="gc-tick">
+<input type="checkbox" value="${esc(n)}"><span>${esc(n)}</span></label></li>`).join("")}</ul>
+<button type="button" data-do="everybody">Everybody</button>`;
+  return `<h2 id="gc-sheet-title">${esc(dinner.plate)} <span>${many ? "Who's eating?" : ""}</span></h2>${rows}
+<button type="button" class="gc-big" data-do="claim">${many ? "Put it on the check" : "I'm eating it"}</button>
+<button type="button" class="gc-shut-sheet" data-do="close">Close</button>`;
+}
+
 /** Everything he kept: one little check a day. */
 export function chestHTML(chest) {
   const days = chest?.days ?? [];
@@ -105,11 +116,12 @@ export function chestHTML(chest) {
 export function dinnerHTML(dinner, prev) {
   if (!dinner) return "";
   const changed = !!prev && prev.plate !== dinner.plate;
-  return `<article class="gc-ticket${changed || prev === undefined ? " gc-swing" : ""}">
+  return `<article class="gc-ticket${changed || prev === undefined ? " gc-swing" : ""}" tabindex="0" role="button" aria-haspopup="dialog">
 <h2>Tonight</h2>
 ${dinner.crossed ? `<p class="gc-crossed"><s>${esc(dinner.crossed)}</s></p>` : ""}
 <p class="gc-plate">${esc(dinner.plate)} <span>for ${esc(dinner.for)}</span></p>
 ${dinner.pull ? `<p class="gc-pull">Out of the freezer now: <b>${esc(dinner.pull)}</b></p>` : ""}
 ${dinner.because ? `<p class="gc-because">${esc(dinner.because)}</p>` : ""}
+<p class="gc-claim">Tap when you're eating it</p>
 </article>`;
 }

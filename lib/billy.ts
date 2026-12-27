@@ -45,6 +45,10 @@ export const LINES = {
   nothingPicked: "Nothin' ticked, nothin' copied.",
   undone: "Put it back how it was. Nobody saw a thing.",
   nothingToUndo: "Nothin' to take back.",
+  claimed: "Tonight's on the check.",
+  alreadyOn: "That's already on the check. I don't double-bill.",
+  nobodyEating: "Nobody's eatin'? Pick somebody.",
+  noDinner: "No dinner called yet. Ask me at four.",
   emptyFridge: "Empty box with a light in it. Tell me what else you got.",
 };
 
