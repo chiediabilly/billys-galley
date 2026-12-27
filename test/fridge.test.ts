@@ -87,7 +87,7 @@ describe("what's in there", () => {
   test("an empty fridge, a change of mind and plain food talk end it", async () => {
     const v = visitor(kitchen().app);
     await v.say("I'm at the fridge");
-    expect((await v.say("nothing")).body.say).toBe(LINES.emptyFridge);
+    expect((await v.say("nothing")).body.say).toBe(LINES.nothingThere);
     await v.say("I'm at the fridge");
     const out = (await v.say("I'm having a bagel")).body;
     expect(out.state.check.lines[0].what).toBe("a bagel");

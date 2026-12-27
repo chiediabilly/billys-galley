@@ -1,6 +1,6 @@
 // Refrigerator dining: where they are standing, and one cold plate out of what they see.
-import { brokenRule } from "./billy";
-import type { Profile } from "./store";
+import { brokenRule, words } from "./billy";
+import type { Line, Profile } from "./store";
 
 const PLACES: [string, RegExp][] = [
   ["Waterfront", /\b(?:standing )?(?:over|at|by|in) (?:the|my) (?:kitchen )?sink\b/i],
@@ -20,18 +20,24 @@ export const withoutPlace = (text: string) =>
     .replace(/^(?:i'?m|i am|(?:(?:the|my) )?(?:kitchen )?(?:sink|fridge|refrigerator|car|bed|desk|counter))$/i, "");
 
 // «I'm at the fridge», with or without what they already see.
-const AT_FRIDGE = /^(?:(?:hey|ok|okay|billy|so|um)[\s,]+)*(?:(?:i'?m|i am|i’m) )?(?:(?:standing |staring )?(?:at|in front of|by|into|looking in(?:to)?) )?(?:the|my) (?:open )?(?:fridge|refrigerator|icebox)(?: (?:with the door open|right now))?(?:$|\s*[.!?…,:;]+\s*)/i;
+const AT_FRIDGE = /^(?:(?:hey|ok|okay|billy|so|um)[\s,]+)*(?:(?:i'?m|i am|i’m) )?(?:(?:standing |staring )?(?:at|in front of|by|into|looking in(?:to)?) )?(?:the|my) (?:open )?(?:fridge|refrigerator|icebox)(?: (?:with the door open|right now))?(?:$|\s*[.!?…,:;]+\s*|\s+and\s+(?=(?:there['’]?s|there is|i(?:['’]ve)? (?:got|see|have))\b))/i;
+
+// «the fridge is empty» is an arrival with nothing in it.
+const BARE = /^(?:(?:ugh|um|uh|oh|well|billy)[\s,]+)*(?:(?:my|the) (?:fridge|refrigerator|icebox)(?:['’]s| is)? (?:completely |totally |basically )?(?:empty|bare)|(?:there['’]?s |there is |i(?:['’]ve)? (?:got |have )?)?(?:got )?nothing in (?:my|the) (?:fridge|refrigerator|icebox))[.!]*$/i;
 
 export function atFridge(said: string): { seen: string } | null {
+  if (BARE.test(said.trim())) return { seen: "nothing" };
   const m = said.trim().match(AT_FRIDGE);
   return m ? { seen: said.trim().slice(m[0].length).trim() } : null;
 }
 
 export const emptyFridge = (said: string) =>
-  /^(?:(?:there'?s|i (?:see|got)) )?(?:nothing|nada|not much|it'?s empty|empty|never ?mind|forget it)(?: (?:in there|at all))?[.!]*$/i.test(said.trim());
+  /^(?:(?:um|uh|oh|well)[\s,]+)*(?:(?:there['’]?s|there is|i(?:['’]ve)? (?:see|got|have)|got) )?(?:(?:absolutely|literally|basically) )?(?:nothing|nada|not much|it['’]?s empty|empty)(?: (?:in there|in it|here|at all|to eat))?[.!]*$/i.test(said.trim());
+
+export const givesUp = (said: string) => /^(?:never ?mind|forget it)[.!]*$/i.test(said.trim());
 
 // Talk about something else: an order, a correction, a question.
-const OTHER = /\?|^(?:nah|no|nope|actually|half|take|remove|scratch)\b|\bhalf of\b|\b(?:i'?m|i’m|i am) (?:having|eating|gonna|going)\b|\bi (?:had|ate|just ate)\b/i;
+const OTHER = /\?|^(?:nah|no|nope|actually|half(?! an? )|take|remove|scratch)\b|\bhalf of\b|\b(?:i'?m|i’m|i am) (?:having|eating|gonna|going)\b|\bi (?:had|ate|just ate)\b/i;
 
 // The things they named, in their own words; null when this is not a list of things.
 export function thingsSeen(said: string): string[] | null {
@@ -39,7 +45,7 @@ export function thingsSeen(said: string): string[] | null {
   const things = said.replace(/[.!]+$/, "")
     .split(/\s*(?:[,;.]|\band\b|\bplus\b|&)\s*/i)
     .map((s) => s
-      .replace(/^(?:(?:um|uh|oh|well|ok|okay|and|also|then|i see|i got|i have|got|there'?s|there is|there are|we have|we got)\s+)+/i, "")
+      .replace(/^(?:(?:um|uh|oh|well|ok|okay|and|also|then|i see|i got|i have|i(?:'|’)ve got|got|there'?s|there is|there are|we have|we got)\s+)+/i, "")
       .replace(/^(?:(?:a|an|the|some|that|this|these|those|my|one)\s+)+/i, "")
       .trim())
     .filter((s) => /[a-z]/i.test(s));
@@ -50,4 +56,69 @@ export function thingsSeen(said: string): string[] | null {
 export function coldPlate(things: string[], profile: Profile | null) {
   const out = things.filter((t) => brokenRule(t, profile));
   return { on: things.filter((t) => !out.includes(t)).slice(0, 4), out };
+}
+
+// ---- taking things off a plate ----
+export type Cut = { id: number; gone: string[]; left: string[] };
+
+const LEAD = /^(?:(?:oh|um|uh|nah|no(?=[,.!])|nope|actually|wait|sorry|hey|billy|and|also|please|can you|could you|just)[\s,.!]+)*/i;
+const TAIL = /(?:[\s,]+(?:please|billy|though|thanks|(?:from|off|on) (?:the|that|my) (?:plate|check|line)|from (?:it|that)))+$/i;
+// Each catches the things to go, and nothing else.
+const CUTS = [
+  /^(?:i )?(?:take|took|pull|leave|left) (?:off|out) (.+)$/i,
+  /^(?:i )?(?:take|took|pull|leave|left) (.+?) (?:off|out)$/i,
+  /^(?:remove|lose|drop|scratch|skip|hold|ditch|minus|without|no|not) (.+)$/i,
+  /^i (?:didn['’]?t|did not|never) (?:eat|have|ate|had|use) (.+)$/i,
+  /^(?:there['’]?s|there is|there was|there wasn['’]?t|there isn['’]?t) (?:no|any) (.+)$/i,
+  /^(.+) off$/i,
+];
+// Worked out on use: this file and billy.ts import each other.
+const core = (s: string) => {
+  const small = words("a an the that this some of my half quarter");
+  return words(s).filter((w) => !small.includes(w));
+};
+const itemsOf = (line: Line) => line.what.split(", ");
+
+// The one item these words mean: said whole, or the only one that has all of them.
+function itemMeant(piece: string, items: string[]): string | null {
+  const said = core(piece);
+  if (!said.length) return null;
+  const exact = items.find((i) => core(i).join(" ") === said.join(" "));
+  if (exact) return exact;
+  const part = items.filter((i) => said.every((w) => core(i).includes(w)));
+  return part.length === 1 ? part[0]! : null;
+}
+
+// «take the ham off», read in code: every thing named has to be on one plate, or it is not this.
+export function plateCut(said: string, lines: Line[], seat: string | null = null): Cut | null {
+  const text = said.trim().replace(/[.!]+$/, "").replace(LEAD, "").replace(TAIL, "");
+  const object = CUTS.map((re) => text.match(re)?.[1]).find(Boolean);
+  if (!object) return null;
+  const pieces = object.replace(TAIL, "").split(/\s*(?:,|\band\b|\bor\b|&)\s*/i).filter((p) => core(p).length);
+  if (!pieces.length) return null;
+  const newest = [...lines].reverse();
+  for (const line of seat ? [...newest.filter((l) => l.who === seat), ...newest.filter((l) => l.who !== seat)] : newest) {
+    if (!line.plate) {
+      // Something newer goes by that name: that is the one they mean.
+      if (pieces.every((p) => core(p).every((w) => core(line.what).includes(w)))) return null;
+      continue;
+    }
+    const items = itemsOf(line);
+    const gone = pieces.map((p) => itemMeant(p, items));
+    if (gone.every(Boolean)) return { id: line.id, gone: items.filter((i) => gone.includes(i)), left: items.filter((i) => !gone.includes(i)) };
+  }
+  return null;
+}
+
+// They said the whole of it goes.
+export const wholePlate = (said: string) =>
+  /\b(it|everything|all of (it|that|them)|them all|(the|that|this|my) (whole |last |fridge |cold )?(plate|thing|lot|line|one)|whole (plate|thing))\b|\b(that|this)( off| out)?( please)?\s*[.!]*$/i.test(said);
+
+// A plate of several things, and which of them their words name anywhere.
+export function mentioned(said: string, line: Line): Cut | null {
+  const items = itemsOf(line);
+  if (!line.plate || items.length < 2) return null;
+  const heard = words(said);
+  const gone = items.filter((i) => core(i).length && core(i).every((w) => heard.includes(w)));
+  return { id: line.id, gone, left: items.filter((i) => !gone.includes(i)) };
 }
