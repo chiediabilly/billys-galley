@@ -30,6 +30,7 @@
   <div id="stage"></div>
   <div class="row" id="moods"></div>
   <div class="row" id="acts"></div>
+  <label>Pencil <input type="range" id="pencil" min="0" max="1" step="0.05" value="1"></label>
   <label>Mouth <input type="range" id="mouth" min="0" max="1" step="0.02" value="0"></label>
   <div class="row"><button id="talk">Make him talk</button></div>
   <h2>All six moods</h2>
@@ -50,7 +51,8 @@
     for (const b of $('moods').children) b.setAttribute('aria-pressed', String(b.textContent === m));
   };
   MOODS.forEach((m) => button('moods', m, () => mood(m)));
-  ACTS.forEach((a) => button('acts', a, () => billy.act(a)));
+  [...ACTS, 'rest'].forEach((a) => button('acts', a, () => billy.act(a)));
+  $('pencil').addEventListener('input', (e) => billy.setPencil(e.target.value));
   $('mouth').addEventListener('input', (e) => billy.setMouth(e.target.value));
   let frame;
   $('talk').addEventListener('click', () => {
@@ -75,6 +77,8 @@
   const p = new URLSearchParams(location.search);
   if (p.get('mood')) mood(p.get('mood'));
   if (p.get('mouth')) billy.setMouth(p.get('mouth'));
+  if (p.get('pencil')) billy.setPencil(p.get('pencil'));
+  if (p.get('act')) billy.act(p.get('act'));
   window.billy = billy;
 </script>
 </body>
