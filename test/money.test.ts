@@ -8,14 +8,14 @@ import { openCaps } from "../lib/caps";
 import { openStore } from "../lib/store";
 import { kitchen, visitor, gateway, eat, NOON } from "./helpers";
 
-const HEAR = 0.22 / 3600;
+const HEAR = 0.20 / 3600;
 
 function counted(opts: Parameters<typeof gateway>[0] = {}) {
   const g = gateway({ chat: [eat()], ...opts });
   const db = join(mkdtempSync(join(tmpdir(), "billy-")), "billy.db");
   const k = kitchen({ env: g.env, fetch: g.fake, db });
   const usd = () => (new Database(db).query("SELECT usd FROM spend").get() as { usd: number }).usd;
-  const voice = () => g.calls.filter((c) => c.path.endsWith("speech")).reduce((n, c) => n + c.body.input.length * 0.00004, 0);
+  const voice = () => g.calls.filter((c) => c.path.includes("/text-to-speech/")).reduce((n, c) => n + c.body.text.length * 0.00004, 0);
   return { ...k, g, v: visitor(k.app), usd, beyondVoice: () => usd() - voice(), voice };
 }
 
@@ -50,14 +50,9 @@ describe("reserve, then reconcile", () => {
     expect(caps.reserve(0.0008)).toBe(true);
   });
   test("reported token use replaces the worst case", async () => {
-    const c = counted({ usage: { prompt_tokens: 100, completion_tokens: 20 } });
+    const c = counted({ usage: { input_tokens: 100, output_tokens: 20 } });
     await c.v.say("a bagel");
     expect(c.beyondVoice()).toBeCloseTo(100 * 0.1e-6 + 20 * 0.5e-6, 8);
-  });
-  test("a reported cost wins over the token count", async () => {
-    const c = counted({ usage: { cost: 0.0007, prompt_tokens: 100, completion_tokens: 20 } });
-    await c.v.say("a bagel");
-    expect(c.beyondVoice()).toBeCloseTo(0.0007, 8);
   });
   test("a failed thinking call keeps its reservation", async () => {
     const c = counted({ chatFails: true });

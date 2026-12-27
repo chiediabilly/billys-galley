@@ -14,7 +14,7 @@ const file = () => join(mkdtempSync(join(tmpdir(), "billy-")), "billy.db");
 function brain(over: object = {}) {
   const g = gateway({ chat: [eat({ say: "One bagel. Very formal.", ...over })] });
   const k = kitchen({ env: g.env, fetch: g.fake });
-  const prompts = () => g.calls.filter((c) => c.path.endsWith("/chat/completions")).map((c) => c.body.messages[0].content as string);
+  const prompts = () => g.calls.filter((c) => c.path.endsWith("/v1/messages")).map((c) => c.body.system as string);
   const data = () => JSON.parse(prompts().at(-1)!.split("\n").at(-1)!);
   const factLine = (p: string) => p.match(/^FACT FOR THIS TURN: (.*)$/m)![1]!;
   return { ...k, g, v: visitor(k.app), prompts, data, factLine };
@@ -243,7 +243,7 @@ describe("what real Haiku got wrong", () => {
     const g = gateway({ chat: replies });
     const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
     const res = await v.say(heard);
-    const asked = g.calls.filter((c) => c.path.endsWith("/chat/completions")).map((c) => c.body.messages);
+    const asked = g.calls.filter((c) => c.path.endsWith("/v1/messages")).map((c) => [{ role: "system", content: c.body.system }, ...c.body.messages]);
     return { ...res, asked, v, say: res.body.say as string, lines: res.body.state?.check.lines };
   };
   const tired = "I'm wiped out, been a horrible day, just some crackers";

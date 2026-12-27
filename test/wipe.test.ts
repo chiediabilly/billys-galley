@@ -28,7 +28,7 @@ const speaking = (over: Parameters<typeof gateway>[0] = {}) => {
   const g = gateway({ chat: [eat()], ...over });
   const db = file();
   const k = kitchen({ env: g.env, fetch: g.fake, db });
-  return { ...k, g, db, v: visitor(k.app), spoken: () => g.calls.filter((c) => c.path.endsWith("speech")).length };
+  return { ...k, g, db, v: visitor(k.app), spoken: () => g.calls.filter((c) => c.path.includes("/text-to-speech/")).length };
 };
 const reset = { method: "POST" };
 
@@ -144,7 +144,7 @@ describe("a reply still on its way when Wipe is pressed", () => {
     const gate = new Promise<void>((r) => (release = r));
     const waiting = new Promise<void>((r) => (reached = r));
     const fake = (async (url: any, init: any) => {
-      if (String(url).endsWith(path)) { reached(); await gate; }
+      if (String(url).includes(path)) { reached(); await gate; }
       return g.fake(url, init);
     }) as typeof fetch;
     const db = file();
@@ -153,9 +153,9 @@ describe("a reply still on its way when Wipe is pressed", () => {
   }
 
   for (const [name, path, send] of [
-    ["while the brain thinks", "/chat/completions", (v: ReturnType<typeof visitor>) => v.say("a bagel")],
-    ["while he is being recorded", "/audio/speech", (v: ReturnType<typeof visitor>) => v.say("a bagel")],
-    ["while his call is being recorded", "/audio/speech", (v: ReturnType<typeof visitor>) => v.post("/api/bell", { at: "13:30" })],
+    ["while the brain thinks", "/v1/messages", (v: ReturnType<typeof visitor>) => v.say("a bagel")],
+    ["while he is being recorded", "/text-to-speech/", (v: ReturnType<typeof visitor>) => v.say("a bagel")],
+    ["while his call is being recorded", "/text-to-speech/", (v: ReturnType<typeof visitor>) => v.post("/api/bell", { at: "13:30" })],
   ] as const) {
     test(name, async () => {
       const h = held(path);

@@ -103,7 +103,7 @@ describe("the bell", () => {
     const v = await seated(kitchen({ env: g.env, fetch: g.fake }).app);
     const { body } = await v.post("/api/bell", { at: "16:00" });
     expect(body.speech).toBeString();
-    expect(g.calls.map((c) => c.path)).toEqual(["/v1/audio/speech"]);
-    expect(g.calls[0]!.body.input.length).toBeLessThan(160);
+    expect(g.calls.map((c) => c.path)).toEqual([expect.stringContaining("/v1/text-to-speech/")]);
+    expect(g.calls[0]!.body.text.length).toBeLessThan(160);
   });
 });

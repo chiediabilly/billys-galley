@@ -75,7 +75,7 @@ describe("the check", () => {
     expect(body.mood).toBe("soft");
     expect(body.say).toContain("somebody you trust");
     expect(body.state.check.lines).toEqual([]);
-    expect(g.calls.some((c) => c.path.endsWith("/chat/completions"))).toBe(false);
+    expect(g.calls.some((c) => c.path.endsWith("/v1/messages"))).toBe(false);
   });
 
   test("plain hunger is not treated as trouble", async () => {
@@ -93,19 +93,21 @@ describe("the check", () => {
   });
 });
 
+const VOICE = "JBFqnCBsd6RMkjVDRZzb";
+
 describe("the gateway", () => {
   test("a recording is heard, answered and spoken, with the tag off the screen", async () => {
     const g = gateway({ chat: [eat()] });
     const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
     const { body } = await v.record();
-    expect(g.calls.map((c) => c.path)).toEqual(["/v1/audio/transcriptions", "/v1/chat/completions", "/v1/audio/speech"]);
+    expect(g.calls.map((c) => c.path)).toEqual(["/v1/speech-to-text", "/v1/messages", `/v1/text-to-speech/${VOICE}`]);
     const [stt, llm, tts] = g.calls.map((c) => c.body);
-    expect(stt.model).toBe("elevenlabs/scribe-v2");
-    expect(stt.input_audio.format).toBe("m4a");
-    expect(llm.model).toBe("anthropic/claude-haiku-5.5");
-    expect(tts).toMatchObject({ model: "elevenlabs/eleven-v4-turbo", voice: "bill", response_format: "mp3" });
-    expect(tts.input).toMatch(/^\[[a-z ]+\] [^\[\]]+$/);
-    expect(tts.input.length).toBeLessThan(160);
+    expect(stt.model_id).toBe("scribe_v2");
+    expect(stt.file.name).toBe("talk.m4a");
+    expect(llm.model).toBe("claude-haiku-5-5");
+    expect(tts.model_id).toBe("eleven_v4_turbo");
+    expect(tts.text).toMatch(/^\[[a-z ]+\] [^\[\]]+$/);
+    expect(tts.text.length).toBeLessThan(160);
     expect(body.say).not.toContain("[");
     expect(body.speech).toBe(Buffer.from("ID3").toString("base64"));
     expect(body.state.check.lines[0]).toMatchObject({ what: "bagel", kcal: 300, protein: 10, carbs: 60, fat: 0 });
@@ -115,14 +117,14 @@ describe("the gateway", () => {
     const g = gateway({ chat: [eat()] });
     const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
     await v.record(1000, WEBM);
-    expect(g.calls[0]!.body.input_audio.format).toBe("webm");
+    expect(g.calls[0]!.body.file.name).toBe("talk.webm");
   });
 
   test("a long answer is cut under 160 characters", async () => {
     const g = gateway({ chat: [eat({ say: "Eat the whole thing. ".repeat(30) })] });
     const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
     const { body } = await v.say("a bagel");
-    expect(g.calls.at(-1)!.body.input.length).toBeLessThan(160);
+    expect(g.calls.at(-1)!.body.text.length).toBeLessThan(160);
     expect(body.say.length).toBeGreaterThan(20);
   });
 
@@ -132,9 +134,9 @@ describe("the gateway", () => {
     await v.say("a bagel"); // the first of the day carries a line of the story
     await v.say("a bagel");
     const second = await v.say("a bagel");
-    const tts = g.calls.filter((c) => c.path.endsWith("/audio/speech"));
+    const tts = g.calls.filter((c) => c.path.includes("/text-to-speech/"));
     expect(tts).toHaveLength(2);
-    expect(tts[0]!.body.voice).toBe("george");
+    expect(g.calls.find((c) => c.path.includes("/text-to-speech/"))!.path).toBe("/v1/text-to-speech/george");
     expect(second.body.speech).toBeString();
   });
 
@@ -143,7 +145,7 @@ describe("the gateway", () => {
     const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
     const { body } = await v.say("a bagel");
     expect(body.state.check.lines).toHaveLength(1);
-    expect(g.calls.filter((c) => c.path.endsWith("/chat/completions"))).toHaveLength(2);
+    expect(g.calls.filter((c) => c.path.endsWith("/v1/messages"))).toHaveLength(2);
   });
 
   test("two bad answers give an error in Billy's voice", async () => {
@@ -152,7 +154,7 @@ describe("the gateway", () => {
     const r = await v.say("a bagel");
     expect(r.status).toBe(502);
     expect(r.body.say).toBeString();
-    expect(g.calls.filter((c) => c.path.endsWith("/chat/completions"))).toHaveLength(2);
+    expect(g.calls.filter((c) => c.path.endsWith("/v1/messages"))).toHaveLength(2);
   });
 
   test("if the voice fails he still writes", async () => {

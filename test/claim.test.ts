@@ -57,7 +57,7 @@ describe("claiming tonight's special", () => {
     ] as const) {
       const g = gateway({ chat: [reply] });
       const v = await atFour(kitchen({ env: g.env, fetch: g.fake }).app);
-      const chats = () => g.calls.filter((c) => c.path.endsWith("/chat/completions")).length;
+      const chats = () => g.calls.filter((c) => c.path.endsWith("/v1/messages")).length;
       expect(lines(await v.post("/api/claim", { who: ["Sam"] }))[0].kcal).toBe(kcal);
       expect(lines(await v.post("/api/claim", { who: ["Robin"] }))[1].kcal).toBe(kcal);
       expect(chats()).toBe(1);
@@ -79,7 +79,7 @@ describe("claiming tonight's special", () => {
     const waiting = new Promise<void>((r) => (reached = r));
     const g = gateway({ chat: [eat()] });
     const fake = (async (url: any, init: any) => {
-      if (String(url).endsWith("/chat/completions")) { reached(); await gate; }
+      if (String(url).endsWith("/v1/messages")) { reached(); await gate; }
       return g.fake(url, init);
     }) as typeof fetch;
     const v = await atFour(kitchen({ env: g.env, fetch: fake }).app);

@@ -1,19 +1,23 @@
 #!/bin/bash
-# Starts Billy on his Sprite. The way to his voice is looked up, never written down, and no key is ever here.
+# Starts Billy on his Sprite. The way to his brain and his voice is looked up, never written down, and no key is ever here.
 set -eu
 cd "$(dirname "$0")/.."
 export BILLY_DB="${BILLY_DB:-$HOME/data/billy.db}" PORT="${PORT:-8080}"
 mkdir -p "$(dirname "$BILLY_DB")"
-# A connector with its owner's own key wins over the managed one.
-gateway=$(curl -sS -m 10 "http://sprite.internal/v1/gateway/list?provider=openrouter" | bun -e '
+# Two lines: Claude's connector, then the Custom API one that points at ElevenLabs.
+# Fly's own ElevenLabs connector refuses speech both ways, so it is never picked.
+found=$(curl -sS -m 10 "http://sprite.internal/v1/gateway/list" | bun -e '
   const { connections = [] } = await Bun.stdin.json();
-  const mine = connections.filter((c) => c.provider === "openrouter");
-  const pick = mine.find((c) => c.connection_type !== "provisioned") ?? mine[0];
-  if (pick) console.log(pick.gateway_base_url + "/v1");') || gateway=""
-if [ -n "$gateway" ]; then
-  export BILLY_GATEWAY="$gateway"
-else
-  echo "no OpenRouter connector for this Sprite: Billy is on practice lines" >&2
+  const claude = connections.find((c) => c.provider === "claude");
+  const eleven = connections.find((c) => String(c.provider).startsWith("custom") && /eleven/i.test(JSON.stringify(c)));
+  console.log(claude?.gateway_base_url ?? "");
+  console.log(eleven?.gateway_base_url ?? "");') || found=""
+claude=$(printf '%s\n' "$found" | sed -n 1p)
+eleven=$(printf '%s\n' "$found" | sed -n 2p)
+if [ -n "$claude" ]; then export BILLY_CLAUDE="$claude"; else echo "no Claude connector for this Sprite: Billy thinks with his ready lines" >&2; fi
+if [ -n "$eleven" ]; then export BILLY_ELEVEN="$eleven"; else echo "no ElevenLabs connector for this Sprite: Billy is typing only, no voice" >&2; fi
+if [ -z "$claude$eleven" ]; then
+  echo "neither connector: Billy is on practice lines" >&2
   export BILLY_FAKE=1
 fi
 exec bun server.ts
