@@ -23,6 +23,9 @@ const COOKIE = "billy";
 const CHEST_AFTER_DAYS = 7;
 const KEPT_DAYS = 400;
 
+// Lines in the code with nothing to fill in: the only voice lines visitors may share.
+const FIXED = new Set([...Object.values(LINES), ...Object.values(VARIANTS).flat()].filter((s) => !/NAME|PLATE|PULL|WHAT|KCAL/.test(s)));
+
 class Refusal extends Error {
   constructor(public status: number, public code: string, public say: string) { super(code); }
 }
@@ -137,16 +140,21 @@ export function createApp(options: Options = {}) {
     return state;
   }
 
+  // Wiped while we were busy: the old id has no row, and nothing of theirs is written back.
+  function still(id: string) {
+    if (!store.load(id)) throw new Refusal(409, "wiped", "Wiped. That one never happened.");
+  }
+
   // ---- voice ----
-  async function speech(spoken: string): Promise<string | null> {
+  async function speech(spoken: string, owner: string): Promise<string | null> {
     if (!gateway) return null;
     const key = `${gateway.voice}\n${spoken}`;
-    const kept = store.voice(key);
+    const kept = store.voice(owner, key);
     if (kept) return kept;
     if (!caps.reserve(voiceCost(spoken.length))) return null;
     try {
       const mp3 = await gateway.speak(spoken);
-      store.keepVoice(key, now(), mp3);
+      store.keepVoice(owner, key, now(), mp3);
       return mp3;
     } catch (error) {
       console.error(error);
@@ -320,6 +328,7 @@ export function createApp(options: Options = {}) {
 
   async function talk(req: Request, id: string) {
     const input = await readTalk(req);
+    still(id);
     const paid = caps.take(id, now());
     let heard: string;
     const held = MAX_SECONDS * USD_PER_SECOND;
@@ -348,6 +357,7 @@ export function createApp(options: Options = {}) {
       : paid ? await think(heard, earlier, fact, low) : cannedAnswer(heard, earlier);
 
     // Loaded again after the waiting, so a turn that finished meanwhile is kept.
+    still(id);
     const visit = load(id);
     const result = answer ? apply(visit, answer, heard, low) : { say: LINES.starving, mood: "soft" as Mood };
     visit.mood = result.mood;
@@ -360,13 +370,17 @@ export function createApp(options: Options = {}) {
     const shown = trouble ? LINES.starving : line.shown;
     remember(visit, shown);
     store.save(id, visit);
-    const mp3 = paid ? await speech(line.spoken) : null;
+    // Anything the brain wrote is theirs alone, and so is anything not word for word in the code.
+    const written = paid && answer !== null && answer !== napkins;
+    const mp3 = paid ? await speech(line.spoken, !written && FIXED.has(shown) ? "" : id) : null;
+    still(id);
     return { heard, say: shown, speech: mp3, mood: result.mood, state: stateOf(id, visit) };
   }
 
   async function bell(req: Request, id: string) {
     const body = (await req.json().catch(() => ({}))) as { at?: unknown } | null;
     const at = body?.at;
+    still(id);
     const visit = load(id);
     if (at !== undefined) {
       const m = typeof at === "string" ? at.match(/^([01]\d|2[0-3]):([0-5]\d)$/) : null;
@@ -383,7 +397,8 @@ export function createApp(options: Options = {}) {
     remember(visit, line.shown);
     store.save(id, visit); // marked as made before any waiting, so it is not made twice
     const paid = caps.take(id, now());
-    const mp3 = paid ? await speech(line.spoken) : null;
+    const mp3 = paid ? await speech(line.spoken, FIXED.has(line.shown) ? "" : id) : null;
+    still(id);
     return { kind, say: line.shown, speech: mp3, mood: out.mood, state: stateOf(id, visit) };
   }
 
@@ -432,7 +447,7 @@ export function createApp(options: Options = {}) {
     };
   }
 
-  async function api(req: Request, path: string, id: string): Promise<unknown> {
+  async function api(req: Request, path: string, id: string, ticket: { next?: string }): Promise<unknown> {
     const route = `${req.method} ${path}`;
     if (route === "GET /api/state") return counter(id, load(id));
     if (route === "POST /api/talk") return talk(req, id);
@@ -451,11 +466,14 @@ export function createApp(options: Options = {}) {
       return due ? call(id, visit, due) : null;
     }
     if (route === "POST /api/reset") {
-      store.save(id, { ...blankVisit(), zone: store.load(id)?.zone ?? "" });
-      return stateOf(id, load(id));
+      const blank = { ...blankVisit(), zone: store.load(id)?.zone ?? "" };
+      const { day } = local(blank);
+      ticket.next = store.wipe(id);
+      return stateOf(ticket.next, { ...blank, day, visited: day, first: day, days: 1 });
     }
     if (route === "POST /api/profile") {
       const body = (await req.json().catch(() => null)) as { profile?: unknown } | null;
+      still(id);
       const visit = load(id);
       const profile = cleanProfile(body?.profile, visit.zone);
       visit.profile = profile;
@@ -490,14 +508,17 @@ export function createApp(options: Options = {}) {
 
     store.purge(now());
     const sent = req.headers.get("cookie")?.match(/(?:^|;\s*)billy=([0-9a-f-]{36})/)?.[1];
-    const known = sent && store.load(sent) ? sent : null;
+    // After a Wipe the new id has turns counted and no row yet.
+    const known = sent && (store.load(sent) || store.counted(sent)) ? sent : null;
     const id = known ?? store.create(now());
+    if (known && !store.load(known)) store.create(now(), known);
     store.touch(id, now());
     const zone = knownZone(req.headers.get("x-zone"));
     if (zone) rezone(id, zone);
     let response: Response;
+    const ticket: { next?: string } = {};
     try {
-      response = Response.json(await api(req, url.pathname, id));
+      response = Response.json(await api(req, url.pathname, id, ticket));
     } catch (error) {
       if (!(error instanceof Refusal)) console.error(error);
       const r = error instanceof Refusal ? error : new Refusal(502, "kitchen failed", LINES.broken);
@@ -505,7 +526,9 @@ export function createApp(options: Options = {}) {
     }
     // Sent every time, so the cookie lasts as long as the row does.
     const secure = url.protocol === "https:" || req.headers.get("x-forwarded-proto") === "https";
-    response.headers.set("set-cookie", `${COOKIE}=${id}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${VISITOR_DAYS * 86400}${secure ? "; Secure" : ""}`);
+    // A reply that lands after a Wipe must not hand the old id back.
+    const keep = ticket.next ?? (store.load(id) ? id : null);
+    if (keep) response.headers.set("set-cookie", `${COOKIE}=${keep}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${VISITOR_DAYS * 86400}${secure ? "; Secure" : ""}`);
     response.headers.set("cache-control", "no-store");
     return response;
   }

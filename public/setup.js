@@ -2,6 +2,8 @@
 // openSetup(el, {profile, onDone(profile), speak(text), onClose(), onWipe()}) -> {close()}
 // openAllergies(el, {onDone(allergies), onClose(), speak(text)}) -> {close()}
 
+import { allergyLine, noticeButton } from "./sign.js";
+
 const DRAFT_KEY = "su-draft";
 const STEPS = 5;
 const MAX_STOOLS = 7;
@@ -207,7 +209,7 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
   const stage = h("div", { class: "su-stage" }, h("div", { class: "su-bubble" }, react, ask), cook);
   // Wipe lives here, out of the daily view, and always asks first.
   const wiper = onWipe && h("button", { type: "button", class: "su-btn su-wipe", onclick: () => confirmWipe() }, "Wipe everything");
-  const scroll = h("div", { class: "su-scroll" }, pane, wiper);
+  const scroll = h("div", { class: "su-scroll" }, pane, noticeButton(), wiper);
   function confirmWipe() {
     const done = () => { veil.remove(); wiper.focus(); };
     const keepIt = h("button", { type: "button", class: "su-btn su-next su-keep", onclick: done }, "Keep it");
@@ -316,6 +318,7 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
 
     () => [
       h("h3", { class: "su-h" }, "Allergies"),
+      allergyLine(),
       h("div", { class: "su-chips" }, ...ALLERGIES.map((a) => toggle(d.allergies, a, "su-chip su-allergy", a))),
       field("Another allergy", d.extraAllergy, (v) => { d.extraAllergy = v; answer(3, false); }),
       h("h3", { class: "su-h" }, "Just won't eat"),
@@ -465,6 +468,7 @@ export function openAllergies(el, { onDone = () => {}, onClose = () => {}, speak
   const sheet = h("form", { class: "su-sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "su-allergic", novalidate: true },
     h("h2", { class: "su-ask", id: "su-allergic", tabindex: "-1" }, "Anybody allergic?"),
     h("p", {}, "I ask before I call dinner. Once."),
+    allergyLine(),
     h("div", { class: "su-chips" }, ...chips),
     h("label", { class: "su-field" }, h("span", { class: "su-label" }, "Another allergy"), input),
     go,

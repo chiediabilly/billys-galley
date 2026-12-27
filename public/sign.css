@@ -1,0 +1,42 @@
+/* A hand-painted board: oxblood enamel, cream lettering, a gold keyline and two nails. */
+.sg-board { position: relative; margin: 0; padding: 18px 16px 12px; border-radius: 10px; color: #fbf1d9;
+  background: linear-gradient(172deg, #7c241f, #651a17 70%); box-shadow: inset 0 0 0 3px #651a17, inset 0 0 0 5px #e2b95f, 0 8px 18px rgba(0, 0, 0, .4);
+  font-family: var(--gc-ui, system-ui, sans-serif); text-align: left; overflow-wrap: anywhere; }
+.sg-board::before, .sg-board::after { content: ""; position: absolute; top: 10px; width: 7px; height: 7px; border-radius: 50%; background: #c9d3d4; box-shadow: 0 1px 2px #000; }
+.sg-board::before { left: 10px; }
+.sg-board::after { right: 10px; }
+.sg-title { margin: 0 8px 10px; text-align: center; font: 700 1.05rem/1.25 var(--gc-diner, Rockwell, serif); color: #ffd778; text-wrap: balance; text-shadow: 1px 1px 0 #2d0a08; }
+.sg-text { margin: 0; font-size: 1rem; line-height: 1.35; }
+.sg-serious { margin-top: 8px; }
+.sg-text + .sg-serious { margin-top: 10px; }
+.sg-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; }
+.sg-btn { min-height: 44px; border-radius: 999px; font-size: 1rem; }
+.sg-fine { min-width: 7rem; padding: 0 24px; border: 0; background: #fbf1d9; color: #3a0f0c; font: 700 1.15rem var(--gc-diner, Rockwell, serif); }
+.sg-print, .sg-again { padding: 0 4px; border: 0; background: none; text-decoration: underline; text-underline-offset: 3px; }
+/* about lunch only, and painted well away from the serious lines */
+.sg-lunch { margin: 8px 0 0; text-align: center; font: 1.2rem/1.3 var(--gc-hand, cursive); color: #ffd778; }
+
+.sg-counter { margin: 8px 0 14px; animation: sg-hang 300ms cubic-bezier(.23, 1, .32, 1) both; }
+.sg-paper + .sg-counter, .gc-paper + .sg-counter { margin-top: 14px; }
+
+.sg-again { display: block; margin: 12px auto 0; color: inherit; }
+
+.sg-sheet { width: min(100% - 24px, 30rem); max-width: none; max-height: min(100% - 24px, 90dvh); margin: auto; padding: 0; border: 0; background: none;
+  overflow-y: auto; overscroll-behavior: contain; animation: sg-hang 300ms cubic-bezier(.23, 1, .32, 1) both; }
+.sg-sheet:focus { outline: none; }
+.sg-sheet::backdrop { background: rgba(3, 14, 15, .75); }
+.sg-paper { padding: 18px 18px 14px; border-radius: 12px; background: #f6edd6; color: #20352c; font: 400 1rem/1.4 var(--gc-ui, system-ui, sans-serif); }
+.sg-head { margin: 0 0 4px; font: 700 1.2rem/1.25 var(--gc-diner, Rockwell, serif); }
+.sg-head:focus { outline: none; }
+.sg-paper p { margin: 10px 0 0; }
+.sg-done { display: block; width: 100%; margin-top: 16px; border: 0; background: #20352c; color: #f6edd6; font-weight: 700; }
+
+/* the warning where allergies are typed, and on the first dinner ticket */
+.sg-allergy { margin: 8px 0 10px; font-family: var(--gc-ui, system-ui, sans-serif); font-size: 1rem; line-height: 1.35; font-weight: 700; }
+
+@keyframes sg-hang { from { opacity: 0; transform: translateY(10px) rotate(-1.2deg); } }
+@keyframes sg-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .sg-counter, .sg-sheet { animation: sg-fade 200ms ease both; }
+  .sg-btn:active { transform: none; opacity: .7; }
+}

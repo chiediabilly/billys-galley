@@ -1,6 +1,7 @@
 // The counter: hold and talk, or type. Ties Billy (billy.js) and setup (setup.js) to the server.
 // Both of those may be missing; the counter works without them.
 import { checkModel, checkHTML, dinnerHTML, chestHTML, SAMPLE } from "./check.js";
+import { showSign, forgetSign, tellAllergy } from "./sign.js";
 
 export const MAX_MS = 14500; // the server refuses more than 15 s
 const MIN_MS = 350;
@@ -252,6 +253,7 @@ async function boot() {
     el.paper.innerHTML = checkHTML(model, { open });
     const dinnerChanged = JSON.stringify(prev?.dinner) !== JSON.stringify(next.dinner);
     if (dinnerChanged) el.rail.innerHTML = dinnerHTML(next.dinner, painted ? (prev?.dinner ?? undefined) : null);
+    if (dinnerChanged) tellAllergy(el.rail);
     el.clock.textContent = clockLabel(next.clock);
     el.input.placeholder = hintFor(next);
     el.table.hidden = !setup;
@@ -306,6 +308,7 @@ async function boot() {
     stopSample();
     el.paper.innerHTML = checkHTML(checkModel(state, state), { open });
     keep.set(MET, "1");
+    showSign();
     if (!calm.matches && el.paper.animate) {
       gone.removeAttribute("id");
       gone.classList.add("gc-gone");
@@ -567,6 +570,7 @@ async function boot() {
       el.input.value = "";
       store.set("");
       keep.set(MET, null);
+      forgetSign();
       apply(next);
       play("tear");
       startSample();
