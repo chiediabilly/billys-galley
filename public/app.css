@@ -41,8 +41,8 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--gc-lamp); o
 .gc-brass .gc-chip { border-color: #5d4414; }
 .gc-clock { white-space: nowrap; font: 700 1.05rem var(--gc-diner); color: var(--gc-lamp); font-variant-numeric: tabular-nums; }
 
-/* the stage takes whatever the check leaves, up to 45% of the screen */
-.gc-stage { position: relative; flex: 1000 0 clamp(148px, 27dvh, 260px); max-height: 45dvh; min-height: 0; container-type: size; overflow: clip; }
+/* the stage is sized by the screen alone, so nothing said or printed ever resizes him */
+.gc-stage { position: relative; flex: 0 0 auto; height: clamp(272px, 38dvh, 440px); min-height: 0; container-type: size; overflow: clip; }
 .gc-scene { height: 100%; display: grid; grid-template-columns: 46% minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 8px; padding: 6px 12px 0; }
 .gc-billy { position: relative; z-index: 1; min-width: 0; min-height: 0; display: flex; align-items: flex-end; justify-content: center; }
 .gc-billy > svg { width: 100%; height: 100%; }
@@ -55,16 +55,20 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--gc-lamp); o
   text-align: left; border: 0; border-radius: 18px 18px 18px 4px; padding: 10px 14px; background: #fffaf0; color: var(--gc-ink);
   overflow-wrap: anywhere; }
 .gc-ding { flex: none; min-height: 44px; padding: 6px 14px; border-radius: 999px; border: 2px solid #c9d3d4; background: #b32b26; color: #fff; font-weight: 700; }
-/* a tall stage: what he says on top, the whole cook below */
+/* a tall stage: the whole cook stands on the counter, what he says floats above his face */
 @container (min-height: 270px) {
-  .gc-scene { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .gc-talk { grid-row: 1; justify-self: center; align-items: center; max-width: calc(100% - 132px); min-height: 66px; justify-content: center; }
-  .gc-billy { grid-row: 2; }
+  .gc-scene { display: block; position: relative; }
+  .gc-billy { position: absolute; left: 12px; right: 12px; bottom: 0; height: 74cqh; }
+  /* his face starts under 43% of the stage: the bubble stops there, then scrolls */
+  .gc-talk { position: absolute; top: 6px; left: 20px; right: 20px; max-height: calc(43cqh - 6px); max-width: none; align-items: center; }
 }
 .gc-say { display: block; min-height: 2.6em; overflow-y: auto; overscroll-behavior: contain; font: 600 1.02rem/1.3 var(--gc-diner); }
 .gc-heard { flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
   font-size: .78rem; line-height: 1.3; color: #55665f; margin-top: 4px; }
 .gc-heard:empty { display: none; }
+/* too long for its place: the type steps down once, then it scrolls */
+.gc-bubble.gc-small .gc-say { font-size: .9rem; line-height: 1.25; }
+.gc-bubble.gc-small .gc-heard { font-size: .72rem; }
 .gc-pop { animation: gc-pop 220ms var(--gc-ease); }
 
 .gc-port { position: absolute; top: 8px; width: 58px; height: 58px; border-radius: 50%; overflow: hidden; border: 5px solid #8a999b;
@@ -179,19 +183,17 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--gc-lamp); o
 .gc-shut { min-height: 48px; padding: 8px 24px; border-radius: 999px; border: 2px solid #d9b260; background: var(--gc-room-2); font: 700 1.05rem var(--gc-diner); }
 
 /* short phones: give the check some room */
-@media (max-height: 700px) { .gc-stage { flex-basis: 138px; } .gc-hold { min-height: 56px; } .gc-port { display: none; } }
+@media (max-height: 700px) { .gc-stage { height: 138px; } .gc-hold { min-height: 56px; } .gc-port { display: none; } }
 
 /* Mac: Billy and the button on the left, the check on the right */
 @media (min-width: 62rem) and (min-height: 560px) {
-  .gc-room { max-width: 76rem; display: grid; grid-template-columns: 1fr minmax(24rem, 30rem); grid-template-rows: auto 1fr auto; column-gap: 24px; padding-inline: 16px; }
+  .gc-room { max-width: 76rem; display: grid; grid-template-columns: 1fr minmax(24rem, 30rem); grid-template-rows: auto minmax(0, 1fr) auto; column-gap: 24px; padding-inline: 16px; }
   .gc-top { grid-column: 1 / -1; grid-template-columns: auto 1fr auto; gap: 24px; padding-block: 12px; }
   .gc-clockbar { grid-column: 2; grid-row: 1; justify-content: center; }
   .gc-brass { flex: 0 0 auto; }
   .gc-clock { margin-right: 8px; }
-  .gc-stage { grid-column: 1; grid-row: 2; max-height: none; }
-  .gc-scene { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); padding-top: 16px; }
-  .gc-talk { grid-row: 1; justify-self: center; align-items: center; max-width: min(30rem, calc(100% - 200px)); min-height: 84px; }
-  .gc-billy { grid-row: 2; }
+  .gc-stage { grid-column: 1; grid-row: 2; height: auto; }
+  .gc-talk { top: 16px; left: max(100px, calc(50% - 15rem)); right: max(100px, calc(50% - 15rem)); }
   .gc-port { width: 84px; height: 84px; }
   .gc-scroll { grid-column: 2; grid-row: 2 / 4; border: 0; background: none; padding-top: 16px; }
   .gc-dock { grid-column: 1; grid-row: 3; border-radius: 16px 16px 0 0; }

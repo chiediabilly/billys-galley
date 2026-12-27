@@ -86,25 +86,18 @@ function fit(say: string, room: number): string {
   return stop > 20 ? cut.slice(0, stop + 1) : `${cut.slice(0, cut.lastIndexOf(" ")).replace(/[\s,;:]+$/, "")}.`;
 }
 
-// The rough number for what just went on the check is always said, and always the check's own.
+// The rough number for what just went on the check is always said, once, and always the check's own.
 export function withNumber(say: string, kcal: number, oneFood = true): string {
-  let out = kcal > 0 ? say.trim() : noFigure(say);
-  if (kcal > 0 && oneFood) {
-    out = out.replace(
-      /\b(about|around|roughly) (?:\d[\d,]*|(?:[a-z]+[- ]){0,3}?(?:hundred|thousand)(?: (?:and )?fifty)?)\b(?!\s*(?:g\b|grams?|min|percent|%|o'?clock|years?|pounds?|:))/i,
-      (_, word) => `${word} ${kcal}`,
-    );
-  }
-  const said = kcal > 0 ? new RegExp(`\\b${kcal}\\b`).test(out.replace(/,(?=\d{3})/g, "")) : /next to nothing/i.test(out);
-  if (said && out.length <= NUMBERED) return out;
+  const one = oneNumber(say.trim(), kcal > 0 ? kcal : null, oneFood, kcal <= 0);
+  const said = kcal > 0 ? one.said : /next to nothing/i.test(one.say);
+  if (said && one.say.length <= NUMBERED) return one.say;
+  const bare = one.said ? oneNumber(say.trim(), null).say : one.say;
   const tail = kcal > 0 ? `About ${kcal}.` : "Next to nothing.";
-  return `${fit(out, NUMBERED - tail.length - 1)} ${tail}`;
+  return `${fit(bare, NUMBERED - tail.length - 1)} ${tail}`.trim();
 }
 
 // ---- what the real brain gets wrong, caught in code ----
-const sentences = (say: string) => (say.match(/[^.!?]+[.!?]*["»”']?/g) ?? []).map((s) => s.trim()).filter(Boolean);
-
-const BANNED = /\bsit down\b|\bsit,? (and )?eat\b|\bcome on\b|\bc['’]mon\b|\bdon['’]?t argue with me\b/i;
+const BANNED = /\bsit down\b|\b(don['’]?t|do not|no need to) (make|turn) (it|that|this|them) (in)?to a meal\b|\b(don['’]?t|do not|no need to) make (it|that|this|them) a meal\b|\b(eat|have|take) (less|fewer)\b|\bgo easy\b|\btake it easy on\b|\bcut (back|down) on\b|\bcut back\b|\bhold back\b|\bdon['’]?t over ?do\b|\bsit,? (and )?eat\b|\bcome on\b|\bc['’]mon\b|\bdon['’]?t argue with me\b/i;
 export const dropBanned = (say: string) => sentences(say).filter((s) => !BANNED.test(s)).join(" ");
 
 // Talk about the reply itself instead of the food.
@@ -120,11 +113,95 @@ export function namedFood(said: string): string | null {
   return food;
 }
 
-// A tiny food has no figure of its own: «next to nothing» says it.
-export const noFigure = (say: string) =>
-  say
-    .replace(/[,:]?\s*(?:\b(?:about|around|roughly)\s+(?:\d+|(?:[a-z]+[- ])?(?:one|two|three|five|ten|twelve|fifteen|sixteen|twenty|thirty|forty|fifty))(?:\s*(?:calories|cals?|kcal))?|\b\d+\s*(?:calories|cals?|kcal))\b(?!\s*(?:g\b|grams?|min|percent|%|o'?clock|years?|pounds?|:))/gi, "")
-    .replace(/(^|[.!?])\s*[.!?]+/g, "$1").replace(/\s+/g, " ").trim();
+// ---- amounts he says: after a food or a fix, only the check's own ----
+const WORD = "(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)";
+const NUM = `(?:\\d+(?:\\.\\d+)?|(?:(?:half )?a (?=hundred|thousand))?${WORD}(?:(?: and |[- ])${WORD})*)`;
+const AMOUNT = new RegExp(
+  `((?:(?:\\b(?:about|around|roughly|approximately|maybe|like|near|call it|somewhere near)\\s+)|~\\s*)*)` +
+  `(?<![\\w:.])(${NUM})(?:\\s*(?:-|–|\\bto\\b|\\bor\\b)\\s*${NUM})?` +
+  `(?:(\\s*(?:calories|calorie|cals?|kcal)\\b)|(\\s*(?:g|grams?|kg|ounces?|oz|ml)\\b)|(?!\\w))`,
+  "gi",
+);
+// A number followed by one of these counts something else.
+const OTHER = /^\s*(?:(?:min(?:ute)?s?|hours?|seconds?|percent|o['’]?clock|years?|pounds?|lbs?|miles?|times|days?|weeks?|months?|bucks|dollars|degrees|st|nd|rd|th|[ap]\.?m)\b|[%°]|:\d)/i;
+const COUNTED = /^\s+(?!(?:is|was|this|plus|tops|as|yes)\b)[a-z]+s\b/i;
+// What can sit around an amount and mean nothing once it is gone.
+const AROUND = new Set("that that's thats it it's its is so call comes come to give or take on your the check books for whole lot all of altogether total in maybe about around roughly and right there now tops penciled even".split(" "));
+const onlyAround = (s: string) => (s.toLowerCase().match(/[a-z'’]+/g) ?? []).every((w) => AROUND.has(w.replace("’", "'")));
+
+function valueOf(num: string): number {
+  if (/^\d/.test(num)) return Number(num);
+  if (/hundred/i.test(num)) return 100 * (/thousand/i.test(num) ? 10 : 1);
+  if (/thousand/i.test(num)) return 1000;
+  const tens = num.match(/twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety/i)?.[0];
+  return tens ? 20 : 5;
+}
+
+type Found = { from: number; to: number; value: number; pre: string; unit: string };
+
+function amountsIn(sentence: string, grams: boolean): Found[] {
+  return [...sentence.matchAll(AMOUNT)].flatMap((m) => {
+    const [all, pre = "", num = "", calories, weight] = m;
+    const rest = sentence.slice(m.index + all.length);
+    const found = { from: m.index, to: m.index + all.length, value: valueOf(num), pre, unit: calories ?? "" };
+    if (calories) return [found];
+    if (weight) return grams ? [found] : [];
+    if (OTHER.test(rest) || COUNTED.test(rest)) return [];
+    if (pre) return grams || found.value >= 20 ? [found] : [];
+    const year = /^(19|20)\d\d$/.test(num) || /^(nineteen|twenty)[- ](oh|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)/i.test(num);
+    return found.value >= 100 && !year ? [found] : [];
+  });
+}
+
+const sentences = (say: string) => (say.match(/(?:[^.!?]|\.(?=\d))+[.!?]*["»”']?/g) ?? []).map((s) => s.trim()).filter(Boolean);
+const capital = (s: string) => s.replace(/^[a-z]/, (c) => c.toUpperCase());
+
+// Every amount goes but one, which is made the check's own (`kcal`; null keeps none).
+// A clause that is only an amount goes alone; anything it would leave broken goes with its whole sentence.
+export function oneNumber(say: string, kcal: number | null, oneFood = true, grams = false): { say: string; said: boolean } {
+  const text = say.replace(/(\d),(?=\d{3}\b)/g, "$1");
+  if (!sentences(text).some((s) => amountsIn(s, grams).length)) return { say, said: false };
+  let said = false;
+  const kept = sentences(text).flatMap((sentence) => {
+    let line = sentence;
+    let found = amountsIn(line, grams);
+    if (!found.length) return [line];
+    let keep = "";
+    if (kcal && !said) {
+      const spoken = found.find((f) => oneFood && /\b(about|around|roughly)\s+$/i.test(f.pre))
+        ?? found.find((f) => f.value === kcal && /^\d/.test(line.slice(f.from + f.pre.length)));
+      if (spoken) {
+        const word = spoken.pre.trim().split(/\s+/).at(-1) ?? "";
+        keep = `${word ? `${word} ` : ""}${kcal}${spoken.unit}`;
+        // Held aside while the others are dealt with.
+        line = `${line.slice(0, spoken.from)}\u0001${line.slice(spoken.to)}`;
+        found = amountsIn(line, grams);
+      }
+    }
+    if (found.length) {
+      const clauses = line.split(/(?<=[,;:—–])/);
+      const left: string[] = [];
+      for (const clause of clauses) {
+        const inside = amountsIn(clause, grams);
+        let bare = clause;
+        for (const f of inside.reverse()) bare = bare.slice(0, f.from) + bare.slice(f.to);
+        if (clause.includes("\u0001")) {
+          if (inside.length) return [];
+          left.push(clause);
+        } else if (!onlyAround(bare)) {
+          if (inside.length) return [];
+          left.push(clause);
+        }
+      }
+      if (!left.length) return [];
+      const end = sentence.match(/[.!?]+["»”']?$/)?.[0] ?? ".";
+      line = left.join("").trim().replace(/[\s,;:—–.!?]+$/, "") + end;
+    }
+    if (keep) { line = line.replace("\u0001", keep); said = true; }
+    return [capital(line.trim())];
+  });
+  return { say: kept.join(" "), said };
+}
 
 const ORDER = /^(?:(?:now|then|and|so|just|please)\s+)?(eat|drink|sit|get|go|take|have|grab|rest|finish|don['’]?t|make|pour|try|put|stay|call|sleep|breathe|come)\b/i;
 const FIGURE = /\d|next to nothing|\b(hundred|thousand)\b/i;

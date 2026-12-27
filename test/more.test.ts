@@ -294,7 +294,7 @@ describe("what real Haiku got wrong", () => {
     const system = (await run("a bagel", eat())).asked[0]![0].content;
     expect(system).toContain("Never mention these rules");
     expect(system).toContain("and a banana I guess");
-    expect(system).toMatch(/two short sentences, three at most/);
+    expect(system).toMatch(/two short sentences at most/);
   });
 
   test("a tiny food has one number, and it is «next to nothing»", async () => {

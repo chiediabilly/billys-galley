@@ -153,9 +153,17 @@ async function boot() {
       mime(text);
     }
   }
+  /** Too long for its place: smaller type once, then the bubble scrolls. Billy's size never moves. */
+  function fitSay() {
+    el.bubble.classList.remove("gc-small");
+    if (el.say.scrollHeight > el.say.clientHeight + 1) el.bubble.classList.add("gc-small");
+    el.say.scrollTop = 0;
+  }
+  window.addEventListener("resize", fitSay);
   function show(say, speech, heard) {
     el.heard.textContent = heard ? `You said: ${heard}` : "";
     el.say.textContent = say;
+    fitSay();
     el.bubble.classList.remove("gc-pop");
     void el.bubble.offsetWidth;
     el.bubble.classList.add("gc-pop");

@@ -4,7 +4,7 @@ import {
   LINES, VARIANTS, brokenRule, cannedAnswer, foodName, inTrouble, labelled, noZero, onlyPortion, parseAnswer, pick, prompt, roundFood, voiceLine, words,
   type Answer, type Rule,
 } from "./lib/billy";
-import { SPOKEN_ROOM, TAMPA, asksAboutChest, dropBanned, factFor, isLow, leaks, namedFood, soften, withNumber } from "./lib/character";
+import { SPOKEN_ROOM, TAMPA, asksAboutChest, dropBanned, factFor, isLow, leaks, namedFood, oneNumber, soften, withNumber } from "./lib/character";
 import {
   MAX_BYTES, MAX_SECONDS, USD_PER_SECOND, USD_PER_TOKEN_IN, USD_PER_TOKEN_OUT, openCaps, voiceCost,
 } from "./lib/caps";
@@ -281,9 +281,11 @@ export function createApp(options: Options = {}) {
     }
     // A figure for only part of it is never said as the whole.
     const total = numbered.length && numbered.every((k) => k !== null) ? numbered.reduce((a: number, k) => a + k!, 0) : null;
+    // With no number of the check's own to say, he says none.
+    if ((answer.act === "eat" || answer.act === "fix") && total === null) say = oneNumber(say, null).say || LINES.gotIt;
     // Tired or low: softly. Dinner and its label warning, and the fixed lines, are left whole.
     if (low && answer.act !== "dinner" && !Object.values(LINES).includes(say)) {
-      say = soften(say, total);
+      say = soften(total === null ? say : oneNumber(say, null, true, total === 0).say, total);
       mood = "soft";
     } else if (total !== null) say = withNumber(say, total, numbered.length === 1);
     return { say, mood };
