@@ -75,12 +75,12 @@ describe("what's in there", () => {
     expect(out.say).toContain("Name me somethin' else");
   });
 
-  test("the number is the brain's, the words are not", async () => {
-    const g = gateway({ chat: [eat({ lines: [{ who: "you", what: "a whole lasagna", kcal: 430, protein: 20, carbs: 10, fat: 30 }], say: "Lasagna with truffles!" })] });
+  test("neither the number nor the words are the brain's", async () => {
+    const g = gateway({ chat: [eat({ lines: [{ who: "you", what: "a whole lasagna", food: "salami", amount: 3, unit: "slice", kcal: 900 }], say: "Lasagna with truffles!" })] });
     const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
     await v.say("I'm at the fridge");
     const out = (await v.say("ham, pickle, cheese")).body;
-    expect(out.say).toBe("Ham, pickle, cheese. That's a plate. Go. About 450.");
+    expect(out.say).toBe("Ham, pickle, cheese. That's a plate. Go. About 100.");
     expect(out.state.check.lines[0].what).toBe("ham, pickle, cheese");
   });
 

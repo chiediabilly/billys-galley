@@ -18,6 +18,7 @@ export const ALLERGY_LINE = "He can get it wrong. Read the label, every time.";
 export const SMALL_PRINT = [
   "What you say or type is sent to AI services: ElevenLabs hears your voice and speaks his lines, Anthropic does the thinking.",
   "With it go your name and the names at your table, allergies and foods you never eat, today's check and his last few lines.",
+  "His numbers are rough: food tables from USDA FoodData Central (U.S.) and CREA (Italy), with our own names and portion sizes.",
   "This app does not store your recordings.",
   "No sign-up. A cookie with a random number keeps your counter yours.",
   "Your checks and your table are kept until 30 days after your last visit, then erased.",

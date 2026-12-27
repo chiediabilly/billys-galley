@@ -230,6 +230,14 @@ export function oneNumber(say: string, kcal: number | null, oneFood = true, gram
 const ORDER = /^(?:(?:now|then|and|so|just|please)\s+)?(eat|drink|sit|get|go|take|have|grab|rest|finish|don['’]?t|make|pour|try|put|stay|call|sleep|breathe|come)\b/i;
 const FIGURE = /\d|next to nothing|\b(hundred|thousand)\b/i;
 
+// An ache or a pain. Chest, breathing and the rest of real trouble are not on this list and are left as they were.
+const PART = "(?:back|neck|shoulders?|knees?|feet|foot|legs?|arms?|hips?|wrists?|elbows?|ankles?|eyes?|head|tooth|teeth|jaw|throat|stomach|belly|muscles?)";
+const ACHE = new RegExp(`\\b${PART}\\b[^.!?]{0,30}?\\b(?:killing|kills|hurts?|hurting|aches?|aching|sore|stiff|pain)\\b|\\b(?:sore|stiff|bad|aching|pain in (?:my|the))\\s+${PART}\\b|\\b(?:back|tooth|ear|head|belly|stomach)ache\\b`, "i");
+export const bodyAche = (text: string) => ACHE.test(text);
+// Sending them to somebody, or telling them what to do about it.
+const CHECKUP = /\b(?:get|have|getting|having) (?:it|that|this|them|your \w+) (?:checked|looked at|seen)\b|\b(?:see|call|ask|visit|talk to|speak (?:to|with)|go to|book) (?:a |an |your |the )?(?:doctor|doc|physio\w*|chiropractor|professional|medic|gp|dentist|pharmacist|somebody|someone)\b|\b(?:doctor|physio\w*|chiropractor|ibuprofen|painkillers?|aspirin|medical|heating pad|ice pack|stretch(?:es|ing)?)\b/i;
+export const dropCheckup = (say: string) => sentences(say).filter((s) => !CHECKUP.test(s)).join(" ");
+
 // For somebody tired or low: a sentence or two, no orders, and the number last.
 export function soften(say: string, kcal: number | null): string {
   const kept = sentences(say).filter((s) => !ORDER.test(s) && !FIGURE.test(s)).slice(0, kcal === null ? 2 : 1).join(" ") || "I got you.";

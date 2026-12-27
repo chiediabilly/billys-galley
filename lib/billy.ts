@@ -1,6 +1,7 @@
 // Who Billy is: what he is told, what comes back, and what he says without a model.
 import { SHEET } from "./character";
-import { mergeHow, readHow, type Foods, type How } from "./foods";
+import { KINDS, mergeHow, readHow, type Foods, type How } from "./foods";
+import { bodyAche } from "./character";
 import { withoutPlace } from "./fridge";
 import { words } from "./words";
 import type { Line, Mood, Profile, Visit } from "./store";
@@ -39,6 +40,7 @@ export const LINES = {
   whichOne: "I don't see that on the check. Which one?",
   whatsInIt: "What's in that one, and how much?",
   askFood: "What'd you eat?",
+  sore: "Oof, that's a rotten one. Sorry, pal.",
   gotIt: "Got it down. It's on your check.",
   stillNoNumber: "Noted. That one's still got no number. It's shy.",
   chest: "Napkins. It's napkins. What're you havin'?",
@@ -302,6 +304,8 @@ export function voiceLine(say: string, mood: Mood): { shown: string; spoken: str
   return { shown, spoken: `${tag}${manner(mood)} ${shown}` };
 }
 
+const KIND_LIST = KINDS.map((k) => `"${k}"`).join("|");
+
 export function prompt(visit: Visit, clock: string, fact: string | null = null, low = false, story = false, table: string | null = null, seat: string | null = null): string {
   const p = visit.profile;
   return [
@@ -326,10 +330,12 @@ export function prompt(visit: Visit, clock: string, fact: string | null = null, 
     "If someone is going hungry on purpose: drop the act, offer food, tell them to talk to somebody they trust.",
     "Answer anything they say, on the point, as Billy, in one real sentence; then one short hook back to food: what they ate, what is in the fridge, or dinner. Never the same hook as in your last line.",
     "No homework, code, news, law or medical answers: you are a cook. Say so your way and go back to food.",
+    "Never quiz them about food they logged (how many, how big, what was in it, what it even is): the kitchen has already counted it. Your hook is about what else or what next.",
+    "An ache, a pain, anything about their body: no advice, never «get it checked», never a doctor. One kind real sentence, then back to food.",
     "No hook when they sound low or in trouble.",
     ...(visit.off >= 2 ? ["They have been off the subject for a while: answer, shorter, and ask what they ate."] : []),
     "Answer with ONE JSON object and nothing else:",
-    '{"act":"eat"|"fix"|"dinner"|"chat","lines":[{"who":string,"what":string,"food":string,"amount":number|null,"unit":string|null,"size":"small"|"normal"|"large"|null,"parts":[{"food":string,"amount":number|null,"unit":string|null,"size":"small"|"normal"|"large"|null}]|null}],"id":number|null,"factor":number|null,"plate":string|null,"mood":"opening"|"taking"|"suspicious"|"fired"|"worried"|"soft","say":string}',
+    '{"act":"eat"|"fix"|"dinner"|"chat","lines":[{"who":string,"what":string,"food":string,"amount":number|null,"unit":string|null,"size":"small"|"normal"|"large"|null,"kind":' + KIND_LIST + '|null,"parts":[{"food":string,"amount":number|null,"unit":string|null,"size":"small"|"normal"|"large"|null}]|null}],"id":number|null,"factor":number|null,"plate":string|null,"mood":"opening"|"taking"|"suspicious"|"fired"|"worried"|"soft","say":string}',
     "They can say anything: several foods, a story around them, a joke, a question, somebody else's plate.",
     "You never give calories, protein, carbs or fat: the diner's food table does the counting. You only say what was eaten and how much.",
     "eat: they are about to eat or ate something; one line for EVERY food. Never log what was not eaten.",
@@ -337,7 +343,8 @@ export function prompt(visit: Visit, clock: string, fact: string | null = null, 
     "A size, amount or container said on its own is not a food: it goes with the food next to it. «chili, a big bowl» is ONE line, what «chili, a big bowl». If no food was named at all, act chat and ask what was in it.",
     "what: the food in the customer's own words, WITH the amount they said («three slices of salame»). Add nothing they did not say. who: whoever ate it, if they say it was somebody else.",
     "food: the plain English generic name to look up, singular, no amount («salame» is salami, «prosciutto cotto» is ham).",
-    "amount: the number they said, else null. unit: slice, piece, tbsp, tsp, cup, glass, bowl, plate, handful, g, ml, oz or serving, else null. size: large if they said big or thick, small if small or thin, else normal. Never guess an amount.",
+    `kind: the sort of food it is, one of: ${KINDS.join(", ")}. Give it for everything eaten or drunk, also a food you have never heard of (then "other"). null only for what is not food.`,
+    "amount: the number they said, else null. unit: bit, bite, scoop, slice, piece, tbsp, tsp, cup, glass, bowl, plate, handful, g, ml, oz or serving, else null. size: large if they said big or thick, small if small or thin, else normal. Never guess an amount.",
     "parts: only for a dish that is not one plain food (a filled sandwich, a homemade mix): up to six things in ONE of them, each with food, amount, unit, size. Put in only what they named or what the dish cannot be without (a sandwich has bread). Otherwise null.",
     'fix: they correct a line on today\'s check, any line, not only the last. Set "id" to that line\'s id. "half" = factor 0.5, "take it off" or "didn\'t eat it" = factor 0, with lines empty. Any other correction («they were thick», «more like five», «100 grams», what was in it): factor null and ONE entry in lines giving only what changed (size, amount, unit, food or the full parts), the rest null, with what = the corrected line in their words.',
     'A correction and new food in one breath: act "eat", the new food in lines, plus the "id" and "factor" of the correction. One correction a turn: if they ask for two, do one and say so.',
@@ -486,6 +493,9 @@ export function cannedAnswer(text: string, visit: Visit, foods: Foods): Answer {
   const again = remeasure(t);
   if (again && visit.lines.length) {
     return { ...base, act: "fix", lines: [{ who: "you", what: "", kcal: null, protein: 0, carbs: 0, fat: 0, how: again }], mood: "suspicious", say: pick(VARIANTS.fix, visit) };
+  }
+  if (bodyAche(t) && !/\b(had|ate|eat|eating|having)\b/i.test(t)) {
+    return { ...base, act: "chat", mood: "soft", say: `${LINES.sore} ${LINES.askFood}` };
   }
   const factor = correction(t);
   if (factor !== null && visit.lines.length) {

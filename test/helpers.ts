@@ -1,4 +1,8 @@
+import { join } from "node:path";
 import { createApp } from "../server";
+
+// The older tests count from the small table; test/real.test.ts and test/house.test.ts use the real one.
+const SMALL = join(import.meta.dir, "foods.fixture.json");
 
 // How the files really begin: MP4 from Safari, WebM from the others.
 const MP4 = [0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70];
@@ -8,7 +12,7 @@ export const NOON = Date.parse("2026-12-28T12:00:00Z");
 export function kitchen(over: { env?: Record<string, string>; fetch?: typeof fetch; db?: string } = {}) {
   const clock = { ms: NOON };
   const app = createApp({
-    env: over.env ?? { BILLY_FAKE: "1" },
+    env: { BILLY_FOODS: SMALL, ...(over.env ?? { BILLY_FAKE: "1" }) },
     db: over.db ?? ":memory:",
     now: () => clock.ms,
     fetch: over.fetch,

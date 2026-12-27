@@ -7,7 +7,7 @@ import {
   LINES, VARIANTS, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, noZero, onlyPortion, parseAnswer, pick, prompt, roundFood, voiceLine, words,
   type Answer, type Rule,
 } from "./lib/billy";
-import { SPOKEN_ROOM, TAMPA, asksAboutChest, dropBanned, factFor, isLow, leaks, namedFood, oneNumber, plainFood, soften, withNumber } from "./lib/character";
+import { SPOKEN_ROOM, TAMPA, asksAboutChest, bodyAche, dropBanned, dropCheckup, factFor, isLow, leaks, namedFood, oneNumber, plainFood, soften, withNumber } from "./lib/character";
 import {
   CREDITS_PER_SECOND, MAX_BYTES, MAX_SECONDS, MONTH_CREDITS, openCaps, voiceCredits,
 } from "./lib/caps";
@@ -28,6 +28,8 @@ const PUBLIC = resolve(import.meta.dir, "public");
 // The table every number comes from. Until the real one is made, the small one the tests use.
 const TABLE = join(import.meta.dir, "data", "foods.json");
 const SMALL_TABLE = join(import.meta.dir, "test", "foods.fixture.json");
+// Our everyday foods and portions, laid over the real table.
+const HOUSE = join(import.meta.dir, "data", "house.json");
 const COOKIE = "billy";
 const CHEST_AFTER_DAYS = 7;
 const KEPT_DAYS = 400;
@@ -68,8 +70,8 @@ export function createApp(options: Options = {}) {
   const store = openStore(options.db ?? env.BILLY_DB ?? join(import.meta.dir, "billy.db"));
   const caps = openCaps(store, Number(env.BILLY_VOICE_CREDITS ?? MONTH_CREDITS));
   const table = env.BILLY_FOODS || (existsSync(TABLE) ? TABLE : SMALL_TABLE);
-  if (table === SMALL_TABLE && !fake) console.warn("no data/foods.json: counting from the small test table");
-  const foods = openFoods(JSON.parse(readFileSync(table, "utf8")));
+  if (!env.BILLY_FOODS && table === SMALL_TABLE && !fake) console.warn("no data/foods.json: counting from the small test table");
+  const foods = openFoods(JSON.parse(readFileSync(table, "utf8")), table === TABLE ? JSON.parse(readFileSync(HOUSE, "utf8")) : undefined);
   // Each side can be there without the other. The voice is an ElevenLabs voice id.
   const gateway = !fake && (env.BILLY_CLAUDE || env.BILLY_ELEVEN)
     ? openGateway({ claude: env.BILLY_CLAUDE, eleven: env.BILLY_ELEVEN }, env.BILLY_VOICE || "ZSWSO3mSuEXk4sBLKioG", options.fetch ?? fetch)
@@ -355,6 +357,9 @@ export function createApp(options: Options = {}) {
     let { say, mood } = answer;
     // A chat that was nothing but an order wrote nothing: it must not claim it did.
     say = dropBanned(noZero(say)) || (answer.act === "chat" ? pick(VARIANTS.chat, visit) : LINES.gotIt);
+    // An ache gets no advice from a cook, and nobody is sent to get it checked.
+    const sore = bodyAche(heard) && !inTrouble(heard);
+    if (sore) say = dropCheckup(say) || LINES.sore;
 
     // The lines this turn wrote or changed: their number is said out loud.
     let numbered: (number | null)[] = [];
@@ -414,6 +419,8 @@ export function createApp(options: Options = {}) {
     }
     // Talk that wanders: the same way back is not used twice running, and by the third he just asks.
     if (answer.model && answer.act === "chat" && !low) say = steer(say, visit);
+    // And then back to food.
+    if (sore && answer.model && answer.act === "chat" && !low && !/\b(eat|eating|ate|had|food|hungry|plate|snack|bite|fridge|icebox|dinner|lunch|breakfast)\b/i.test(say)) say = `${say} ${LINES.askFood}`;
     // Tired or low: softly. Dinner and its label warning, and the fixed lines, are left whole.
     if (low && answer.act !== "dinner" && !Object.values(LINES).includes(say)) {
       say = soften(total === null ? say : oneNumber(say, null, true, total === 0).say, total);
@@ -763,7 +770,7 @@ export function createApp(options: Options = {}) {
     if (low) visit.low = visit.day;
     let line = voiceLine(result.say, result.mood);
     // A turn that carried a fact carries no story.
-    if (answer && !own && !moved && !cold && !cut && !unsure && !fact) line = voiceLine(tampa(visit, line.shown, result.mood, answer.act), result.mood);
+    if (answer && !own && !moved && !cold && !cut && !unsure && !fact && !bodyAche(heard)) line = voiceLine(tampa(visit, line.shown, result.mood, answer.act), result.mood);
     // The trouble line is said whole: it is fixed, and the part about trusting somebody must not be cut.
     const shown = trouble ? LINES.starving : line.shown;
     remember(visit, shown);

@@ -103,10 +103,12 @@ describe("tiny foods", () => {
   });
 
   test("a macro under 5 g is left off, the others stay", async () => {
-    const { v } = brain(eat({ lines: [{ who: "you", what: "toast", food: "toast", amount: 57, unit: "g" }] }));
+    // 100 g of «measured»: protein 5, carbs 10, fat 4. Without the rule the 4 would be printed as 5.
+    const { v } = brain(eat({ lines: [{ who: "you", what: "toast", food: "measured", amount: 100, unit: "g" }] }));
     const html = paint((await v.say("toast")).body.state);
     const line = html.slice(0, html.indexOf("gc-total"));
-    expect(line).toContain("Carbs 30g");
+    expect(line).toContain("Protein 5g");
+    expect(line).toContain("Carbs 10g");
     expect(line).not.toMatch(/Fat/);
   });
 });
