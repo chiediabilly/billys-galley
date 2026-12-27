@@ -1,0 +1,14 @@
+{
+  "name": "Billy's Galley",
+  "short_name": "Billy",
+  "description": "Say what you're about to eat. Billy yells a rough number and writes it on your check.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#08201f",
+  "theme_color": "#08201f",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
