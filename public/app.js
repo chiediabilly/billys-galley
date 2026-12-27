@@ -54,7 +54,8 @@ export function rollValue(from, to, t) {
 export const BUG_TITLE = "BILLY: when did you eat?";
 
 /** Never been here: nobody at the table, nothing on the check, never saw him work. */
-export const firstVisit = (state, met) => !met && !state?.profile && !state?.check?.lines?.length;
+// Somebody who is already ordering has no use for a sample laid over their check.
+export const firstVisit = (state, met, ordering) => !met && !ordering && !state?.profile && !state?.check?.lines?.length;
 /** A table with only the allergies known: what the one short sheet saves. */
 export function quickProfile(allergies, tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC") {
   return {
@@ -395,7 +396,12 @@ async function boot() {
   /* ---------- server ---------- */
   // Every call says which time zone this is, so his clock is theirs before there is a profile.
   const zoned = (options = {}) => ({ ...options, headers: { ...options.headers, "x-zone": Intl.DateTimeFormat().resolvedOptions().timeZone || "" } });
-  async function api(path, options) {
+  // The first answer from the kitchen brings the cookie. A line sent before it waits, so it lands on the
+  // same counter and the late answer cannot paint over it.
+  let arrived;
+  const firstAnswer = new Promise((done) => (arrived = done));
+  async function api(path, options, first) {
+    if (!first) await firstAnswer;
     let res, data;
     try {
       res = await fetch(path, zoned(options));
@@ -534,7 +540,7 @@ async function boot() {
   const DRAFT = "gc-draft";
   const store = { get: () => { try { return localStorage.getItem(DRAFT); } catch { return ""; } },
                   set: (v) => { try { localStorage.setItem(DRAFT, v); } catch {} } };
-  el.input.value = store.get() || "";
+  el.input.value ||= store.get() || ""; // typed before this ran: left alone
   el.input.addEventListener("input", () => store.set(el.input.value));
   el.form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -545,6 +551,32 @@ async function boot() {
     const ok = await tell(text);
     if (ok) { el.input.value = ""; store.set(""); }
   });
+
+  /* ---------- the keyboard: his head and what he says, in what is left of the screen ---------- */
+  const view = window.visualViewport;
+  let tall = innerHeight;
+  let wide = innerWidth;
+  function fitKeyboard() {
+    if (innerWidth !== wide) [wide, tall] = [innerWidth, innerHeight];
+    const focused = document.activeElement === el.input;
+    if (!focused) tall = Math.max(tall, innerHeight);
+    // A keyboard takes far more than a browser's own bars ever do.
+    const typing = focused && !!view && tall - view.height > 150;
+    const root = document.documentElement.style;
+    if (typing) {
+      root.setProperty("--gc-seen", `${view.height}px`);
+      root.setProperty("--gc-seen-top", `${view.offsetTop}px`);
+    }
+    if (document.body.classList.contains("gc-typing") === typing) return;
+    document.body.classList.toggle("gc-typing", typing);
+    fitSay();
+  }
+  view?.addEventListener("resize", fitKeyboard);
+  view?.addEventListener("scroll", fitKeyboard);
+  el.input.addEventListener("focus", fitKeyboard);
+  el.input.addEventListener("blur", fitKeyboard);
+  // The button stays under the finger: tapping it must not put the keyboard away first.
+  el.send.addEventListener("pointerdown", (e) => e.preventDefault());
 
   /** A line of words to him, typed or tapped. */
   const tell = (text) => order(() =>
@@ -850,14 +882,17 @@ async function boot() {
   async function start() {
     await Promise.all([billyReady, import("./setup.js").then((m) => { setup = m.openSetup; allergySheet = m.openAllergies; }).catch(() => {})]);
     try {
-      apply(await api("/api/state"));
+      apply(await api("/api/state", {}, true));
     } catch (err) {
       el.say.textContent = err.say;
+      arrived();
       return setTimeout(start, 4000);
     }
+    arrived();
     paintBug();
     flicker();
-    if (firstVisit(state, keep.get(MET))) startSample();
+    if (firstVisit(state, keep.get(MET), busy)) startSample();
+    else if (busy) keep.set(MET, "1");
     else show(state.profile ? "What are you eating? Don't say nothing." : "What're you having?");
     if (state.profile) listenForBell();
   }

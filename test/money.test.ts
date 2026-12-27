@@ -64,11 +64,11 @@ describe("reserve, then reconcile", () => {
 });
 
 describe("dropping the cookie", () => {
-  test("only 20 brand-new visitors an hour get paid turns", async () => {
+  test("only 60 brand-new visitors an hour get paid turns", async () => {
     const { app, clock } = kitchen();
     const first = visitor(app);
     await first.say("a bagel");
-    for (let i = 1; i < 20; i++) await visitor(app).say("a bagel");
+    for (let i = 1; i < 60; i++) await visitor(app).say("a bagel");
     const late = visitor(app);
     expect((await late.state()).canTalk).toBe(false);
     const typed = await late.say("a burger");

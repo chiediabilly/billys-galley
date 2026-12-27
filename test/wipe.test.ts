@@ -80,7 +80,7 @@ describe("Wipe", () => {
     const set = (await s.v.post("/api/profile", { profile: { name: "Zebedee" } })).set;
     await s.v.say("a quince");
     const id = idOf(set);
-    expect(rowsOf(s.db, id).sort()).toEqual(["firsts", "seen", "visitor_credits", "visitors", "voice"]);
+    expect(rowsOf(s.db, id).sort()).toEqual(["firsts", "seen", "thoughts", "visitor_credits", "visitors", "voice"]);
     const after = await s.v.send("/api/reset", reset);
     expect(after.body).toMatchObject({ profile: null, check: { lines: [] } });
     expect(rowsOf(s.db, id)).toEqual([]);

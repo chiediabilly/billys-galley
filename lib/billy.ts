@@ -1,7 +1,7 @@
 // Who Billy is: what he is told, what comes back, and what he says without a model.
 import { SHEET } from "./character";
 import { KINDS, mergeHow, readHow, type Foods, type How } from "./foods";
-import { bodyAche, emergency } from "./character";
+import { bodyAche, emergency, foodTalk } from "./character";
 import { withoutPlace } from "./fridge";
 import { words } from "./words";
 import type { Line, Mood, Profile, Visit } from "./store";
@@ -114,6 +114,13 @@ export const noZero = (say: string) =>
     .replace(/(?:\b(?:about|around|roughly)\s+)?\b(\d+|zero)\s*(?:calories|cals?|kcal)\b/gi, (all, n) => (n.toLowerCase() === "zero" || Number(n) < 25 ? "next to nothing" : all))
     .replace(/\b(?:about|around|roughly)\s+(?:0|zero)\b(?!\.\d)/gi, "next to nothing")
     .replace(/(^|[.!?] )next/g, "$1Next");
+
+// The emergency line and what the kitchen is told, with this table's food and this visitor's own allergies.
+const isFood = (foods: Foods) => (said: string) => !!foods.whole(said);
+const allergic = (profile: Profile | null) => (said: string) =>
+  !!profile && !!brokenRule(said, { ...profile, nevers: [], table: [] });
+export const urgent = (text: string, foods: Foods, profile: Profile | null) => emergency(text, isFood(foods), allergic(profile));
+export const dinnerTalk = (text: string, foods: Foods, profile: Profile | null) => foodTalk(text, isFood(foods), allergic(profile));
 
 export const inTrouble = (text: string) =>
   /starv(e|ing|ed) (myself|on purpose)|(want|trying|need) to eat (nothing|as little as|less than i need|less and less)|not (letting myself|allowed to) eat|(stop|quit) eating|mak(e|ing) myself (throw up|sick)|purg(e|ing|ed)\b|skipping (meals|food) on purpose|(don'?t|do not) deserve (to eat|food|(a |any )?(breakfast|lunch|dinner|supper|meal))/i.test(text);
@@ -287,7 +294,11 @@ export function pick(list: string[], visit: Visit): string {
   const day = visit.day ? Date.parse(visit.day) / 86400_000 : 0;
   const start = day + visit.nextId;
   const turn = list.map((_, i) => list[(start + i) % list.length]!);
-  return turn.find((line) => !visit.said.some((s) => s.startsWith(line))) ?? turn[0]!;
+  // A line is known by its longest stretch with nothing filled in.
+  const tell = (line: string) => line.split(/NAME|PLATE|PULL|WHAT|KCAL|[.!?]/)
+    .map((part) => part.replace(/^[\s,:]+|[\s,:]+$/g, "")).sort((a, b) => b.length - a.length)[0] || line;
+  const inside = (said: string[], line: string) => said.some((s) => s.includes(tell(line)));
+  return turn.find((line) => !inside(visit.said, line)) ?? turn.find((line) => !inside(visit.said.slice(-1), line)) ?? turn[0]!;
 }
 
 // How he always sounds, on top of the mood. No hurry when he goes quiet.
@@ -410,7 +421,7 @@ export function withSides(lines: Food[], foods: Foods): Food[] {
   const named = (s: string) => readThing(s).food.replace(/^(?:(?:a )?side(?: order)? of|extra)\s+/i, "");
   return lines.flatMap((line) => {
     const pieces = line.what.split(JOINS); // food, join, food, join, food
-    if (line.kcal === null || pieces.length < 3 || /\band a (half|quarter)\b/i.test(line.what) || foods.whole(named(line.what))) return [line];
+    if (line.kcal === null || pieces.length < 3 || pieces.length >= 2 * MOST_FOODS || /\band a (half|quarter)\b/i.test(line.what) || foods.whole(named(line.what))) return [line];
     const segments = pieces.filter((_, i) => i % 2 === 0);
     // What the count already holds: its own look-up, its parts and the other lines.
     const lookedUp = (how: How) => (foods.whole(how.food) ? how.food : how.food.split(JOINS)[0]!);
@@ -514,6 +525,10 @@ function readNamed(said: string, foods: Foods): How | null {
 
 const NOT_PLAIN = /\?|\b(?:not|no|nah|didn['’]?t|never|take|off|actually|twice|scratch|remove|half (?:of )?(?:that|it)|instead|was|were)\b/i;
 
+// A sentence is read as this many foods at most, and no name is longer than this many of its pieces.
+const MOST_FOODS = 8;
+const MOST_JOINED = 4;
+
 // A sentence that is nothing but food the table knows by name: every line of it, or null.
 export function plainPlate(text: string, foods: Foods): Food[] | null {
   if (!foods.house || NOT_PLAIN.test(text)) return null;
@@ -522,8 +537,9 @@ export function plainPlate(text: string, foods: Foods): Food[] | null {
   const out: Food[] = [];
   const head = (s: string) => words(s.normalize("NFD").replace(/[\u0300-\u036f]/g, "")).at(-1) ?? "";
   for (let i = 0; i < pieces.length; ) {
+    if (out.length === MOST_FOODS) return null; // more than he reads at once: none of it is passed off as all
     // The longest run that is one food by name: «mac and cheese», «pasta with ragù».
-    let end = pieces.length - 1;
+    let end = Math.min(pieces.length - 1, i + 2 * (MOST_JOINED - 1));
     let how: How | null = null;
     for (; end >= i; end -= 2) if ((how = readNamed(pieces.slice(i, end + 1).join(""), foods))) break;
     if (!how) return null;
@@ -539,7 +555,7 @@ export function plainPlate(text: string, foods: Foods): Food[] | null {
     out.push(line);
     i = end + 2;
   }
-  return out.length && out.length <= 8 ? out : null;
+  return out.length ? out : null;
 }
 
 // The words a reading is kept under: what was eaten and how much, nothing about who. Vague words are never kept.
@@ -574,11 +590,14 @@ function readThing(thing: string): How {
 
 // Figures for the whole of it, or none: the known half of a plate is never passed off as all of it.
 function figures(what: string, foods: Foods): Pick<Food, "how" | "counted" | "kcal" | "protein" | "carbs" | "fat"> | null {
+  const pieces = what.split(/\s*(?:[,;]|\band\b|\bplus\b|\bwith\b|&)\s*/i).filter(Boolean);
+  // Asked first: the table looks at words, and would read nine of one thing as one of it.
+  if (pieces.filter((p) => readThing(p).food).length > MOST_FOODS) return null;
   const whole = readThing(what);
   const all = foods.count(whole);
   if (all) return { how: whole, ...all };
   const things: How[] = [];
-  for (const piece of what.split(/\s*(?:[,;]|\band\b|\bplus\b|\bwith\b|&)\s*/i).filter(Boolean)) {
+  for (const piece of pieces) {
     const how = readThing(piece);
     const last = things.at(-1);
     // «chili, a big bowl»: a size on its own belongs to the food before it.
@@ -646,7 +665,7 @@ function named(t: string, lines: Line[]): number | null {
 export function cannedAnswer(text: string, visit: Visit, foods: Foods): Answer {
   const base = { lines: [], factor: null, id: null, plate: null };
   const t = text.trim();
-  if (emergency(t)) return { ...base, act: "chat", mood: "soft", say: LINES.emergency };
+  if (urgent(t, foods, visit.profile)) return { ...base, act: "chat", mood: "soft", say: LINES.emergency };
   const again = remeasure(t);
   if (again && visit.lines.length) {
     return { ...base, act: "fix", lines: [{ who: "you", what: "", kcal: null, protein: 0, carbs: 0, fat: 0, how: again }], mood: "suspicious", say: pick(VARIANTS.fix, visit) };

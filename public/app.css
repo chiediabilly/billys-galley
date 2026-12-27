@@ -62,12 +62,12 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--gc-lamp); o
   /* his face starts under 43% of the stage: the bubble stops there, then scrolls */
   .gc-talk { position: absolute; top: 6px; left: 20px; right: 20px; max-height: calc(43cqh - 6px); max-width: none; align-items: center; }
 }
-.gc-say { display: block; min-height: 2.6em; overflow-y: auto; overscroll-behavior: contain; font: 600 1.02rem/1.3 var(--gc-diner); }
+.gc-say { display: block; min-height: 1.3em; overflow-y: auto; overscroll-behavior: contain; font: 600 1.02rem/1.3 var(--gc-diner); }
 .gc-heard { flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
   font-size: .78rem; line-height: 1.3; color: #55665f; margin-top: 4px; }
 .gc-heard:empty { display: none; }
 /* too long for its place: the type steps down once, then it scrolls */
-.gc-bubble.gc-small .gc-say { font-size: .9rem; line-height: 1.25; }
+.gc-bubble.gc-small .gc-say { min-height: 2.5em; font-size: .9rem; line-height: 1.25; }
 .gc-bubble.gc-small .gc-heard { font-size: .72rem; }
 .gc-pop { animation: gc-pop 220ms var(--gc-ease); }
 
@@ -240,6 +240,12 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--gc-lamp); o
 
 /* short phones: give the check some room */
 @media (max-height: 700px) { .gc-stage { height: 138px; } .gc-hold { min-height: 56px; } .gc-port { display: none; } }
+
+/* the keyboard is up: him and what he says, above the box. No transition: nothing slides about. */
+body.gc-typing .gc-room { position: fixed; left: 0; right: 0; top: var(--gc-seen-top); height: var(--gc-seen); }
+body.gc-typing :is(.gc-top, .gc-scroll, .gc-mic, .gc-port, .gc-steam) { display: none; }
+body.gc-typing .gc-stage { flex: 1 1 0; height: auto; min-height: 0; }
+body.gc-typing .gc-dock { padding-bottom: 10px; }
 
 /* Mac: Billy and the button on the left, the check on the right */
 @media (min-width: 62rem) and (min-height: 560px) {

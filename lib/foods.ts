@@ -23,6 +23,7 @@ const MOST_GRAMS = 5000;
 const SIZES: Record<Size, number> = { small: 0.7, normal: 1, large: 1.4 };
 // Grams in a slice of something known only by its kind.
 const SLICE: Partial<Record<Kind, number>> = { bread: 40, sweet: 60, meat: 25, cheese: 20 };
+const MEASURES = new Set("piece slice scoop bite bit serving glass bowl plate cup tbsp tsp handful".split(" "));
 const WEIGHTS: Record<string, number> = { g: 1, kg: 1000, oz: 28.35, lb: 453.6, ml: 1, l: 1000 };
 const UNITS: Record<string, string> = {
   gram: "g", gr: "g", kilo: "kg", kilogram: "kg", ounce: "oz", pound: "lb", milliliter: "ml", millilitre: "ml", liter: "l", litre: "l",
@@ -219,7 +220,26 @@ export function openFoods(table: Entry[], house?: House) {
     return { ...sum, counted: [whole, `about ${Math.round(grams)} g`].filter(Boolean).join(", ") };
   }
 
-  return { find, whole, count, named: named_, house: !!house };
+  // A reading fit to be kept: table names, known units and numbers, none of their words. Null if that would change it.
+  function plainly(how: How): How | null {
+    const entry = find(how.food, !!how.kind);
+    let unit = unitOf(how.unit);
+    let amount = how.amount;
+    if (unit && words(plain(how.food)).includes(unit)) [unit, amount] = ["piece", amount ?? 1];
+    if (unit && !Object.hasOwn(WEIGHTS, unit) && !MEASURES.has(unit) && !Object.hasOwn(entry?.portions ?? {}, unit)) unit = null;
+    const parts = how.parts?.slice(0, MOST_PARTS);
+    let kept: (How | null)[] | undefined;
+    if (parts?.length && parts.every((p) => one(p))) kept = parts.map((p) => (find(p.food, !!p.kind) ? plainly(p) : null));
+    if (kept?.some((p) => !p)) return null;
+    const out: How = {
+      food: entry?.name ?? "", amount, unit, size: how.size,
+      ...(kept ? { parts: kept as How[] } : {}), ...(how.kind ? { kind: how.kind } : {}), ...(how.told ? { told: true } : {}),
+    };
+    const was = count(how), is = count(out);
+    return was && is && (["kcal", "protein", "carbs", "fat"] as const).every((k) => Math.abs(was[k] - is[k]) < 0.001) ? out : null;
+  }
+
+  return { find, whole, count, plainly, named: named_, house: !!house };
 }
 export type Foods = ReturnType<typeof openFoods>;
 

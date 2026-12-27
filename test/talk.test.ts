@@ -206,7 +206,8 @@ describe("caps", () => {
     const { app, clock } = kitchen({ env: g.env, fetch: g.fake });
     const v = visitor(app);
     for (let i = 0; i < 60; i++) await v.say("a bagel");
-    const bought = g.calls.length;
+    const voice = () => g.calls.filter((c) => !c.path.endsWith("/v1/messages")).length;
+    const bought = voice();
     const typed = await v.say("a burger");
     expect(typed.status).toBe(200);
     expect(typed.body.speech).toBeNull();
@@ -216,7 +217,7 @@ describe("caps", () => {
     const spoken = await v.record();
     expect(spoken.status).toBe(200);
     expect(spoken.body.say).toContain("Type");
-    expect(g.calls.length).toBe(bought);
+    expect(voice()).toBe(bought);
     clock.ms = NOON + 86400_000;
     expect((await v.state()).canTalk).toBe(true);
   });

@@ -76,7 +76,8 @@ describe("the number out loud", () => {
     const g = gateway({ chat: [eat({ say, lines: lines.map(([what, kcal]) => ({ what, kcal, protein: 0, carbs: 0, fat: 0 })) })] });
     const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
     await v.say("hello there food");
-    return (await v.say("more food")).body.say as string; // the second turn carries no story
+    await v.say("hello again food"); // the day's sentence of the story goes here: never on the first line
+    return (await v.say("more food")).body.say as string;
   };
   test("is added when the model leaves it out, all foods together", async () => {
     expect(await heard("Chili. Bold.", [["chili", 400], ["bread", 150]])).toBe("Chili. Bold. About 550.");
@@ -116,6 +117,7 @@ describe("Tampa", () => {
     const v = visitor(app);
     for (let day = 0; day < TAMPA.length + 2; day++) {
       clock.ms = NOON + day * DAY;
+      if (!day) expect(told((await v.say("a bagel")).body.say)).toBe(-1); // never his first line
       const first = (await v.say("a bagel")).body.say;
       const second = (await v.say("a bagel")).body.say;
       expect(told(first)).toBe(day < TAMPA.length ? day : -1);

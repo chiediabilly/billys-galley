@@ -257,34 +257,67 @@ const EMERGENCY = new RegExp([
   "\\b(won'?t|will not|can'?t|cannot) stop (the )?bleeding\\b", "\\bbleeding (won'?t|will not|doesn'?t) stop\\b",
   "\\ballergic reaction\\b", "\\banaphyla",
 ].join("|"), "i");
-// Said the same way and meaning nothing of the kind.
-const FIGURE_OF_SPEECH = /\b(so (full|stuffed)|laugh\w*)\b[^.!?]{0,20}?\b(can'?t|cannot) breathe\b|\b(no|not|never|without)\b(?: \w+){0,2} (allergic reaction|chest pains?)\b|\ballergic reaction\b[^.!?]{0,15}?\b(last (week|month|year|time)|years ago)\b/gi;
-// Food as the plain cause: too full to breathe, nearly faint with hunger. Anything else in the sentence, and it stands.
+// Said the same way and meaning nothing of the kind: it did not happen, or it was long ago.
+const FIGURE_OF_SPEECH = /\b(no|not|never|without)\b(?: \w+){0,2} (allergic reaction|chest pains?)\b|\ballergic reaction\b[^.!?]{0,15}?\b(last (week|month|year|time)|years ago)\b/gi;
+// Food as the plain cause: too full to breathe, nearly faint with hunger. Every captured gap has to be empty or food.
 const NO_BREATH = "(?:can'?t|cannot|can not|hard to) breath(?:e|ing)\\b";
-const TOO_MUCH = "(?:(?:ate|had|eaten) (?:way )?(?:so|too) (?:much|many)|(?:i'?m|am) (?:so|too) (?:full|stuffed))";
+const TOO_MUCH = "(?:(?:ate|had|eaten) (?:way )?(?:so|too) (?:much|many)\\b|(?:(?:i'?m|am) )?\\b(?:so|too) (?:full|stuffed)\\b)";
 const NEARLY = "\\b(?:nearly|almost) (?:passed out|fainted)";
 const HUNGER = "(?:from|with|of) (?:hunger|starvation)\\b";
+const REST = "([^.!?]*)";
 const FOOD_AS_CAUSE = new RegExp([
-  `${NO_BREATH}[\\s,;:—–-]*(?:(?:because|cause|cuz|since|after|from) )?(?:(?:i|i've|we) (?:just )?)?${TOO_MUCH}`,
-  `${TOO_MUCH}[^.!?]{0,30}?\\b${NO_BREATH}`,
-  `${NEARLY}[^.!?]{0,15}?\\b${HUNGER}`,
-  `\\b(?:so hungry|starving)\\b[^.!?]{0,20}?${NEARLY}`,
+  `(?:\\bi )?${NO_BREATH}[\\s,;:—–-]*(?:(?:because|cause|cuz|since|after|from) )?(?:(?:i|i've|we) (?:just )?)?${TOO_MUCH}${REST}`,
+  `${TOO_MUCH}([^.!?]{0,30}?)\\b${NO_BREATH}${REST}`,
+  `(?:\\bi )?${NEARLY}([^.!?]{0,15}?)\\b${HUNGER}${REST}`,
+  `\\b(?:so hungry|starving)\\b([^.!?]{0,20}?)${NEARLY}${REST}`,
 ].join("|"), "gi");
+// Laughing until there is no air, with nothing else said in between.
+const LAUGHING = new RegExp(`\\blaugh\\w*(?:[\\s,]+(?:so|hard|much|i|that|until|till))*[\\s,]+${NO_BREATH}`, "gi");
 // With any of these about, food is no excuse: it may be what is hurting them.
-const DOUBT = /\b(allerg\w*|anaphyl\w*|nuts?|peanuts?|shellfish|shrimp|bee|sting|stung|throat|lips?|tongue|face|swell\w*|swollen|chest|chok\w*|asthma|help|hives)\b/i;
-export const emergency = (text: string) => {
-  const said = text.replace(/’/g, "'").replace(FIGURE_OF_SPEECH, " ");
-  return EMERGENCY.test(DOUBT.test(said) ? said : said.replace(FOOD_AS_CAUSE, " "));
-};
+const DOUBT = new RegExp("\\b(" + [
+  "allerg\\w*|anaphyl\\w*|bee|sting|stung|throat|lips?|tongue|face|swell\\w*|swollen|chest|chok\\w*|asthma|help|hives",
+  // medicines and drugs
+  "medicines?|medication|meds|pills?|tablets?|capsules?|aspirin|ibuprofen|tylenol|advil|paracetamol|acetaminophen|antibiotics?|penicillin|insulin|inhaler|epipen|dose|overdos\\w*|od'?d|xanax|benadryl|antihistamines?|ozempic|adderall|melatonin|vitamins?|supplements?",
+  "drugs?|weed|cannabis|marijuana|edibles?|cocaine|heroin|fentanyl|meth|molly|ecstasy|lsd|mushrooms?|shrooms?",
+  // alcohol
+  "alcohol|booze|drank|drunk|drinks?|drinking|beers?|wine|vodka|whiske?y|rum|gin|tequila|liquor|shots?|cocktails?|champagne",
+  // poison
+  "poison\\w*|bleach|detergent|cleaner|chemicals?|antifreeze|gasoline|petrol|battery|batteries|soap",
+  // allergens
+  "nuts?|peanuts?|almonds?|cashews?|walnuts?|pistachios?|hazelnuts?|pecans?|pesto|satay|shellfish|shrimps?|prawns?|crabs?|lobsters?|mussels?|clams?|oysters?|scallops?|fish|salmon|tuna|eggs?|milk|dairy|lactose|soy|sesame|wheat|gluten|mustard|celery|sulfites?|lupin|kiwi",
+].join("|") + ")\\b", "i");
+// The talk that may stand in a gap beside food.
+const GAP_TALK = new Set("a an the and or of with plus some my i i'm im i've that it so too much many just now then way lol haha omg ugh today tonight for at dinner lunch breakfast supper billy honestly literally really".split(" "));
+type Known = (food: string) => boolean;
+const foodOnly = (gap: string, known: Known) => gap.toLowerCase().split(/[,;:—–&]|\b(?:and|or|with|plus)\b/).every((piece) => {
+  const rest = (piece.match(/[a-z']+|\d+/g) ?? []).filter((w) => !GAP_TALK.has(w) && !/^\d+$/.test(w)).join(" ");
+  return !rest || known(rest);
+});
 
-// What the kitchen is given when the trouble was only the food talking: the words that would set the brain off go.
-export const foodTalk = (text: string) => {
+// It fails closed: without somebody to say what is food, and whose allergies, any word in a gap keeps the alarm.
+function excused(text: string, known: Known, theirs: (said: string) => boolean, instead: (span: string) => string, laughed: (span: string) => string = instead): string {
+  const said = text.replace(/’/g, "'").replace(FIGURE_OF_SPEECH, " ");
+  if (DOUBT.test(said) || theirs(said)) return said;
+  return said.replace(LAUGHING, laughed).replace(FOOD_AS_CAUSE, (span: string, ...groups: unknown[]) =>
+    groups.slice(0, -2).every((gap) => typeof gap !== "string" || foodOnly(gap, known)) ? instead(span) : span);
+}
+const nothing = () => false;
+export const emergency = (text: string, known: Known = nothing, theirs: (said: string) => boolean = nothing) =>
+  EMERGENCY.test(excused(text, known, theirs, () => " "));
+
+// What the kitchen is given when the trouble was only the food talking. Only what passed as food talk is changed.
+export const foodTalk = (text: string, known: Known = nothing, theirs: (said: string) => boolean = nothing) => {
   const said = text.replace(/’/g, "'");
-  if (emergency(said) || !EMERGENCY.test(said)) return text;
-  return said
-    .replace(new RegExp(`(?:\\bi )?\\b${NO_BREATH}`, "gi"), "I'm stuffed")
-    .replace(new RegExp(`(?:\\bi )?${NEARLY}[^.!?]{0,15}?\\b${HUNGER}`, "gi"), "I'm really hungry")
-    .replace(new RegExp(`(?:\\bi )?${NEARLY}`, "gi"), "");
+  if (emergency(said, known, theirs) || !EMERGENCY.test(said)) return text;
+  let changed = false;
+  const out = excused(said, known, theirs, (span) => {
+    changed = true;
+    return span
+      .replace(new RegExp(`(?:\\bi )?\\b${NO_BREATH}`, "gi"), "I'm stuffed")
+      .replace(new RegExp(`(?:\\bi )?${NEARLY}[^.!?]{0,15}?\\b${HUNGER}`, "gi"), "I'm really hungry")
+      .replace(new RegExp(`(?:\\bi )?${NEARLY}`, "gi"), "");
+  }, (laugh) => laugh);
+  return changed ? out : text;
 };
 
 // An ache or a pain. Chest, breathing and the rest of real trouble are not on this list and are left as they were.

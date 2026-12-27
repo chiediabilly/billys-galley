@@ -1,15 +1,15 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
-import { mergeHow, openFoods, readHow, type How } from "./lib/foods";
+import { mergeHow, openFoods, type How } from "./lib/foods";
 import { atFridge, coldPlate, emptyFridge, givesUp, mentioned, placeOf, plateCut, thingsSeen, wholePlate, withoutPlace, type Cut } from "./lib/fridge";
 import { Busy, openGateway } from "./lib/ai";
 import {
-  LINES, VARIANTS, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, noZero, onlyPortion, parseAnswer, pick, plainPlate, prompt, quantity, roundFood, tokens, vague, voiceLine, words,
+  LINES, VARIANTS, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, noZero, onlyPortion, parseAnswer, pick, plainPlate, prompt, quantity, roundFood, tokens, urgent, dinnerTalk, vague, voiceLine, words,
   type Answer, type Rule,
 } from "./lib/billy";
-import { SPOKEN_ROOM, TAMPA, asksAboutChest, bodyAche, dropBanned, dropCheckup, dropQuiz, emergency, factFor, foodTalk, isLow, leaks, namedFood, oneNumber, plainFood, soften, withNumber } from "./lib/character";
+import { SPOKEN_ROOM, TAMPA, asksAboutChest, bodyAche, dropBanned, dropCheckup, dropQuiz, factFor, isLow, leaks, namedFood, oneNumber, plainFood, soften, withNumber } from "./lib/character";
 import {
-  CREDITS_PER_SECOND, LIE_SECONDS, MAX_BYTES, MAX_SECONDS, MONTH_CREDITS, VISITOR_CREDITS, openCaps, voiceCredits,
+  CREDITS_PER_SECOND, DAY_CREDITS, LIE_SECONDS, MAX_BYTES, MAX_SECONDS, MONTH_CREDITS, VISITOR_CREDITS, openCaps, voiceCredits,
 } from "./lib/caps";
 import { recordingSeconds } from "./lib/length";
 import { chooseDinner, dueCall, keepNah, makeDinner, platesFor, ring, seedMemory, unlean } from "./lib/dinner";
@@ -72,7 +72,7 @@ export function createApp(options: Options = {}) {
   const now = options.now ?? Date.now;
   const fake = env.BILLY_FAKE === "1";
   const store = openStore(options.db ?? env.BILLY_DB ?? join(import.meta.dir, "billy.db"));
-  const caps = openCaps(store, Number(env.BILLY_VOICE_CREDITS ?? MONTH_CREDITS), Number(env.BILLY_VISITOR_CREDITS ?? VISITOR_CREDITS));
+  const caps = openCaps(store, Number(env.BILLY_VOICE_CREDITS ?? MONTH_CREDITS), Number(env.BILLY_VISITOR_CREDITS ?? VISITOR_CREDITS), Number(env.BILLY_DAY_CREDITS ?? DAY_CREDITS));
   const table = env.BILLY_FOODS || (existsSync(TABLE) ? TABLE : SMALL_TABLE);
   if (!env.BILLY_FOODS && table === SMALL_TABLE && !fake) console.warn("no data/foods.json: counting from the small test table");
   const foods = openFoods(JSON.parse(readFileSync(table, "utf8")), table === TABLE ? JSON.parse(readFileSync(HOUSE, "utf8")) : undefined);
@@ -236,7 +236,7 @@ export function createApp(options: Options = {}) {
 
   async function think(text: string, visit: Visit, fact: string | null, low: boolean, table: string | null = null, seat: string | null = null): Promise<Answer> {
     if (!gateway?.chat) return cannedAnswer(text, visit, foods);
-    const story = !low && !fact && visit.tampaDay !== visit.day && visit.tampa < TAMPA.length;
+    const story = !low && !fact && visit.said.length > 0 && visit.tampaDay !== visit.day && visit.tampa < TAMPA.length;
     const system = prompt(visit, clockOf(visit), fact, low, story, table, seat);
     const plain = plainFood(text);
     const food = plain ?? namedFood(text);
@@ -282,7 +282,7 @@ export function createApp(options: Options = {}) {
 
   // The same words, the same number: plain food is read by code, amounts said win, and what only the brain could
   // read is kept the way it was read the first time. A correction is left alone and teaches nothing.
-  function steady(heard: string, answer: Answer, visit: Visit): Answer {
+  function steady(id: string, heard: string, answer: Answer, visit: Visit): Answer {
     if (!foods.house || (answer.act !== "eat" && !(answer.act === "fix" && !visit.lines.length))) return answer;
     if (answer.id !== null && visit.lines.length) return answer;
     const plate = plainPlate(heard, foods);
@@ -296,14 +296,15 @@ export function createApp(options: Options = {}) {
       const phrase = answer.lines.length === 1 ? said : tokens(line.what);
       const lasting = phrase.length > 0 && !vague(answer.lines.length === 1 ? heard : line.what);
       const key = lasting ? new Bun.CryptoHasher("sha256").update(phrase.join(" ")).digest("hex") : null;
-      const kept = key ? store.reading(key) : null;
-      let how = kept ? readHow(JSON.parse(kept), line.what) : line.how;
+      const kept = key ? store.reading(id, key) : null;
+      let how = kept ? (JSON.parse(kept) as How) : line.how;
       if (!how) return line;
       const q = quantity(line.what);
       if (q.amount !== null) how = { ...how, amount: q.amount, unit: q.unit, size: q.size ?? how.size };
       const next = counted({ who: line.who, what: line.what, how }, foods);
       if (next.kcal === null) return line;
-      if (key && !kept && clean && answer.model) store.keepReading(key, JSON.stringify(how), now());
+      const keep = key && !kept && clean && answer.model ? foods.plainly(how) : null;
+      if (keep) store.keepReading(id, key!, JSON.stringify(keep), now());
       return next;
     });
     return { ...answer, lines };
@@ -311,11 +312,11 @@ export function createApp(options: Options = {}) {
 
   // The figure for food named in their own words: the brain reads it, the table counts it; «?» when either cannot.
   type Figure = { kcal: number | null; protein: number; carbs: number; fat: number; how?: How; counted?: string };
-  async function figure(what: string, visit: Visit, paid: boolean): Promise<Figure> {
+  async function figure(what: string, visit: Visit, thinks: boolean): Promise<Figure> {
     const clean = { ...visit, lines: [], dinner: null, said: [], off: 0 };
     let answer: Answer | null = null;
     try {
-      answer = paid ? await think(`I'm eating ${what}`, clean, null, false) : cannedAnswer(what, clean, foods);
+      answer = thinks ? await think(`I'm eating ${what}`, clean, null, false) : cannedAnswer(what, clean, foods);
     } catch (error) {
       console.error(error);
     }
@@ -360,7 +361,7 @@ export function createApp(options: Options = {}) {
 
   // The fridge: the words are written here from what they named; the brain only guesses the figure.
   type Turn = { say: string; mood: Mood; line?: Omit<Line, "id" | "at" | "was" | "who">; waiting: boolean };
-  async function fridge(heard: string, visit: Visit, paid: boolean): Promise<Turn | null> {
+  async function fridge(heard: string, visit: Visit, thinks: boolean): Promise<Turn | null> {
     const arrived = atFridge(heard);
     if (!arrived && !visit.fridge) return null;
     const seen = arrived ? arrived.seen : heard;
@@ -374,7 +375,7 @@ export function createApp(options: Options = {}) {
     const left = out.length ? ` Left off: ${out.map((t) => excerpt(t, visit.profile)).join(", ")}.` : "";
     if (!on.length) return { say: `Nothin' there goes on a plate at this table.${left} Name me somethin' else.`, mood: "worried", waiting: true };
     const what = on.join(", ");
-    const number = await figure(what, visit, paid);
+    const number = await figure(what, visit, thinks);
     // What was left off goes first: a long line is cut from its end.
     let say = `${left} ${what[0]!.toUpperCase()}${what.slice(1)}. That's a plate. Go.`.trim();
     if (number.kcal !== null) say = withNumber(say, number.kcal);
@@ -383,8 +384,8 @@ export function createApp(options: Options = {}) {
 
   // Things taken off a plate: the line is made again from what is left, and he says what the check shows.
   type Remade = Cut & { number: Awaited<ReturnType<typeof figure>> };
-  const remake = async (cut: Cut, visit: Visit, paid: boolean): Promise<Remade> =>
-    ({ ...cut, number: cut.left.length ? await figure(cut.left.join(", "), visit, paid) : { kcal: null, protein: 0, carbs: 0, fat: 0 } });
+  const remake = async (cut: Cut, visit: Visit, thinks: boolean): Promise<Remade> =>
+    ({ ...cut, number: cut.left.length ? await figure(cut.left.join(", "), visit, thinks) : { kcal: null, protein: 0, carbs: 0, fat: 0 } });
 
   function takeOff(visit: Visit, cut: Remade): string {
     const line = visit.lines.find((l) => l.id === cut.id);
@@ -547,7 +548,7 @@ export function createApp(options: Options = {}) {
   // The next sentence of the story, tacked on where it fits and nobody is having a bad time.
   function tampa(visit: Visit, say: string, mood: Mood, act: Answer["act"]): string {
     const next = TAMPA[visit.tampa];
-    if (!next || visit.tampaDay === visit.day || visit.low === visit.day) return say;
+    if (!next || !visit.said.length || visit.tampaDay === visit.day || visit.low === visit.day) return say;
     if (act === "dinner" || mood === "worried" || mood === "soft" || Object.values(LINES).includes(say)) return say;
     const both = `${say} ${next}`;
     if (both.length > SPOKEN_ROOM) return say;
@@ -654,7 +655,7 @@ export function createApp(options: Options = {}) {
       return reply(id, visit, withNumber(LINES.fixed, line.kcal!), "taking");
     }
     if (!text) throw bad();
-    if (emergency(text)) return alarm(id);
+    if (urgent(text, foods, visit.profile)) return alarm(id);
     if (inTrouble(text)) {
       visit.low = visit.day;
       visit.moves.trouble = true;
@@ -663,7 +664,7 @@ export function createApp(options: Options = {}) {
     }
     const what = onlyPortion(text) ? `${line.what}, ${text}` : withoutPlace(text) || line.what;
     const paid = caps.take(id, now());
-    const number = await figure(what, visit, paid);
+    const number = await figure(what, visit, caps.think(id, now()));
     // Loaded again after the waiting.
     still(id);
     visit = load(id);
@@ -706,14 +707,15 @@ export function createApp(options: Options = {}) {
     let paid = false;
     if (!rough) {
       paid = caps.take(id, now());
-      rough = await figure(plate, visit, paid);
+      const thinks = caps.think(id, now());
+      rough = await figure(plate, visit, thinks);
       still(id);
       visit = load(id);
       const late = stopped();
       if (late) return late;
       if (visit.dinner!.plate !== plate) return reply(id, visit, LINES.noDinner, "suspicious");
       // With no turn to spend it was not really asked: ask again another time.
-      if (paid || rough.kcal !== null) visit.dinner!.rough = rough;
+      if (thinks || rough.kcal !== null) visit.dinner!.rough = rough;
     }
     const tag = `tonight:${plate}`;
     keepUndo(visit);
@@ -742,13 +744,29 @@ export function createApp(options: Options = {}) {
     return { ...out, speech: mp3 };
   }
 
+  // One recording at a time each: the next waits its turn, and nothing is bought for it.
+  const hearing = new Set<string>();
   async function talk(req: Request, id: string) {
     const input = await readTalk(req);
     still(id);
+    if (!("audio" in input)) return turn(input, id);
+    if (hearing.has(id)) {
+      const visit = load(id);
+      return { heard: "", say: LINES.busy, speech: null, mood: visit.mood, state: stateOf(id, visit) };
+    }
+    hearing.add(id);
+    try {
+      return await turn(input, id);
+    } finally {
+      hearing.delete(id);
+    }
+  }
+
+  async function turn(input: Awaited<ReturnType<typeof readTalk>>, id: string) {
     // Whose placemat was tapped before talking.
     const seat = typeof input.who === "string" && input.who ? input.who : null;
     if (seat && !people(load(id).profile).includes(seat)) throw new Refusal(400, "bad seat", LINES.badRequest);
-    if ("text" in input && emergency(input.text)) return { heard: input.text, ...(await alarm(id)) };
+    if ("text" in input && urgent(input.text, foods, load(id).profile)) return { heard: input.text, ...(await alarm(id)) };
     if ("text" in input && USUAL.test(input.text)) return usual(id, input.text);
     const typeIt = (say: string = LINES.typeIt) => {
       still(id);
@@ -791,30 +809,31 @@ export function createApp(options: Options = {}) {
     }
     still(id);
 
-    if (emergency(heard)) return { heard, ...(await alarm(id)) };
+    if (urgent(heard, foods, load(id).profile)) return { heard, ...(await alarm(id)) };
     if (USUAL.test(heard)) return usual(id, heard);
 
     // «Can't breathe, ate so much» is a joke about dinner: the kitchen is given the dinner.
-    const said = foodTalk(heard);
+    const said = dinnerTalk(heard, foods, load(id).profile);
 
     // Trouble never goes to the model and never goes on the check.
     const trouble = inTrouble(heard);
     const earlier = load(id);
     const low = trouble || isLow(heard) || earlier.low === earlier.day;
     // Only the real brain can use a fact; his ready lines carry none.
-    const fact = low || !gateway?.chat || !paid ? null : factFor(earlier);
+    const thinks = !trouble && caps.think(id, now());
+    const fact = low || !gateway?.chat || !thinks ? null : factFor(earlier);
     const who = seat ?? selfName(earlier);
     const own = trouble ? null : ownWord(heard, earlier, who);
     const napkins: Answer = { act: "chat", lines: [], factor: null, id: null, plate: null, mood: "suspicious", say: LINES.chest };
     const asked = trouble || own ? null : plateCut(heard, earlier.lines, seat);
-    let cut = asked ? await remake(asked, earlier, paid) : null;
+    let cut = asked ? await remake(asked, earlier, thinks) : null;
     let unsure = false;
-    const cold = trouble || own || cut ? null : await fridge(heard, earlier, paid);
+    const cold = trouble || own || cut ? null : await fridge(heard, earlier, thinks);
     let answer: Answer | null = trouble ? null : own ? napkins : cut ? { ...napkins } : cold ? { ...napkins, mood: cold.mood, say: cold.say }
       : asksAboutChest(heard) ? napkins
-      : paid ? await think(said, earlier, fact, low, placeOf(heard), seat) : cannedAnswer(said, earlier, foods);
+      : thinks ? await think(said, earlier, fact, low, placeOf(heard), seat) : cannedAnswer(said, earlier, foods);
 
-    if (answer && !own && !cut && !cold && answer !== napkins) answer = steady(said, answer, earlier);
+    if (answer && !own && !cut && !cold && answer !== napkins) answer = steady(id, said, answer, earlier);
 
     // The model may not throw a whole plate away over one thing on it.
     if (!cut && answer && answer.factor === 0 && (answer.act === "fix" || (answer.act === "eat" && answer.id !== null)) && !wholePlate(heard)) {
@@ -822,7 +841,7 @@ export function createApp(options: Options = {}) {
         : earlier.lines.findLast((l) => !seat || l.who === seat) ?? earlier.lines.at(-1);
       const named = target ? mentioned(heard, target) : null;
       if (named && named.left.length) {
-        if (named.gone.length) cut = await remake(named, earlier, paid);
+        if (named.gone.length) cut = await remake(named, earlier, thinks);
         else unsure = true;
         answer = { ...answer, id: null, factor: null };
       }
@@ -871,7 +890,7 @@ export function createApp(options: Options = {}) {
     remember(visit, shown);
     store.save(id, visit);
     // Anything the brain wrote is theirs alone, and so is anything not word for word in the code.
-    const written = paid && (!!cut || (answer !== null && answer !== napkins));
+    const written = thinks && (!!cut || (answer !== null && answer !== napkins));
     const mp3 = paid ? await speech(line.spoken, !written && FIXED.has(shown) ? "" : id, id) : null;
     still(id);
     return { heard, say: shown, speech: mp3, mood: result.mood, state: stateOf(id, visit) };

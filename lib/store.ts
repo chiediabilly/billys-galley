@@ -79,8 +79,15 @@ export function openStore(path: string) {
   db.run("CREATE TABLE IF NOT EXISTS firsts (visitor TEXT PRIMARY KEY, hour TEXT)");
   // Times the ears heard much more than the file seemed to hold.
   db.run("CREATE TABLE IF NOT EXISTS lies (visitor TEXT, at INTEGER)");
-  // How a phrase was read, for everybody: a hash of the words and the reading. No person, no sentence.
-  db.run("CREATE TABLE IF NOT EXISTS readings (key TEXT PRIMARY KEY, how TEXT, at INTEGER)");
+  // Readings were once everybody's: that table cannot say whose they were, so it is dropped, once.
+  const old = db.query("PRAGMA table_info(readings)").all() as { name: string }[];
+  if (old.length && !old.some((c) => c.name === "visitor")) db.run("DROP TABLE readings");
+  // How a phrase was read, for that visitor: a hash of the words, and table names, units and numbers.
+  db.run("CREATE TABLE IF NOT EXISTS readings (visitor TEXT, key TEXT, how TEXT, at INTEGER, PRIMARY KEY (visitor, key))");
+  // ElevenLabs credits used by everybody, by day.
+  db.run("CREATE TABLE IF NOT EXISTS day_credits (day TEXT PRIMARY KEY, used REAL)");
+  // Times the brain was asked, spoken or written.
+  db.run("CREATE TABLE IF NOT EXISTS thoughts (day TEXT, visitor TEXT, n INTEGER, PRIMARY KEY (day, visitor))");
   // Its own table, so rows from before it need no change: without an entry, the day they were made counts.
   db.run("CREATE TABLE IF NOT EXISTS seen (visitor TEXT PRIMARY KEY, at INTEGER)");
 
@@ -93,7 +100,9 @@ export function openStore(path: string) {
       db.run("DELETE FROM turns WHERE day < ?", [new Date(now - KEEP_MS).toISOString().slice(0, 10)]);
       db.run("DELETE FROM visitor_credits WHERE day < ?", [new Date(now - KEEP_MS).toISOString().slice(0, 10)]);
       db.run("DELETE FROM lies WHERE at <= ?", [now - 2 * 86400_000]);
-      db.run("DELETE FROM readings WHERE at <= ?", [now - VISITOR_DAYS * 86400_000]);
+      db.run("DELETE FROM readings WHERE visitor NOT IN (SELECT id FROM visitors)");
+      db.run("DELETE FROM thoughts WHERE day < ?", [new Date(now - KEEP_MS).toISOString().slice(0, 10)]);
+      db.run("DELETE FROM day_credits WHERE day < ?", [new Date(now - KEEP_MS).toISOString().slice(0, 10)]);
       db.run("DELETE FROM firsts WHERE hour < ?", [new Date(now - KEEP_MS).toISOString().slice(0, 13)]);
     },
     ids(): string[] {
@@ -121,27 +130,29 @@ export function openStore(path: string) {
       if (visitor && !db.query("SELECT 1 FROM visitors WHERE id = ?").get(visitor)) return;
       db.run("INSERT OR REPLACE INTO voice VALUES (?, ?, ?, ?)", [visitor, key, now, mp3]);
     },
-    reading(key: string): string | null {
-      return (db.query("SELECT how FROM readings WHERE key = ?").get(key) as { how: string } | null)?.how ?? null;
+    reading(visitor: string, key: string): string | null {
+      return (db.query("SELECT how FROM readings WHERE visitor = ? AND key = ?").get(visitor, key) as { how: string } | null)?.how ?? null;
     },
-    // The first reading stands.
-    keepReading(key: string, how: string, now: number) {
-      db.run("INSERT OR IGNORE INTO readings SELECT ?, ?, ? WHERE (SELECT COUNT(*) FROM readings) < 20000", [key, how, now]);
+    // The first reading stands. Nothing for a visitor who is no longer there, and only so many each.
+    keepReading(visitor: string, key: string, how: string, now: number) {
+      db.run("INSERT OR IGNORE INTO readings SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM visitors WHERE id = ?1) AND (SELECT COUNT(*) FROM readings WHERE visitor = ?1) < 200", [visitor, key, how, now]);
     },
     counted(id: string): boolean {
-      return db.query("SELECT 1 FROM turns WHERE visitor = ?").get(id) !== null;
+      return db.query("SELECT 1 FROM turns WHERE visitor = ?1 UNION SELECT 1 FROM thoughts WHERE visitor = ?1").get(id) !== null;
     },
     // Everything of theirs goes. Only the bare turn counts stay, moved to a new random id so the
     // spending cap holds; anything still being cooked for the old id finds nobody to write to.
     wipe: db.transaction((id: string): string => {
       const next = crypto.randomUUID();
       db.run("UPDATE turns SET visitor = ? WHERE visitor = ?", [next, id]);
+      db.run("UPDATE thoughts SET visitor = ? WHERE visitor = ?", [next, id]);
       db.run("UPDATE visitor_credits SET visitor = ? WHERE visitor = ?", [next, id]);
       db.run("UPDATE lies SET visitor = ? WHERE visitor = ?", [next, id]);
       db.run("UPDATE firsts SET visitor = ? WHERE visitor = ?", [`wiped ${crypto.randomUUID()}`, id]); // still counts as one newcomer that hour
       db.run("DELETE FROM visitors WHERE id = ?", [id]);
       db.run("DELETE FROM seen WHERE visitor = ?", [id]);
       db.run("DELETE FROM voice WHERE visitor = ?", [id]);
+      db.run("DELETE FROM readings WHERE visitor = ?", [id]);
       return next;
     }),
   };

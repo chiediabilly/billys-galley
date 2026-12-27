@@ -7,10 +7,16 @@ export const PER_DAY = 1000;
 export const MAX_SECONDS = 15;
 // Heard this much more than the file seemed to hold, and the file lied.
 export const LIE_SECONDS = 2;
-const LIES_AN_HOUR = 3;
+// This many different visitors sending lying files within the hour, and nobody is heard.
+export const LIES_AN_HOUR = 5;
 export const MAX_BYTES = 400 * 1024; // room for 15 seconds off a browser
 // Dropping the cookie makes a new visitor, so new visitors are rationed. No address is kept.
-export const NEW_PER_HOUR = 20;
+export const NEW_PER_HOUR = 60;
+// One busy day cannot eat the month: what everybody together may hear and speak in a day.
+export const DAY_CREDITS = 3000;
+// The brain answers past every other limit. This only stops a script from draining it.
+export const THOUGHTS_EACH = 200;
+export const THOUGHTS_A_DAY = 5000;
 // The voice stops here each month, under the key's own 20,000.
 export const MONTH_CREDITS = 18_000;
 // What one visitor's hearing and speaking may use in a day: plenty for one real person.
@@ -24,7 +30,7 @@ export const voiceCredits = (chars: number) => chars * CREDITS_PER_CHAR;
 // What one spoken turn can use at worst.
 const WORST_TURN = voiceCredits(LONGEST_LINE) + MAX_SECONDS * CREDITS_PER_SECOND;
 
-export function openCaps(store: Store, limit: number, each: number = VISITOR_CREDITS) {
+export function openCaps(store: Store, limit: number, each: number = VISITOR_CREDITS, daily: number = DAY_CREDITS) {
   const { db } = store;
   const day = (now: number) => new Date(now).toISOString().slice(0, 10);
   const hour = (now: number) => new Date(now).toISOString().slice(0, 13);
@@ -32,11 +38,13 @@ export function openCaps(store: Store, limit: number, each: number = VISITOR_CRE
   const used = (now: number) => (db.query("SELECT used FROM credits WHERE month = ?").get(month(now)) as { used: number } | null)?.used ?? 0;
   const theirs = (visitor: string, now: number) =>
     (db.query("SELECT used FROM visitor_credits WHERE day = ? AND visitor = ?").get(day(now), visitor) as { used: number } | null)?.used ?? 0;
-  // Room under the month's credits and, when we know who, under their day's.
+  const today = (now: number) => (db.query("SELECT used FROM day_credits WHERE day = ?").get(day(now)) as { used: number } | null)?.used ?? 0;
+  // Room under the month's credits, the day's for everybody and, when we know who, under theirs.
   const affords = (credits: number, now: number, visitor?: string) =>
-    used(now) + credits <= limit && (!visitor || theirs(visitor, now) + credits <= each);
+    used(now) + credits <= limit && today(now) + credits <= daily && (!visitor || theirs(visitor, now) + credits <= each);
   const add = (credits: number, now: number, visitor?: string) => {
     db.run("INSERT INTO credits VALUES (?, ?) ON CONFLICT (month) DO UPDATE SET used = used + excluded.used", [month(now), credits]);
+    db.run("INSERT INTO day_credits VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET used = used + excluded.used", [day(now), credits]);
     if (visitor) db.run("INSERT INTO visitor_credits VALUES (?, ?, ?) ON CONFLICT (day, visitor) DO UPDATE SET used = used + excluded.used", [day(now), visitor, credits]);
   };
 
@@ -51,10 +59,10 @@ export function openCaps(store: Store, limit: number, each: number = VISITOR_CRE
     return (mine?.n ?? 0) < PER_VISITOR && all.n < PER_DAY && fresh < NEW_PER_HOUR;
   }
 
-  // No more hearing today for who sent a lying file; three in an hour and nobody is heard for the hour.
+  // No more hearing today for who sent a lying file; five of them in an hour and nobody is heard for the hour.
   function earsOpen(visitor: string, now: number) {
     const mine = db.query("SELECT at FROM lies WHERE visitor = ?").all(visitor) as { at: number }[];
-    const all = db.query("SELECT COUNT(*) AS n FROM lies WHERE at > ?").get(now - 3600_000) as { n: number };
+    const all = db.query("SELECT COUNT(DISTINCT visitor) AS n FROM lies WHERE at > ?").get(now - 3600_000) as { n: number };
     return !mine.some((l) => day(l.at) === day(now)) && all.n < LIES_AN_HOUR;
   }
 
@@ -64,6 +72,14 @@ export function openCaps(store: Store, limit: number, each: number = VISITOR_CRE
     lied(visitor: string, now: number) { db.run("INSERT INTO lies VALUES (?, ?)", [visitor, now]); },
     // Room left for him to hear and speak, this month and for this visitor today. Past it he still reads and writes.
     voiceOpen: (visitor: string, now: number) => affords(WORST_TURN, now, visitor),
+    // Whether the brain may be asked, and counted if so.
+    think(visitor: string, now: number): boolean {
+      const mine = db.query("SELECT n FROM thoughts WHERE day = ? AND visitor = ?").get(day(now), visitor) as { n: number } | null;
+      const all = db.query("SELECT COALESCE(SUM(n), 0) AS n FROM thoughts WHERE day = ?").get(day(now)) as { n: number };
+      if ((mine?.n ?? 0) >= THOUGHTS_EACH || all.n >= THOUGHTS_A_DAY) return false;
+      db.run("INSERT INTO thoughts VALUES (?, ?, 1) ON CONFLICT (day, visitor) DO UPDATE SET n = n + 1", [day(now), visitor]);
+      return true;
+    },
     // Counted before any call goes out, so requests in flight cannot overrun the cap.
     take(visitor: string, now: number): boolean {
       if (!open(visitor, now)) return false;
