@@ -51,11 +51,12 @@ describe("the numbers are the table's", () => {
     expect(lineSheetHTML(line(out))).toContain("1.5 slices, about 15 g");
   });
 
-  test("not in the table: «?», and he asks one thing", async () => {
+  test("not in the table: no number, and no quiz", async () => {
     const out = await table(answer({ lines: [{ who: "you", what: "a zorblat", food: "zorblat", kcal: 500 }], say: "A zorblat. Bold." })).say("a zorblat");
     expect(line(out)).toMatchObject({ kcal: null });
     expect(line(out).counted).toBeUndefined();
-    expect(out.say).toBe(`A zorblat. Bold. ${LINES.whatsInIt}`);
+    expect(out.say).toStartWith("A zorblat. Bold.");
+    expect(out.say).not.toContain("?");
   });
 });
 

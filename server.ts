@@ -7,10 +7,11 @@ import {
   LINES, VARIANTS, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, noZero, onlyPortion, parseAnswer, pick, prompt, roundFood, voiceLine, words,
   type Answer, type Rule,
 } from "./lib/billy";
-import { SPOKEN_ROOM, TAMPA, asksAboutChest, bodyAche, dropBanned, dropCheckup, factFor, isLow, leaks, namedFood, oneNumber, plainFood, soften, withNumber } from "./lib/character";
+import { SPOKEN_ROOM, TAMPA, asksAboutChest, bodyAche, dropBanned, dropCheckup, dropQuiz, emergency, factFor, isLow, leaks, namedFood, oneNumber, plainFood, soften, withNumber } from "./lib/character";
 import {
-  CREDITS_PER_SECOND, MAX_BYTES, MAX_SECONDS, MONTH_CREDITS, openCaps, voiceCredits,
+  CREDITS_PER_SECOND, MAX_BYTES, MAX_SECONDS, MONTH_CREDITS, VISITOR_CREDITS, openCaps, voiceCredits,
 } from "./lib/caps";
+import { recordingSeconds } from "./lib/length";
 import { chooseDinner, dueCall, keepNah, makeDinner, platesFor, ring, seedMemory, unlean } from "./lib/dinner";
 import {
   GOALS, LEAN_NOTE, MEAL_SIZE, alreadyAte, asksSeconds, asksTotal, eitherWay, goalOf, goalSaid, isKid, picking, selfName, setGoal, slowing, total, wantsToSkip,
@@ -42,6 +43,9 @@ const MOST = { people: 12, rules: 60, ruleChars: 3000, plates: 40, things: 12 };
 // Yesterday again, said by itself: anything more is food, and goes to the kitchen.
 const USUAL = /^(?:(?:oh|um|uh|hey|billy|just|gimme|give me|i'?ll (?:have|take)|i'?m (?:having|eating)|i had)[\s,]+)*(?:(?:the )?same(?: thing)? (?:as )?(?:i (?:had|ate) )?yesterday|yesterday'?s again|(?:the|my) usual)(?:[\s,]+(?:please|billy|again|today))*[.!]*$/i;
 
+// The recorder stops itself under 15 s; a second of slack for a slow one.
+const TOO_LONG = MAX_SECONDS + 1;
+
 // Lines in the code with nothing to fill in: the only voice lines visitors may share.
 const FIXED = new Set([...Object.values(LINES), ...Object.values(VARIANTS).flat()].filter((s) => !/NAME|PLATE|PULL|WHAT|KCAL/.test(s)));
 
@@ -68,7 +72,7 @@ export function createApp(options: Options = {}) {
   const now = options.now ?? Date.now;
   const fake = env.BILLY_FAKE === "1";
   const store = openStore(options.db ?? env.BILLY_DB ?? join(import.meta.dir, "billy.db"));
-  const caps = openCaps(store, Number(env.BILLY_VOICE_CREDITS ?? MONTH_CREDITS));
+  const caps = openCaps(store, Number(env.BILLY_VOICE_CREDITS ?? MONTH_CREDITS), Number(env.BILLY_VISITOR_CREDITS ?? VISITOR_CREDITS));
   const table = env.BILLY_FOODS || (existsSync(TABLE) ? TABLE : SMALL_TABLE);
   if (!env.BILLY_FOODS && table === SMALL_TABLE && !fake) console.warn("no data/foods.json: counting from the small test table");
   const foods = openFoods(JSON.parse(readFileSync(table, "utf8")), table === TABLE ? JSON.parse(readFileSync(HOUSE, "utf8")) : undefined);
@@ -153,7 +157,7 @@ export function createApp(options: Options = {}) {
     return {
       profile: visit.profile, clock: clockOf(visit), mood: visit.mood,
       check: { lines: visit.lines, totals }, dinner: visit.dinner,
-      canTalk: !deaf && caps.open(id, now()) && caps.voiceOpen(now()),
+      canTalk: !deaf && caps.open(id, now()) && caps.voiceOpen(id, now()),
       days: visit.days,
       ...(goalOf(visit) ? { goal: goalOf(visit) } : {}),
       fridge: visit.fridge,
@@ -180,12 +184,13 @@ export function createApp(options: Options = {}) {
   }
 
   // ---- voice ----
-  async function speech(spoken: string, owner: string): Promise<string | null> {
+  // `owner` is who may hear it again («» anybody); `payer` is whose day it comes out of.
+  async function speech(spoken: string, owner: string, payer?: string): Promise<string | null> {
     if (!gateway?.speak) return null;
     const key = `${gateway.voice}\n${spoken}`;
     const kept = store.voice(owner, key);
     if (kept) return kept;
-    if (!caps.reserve(voiceCredits(spoken.length), now())) return null;
+    if (!caps.reserve(voiceCredits(spoken.length), now(), payer)) return null;
     try {
       const mp3 = await gateway.speak(spoken);
       store.keepVoice(owner, key, now(), mp3);
@@ -286,9 +291,19 @@ export function createApp(options: Options = {}) {
   }
 
   // The name after a correction: theirs if it names a food, else the old one with the new amount in it.
+  // A count they gave earlier is never lost to a restatement («thick slices of salame» is still three).
   const CORRECTION_TALK = /^(they|it|that|those|these|more like|no|nah|actually|about|around)\b/i;
   const SAID_AMOUNT = /^(\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|twelve)\b/i;
+  const A_COUNT = /\b(\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|twelve)\b/i;
+  const SIZE_WORDS = words("thick thin big large small huge little");
   function renamed(old: Line, said: string, how: How | undefined): string {
+    const had = old.what.match(A_COUNT)?.[0];
+    const before = words(old.what);
+    if (had && said && !A_COUNT.test(said) && words(said).every((w) => before.includes(w) || SIZE_WORDS.includes(w))) {
+      if (how?.amount && how.amount !== old.how?.amount) return old.what.replace(had, String(how.amount));
+      // «thick slices of salame» takes the count in front; anything less stays as it was.
+      return SIZE_WORDS.includes(words(said)[0]!) && /\b(slices|pieces)\b/i.test(said) ? `${had} ${said}` : old.what;
+    }
     if (said && !onlyPortion(said) && !CORRECTION_TALK.test(said)) return said;
     return how?.amount && how.amount !== old.how?.amount && how.unit === old.how?.unit
       ? old.what.replace(SAID_AMOUNT, String(how.amount)) : old.what;
@@ -360,6 +375,8 @@ export function createApp(options: Options = {}) {
     // An ache gets no advice from a cook, and nobody is sent to get it checked.
     const sore = bodyAche(heard) && !inTrouble(heard);
     if (sore) say = dropCheckup(say) || LINES.sore;
+    // Food is logged: how much, how big and what was in it are the kitchen's business, not a question.
+    if (answer.act === "eat" || answer.act === "fix") say = dropQuiz(say) || LINES.gotIt;
 
     // The lines this turn wrote or changed: their number is said out loud.
     let numbered: (number | null)[] = [];
@@ -413,10 +430,6 @@ export function createApp(options: Options = {}) {
     // With no number of the check's own to say, he says none. In talk, none of the brain's ever.
     if ((answer.act === "eat" || answer.act === "fix") && total === null) say = oneNumber(say, null).say || LINES.gotIt;
     else if (answer.model && (answer.act === "chat" || answer.act === "dinner")) say = oneNumber(say, null, true, true).say || pick(VARIANTS.chat, visit);
-    // Not in the table: «?» on the check, and one question about it.
-    if (answer.model && !low && numbered.includes(null) && !say.includes("?")) {
-      say = `${say.length + LINES.whatsInIt.length < 140 ? say : LINES.gotIt} ${LINES.whatsInIt}`;
-    }
     // Talk that wanders: the same way back is not used twice running, and by the third he just asks.
     if (answer.model && answer.act === "chat" && !low) say = steer(say, visit);
     // And then back to food.
@@ -485,7 +498,7 @@ export function createApp(options: Options = {}) {
   // The next sentence of the story, tacked on where it fits and nobody is having a bad time.
   function tampa(visit: Visit, say: string, mood: Mood, act: Answer["act"]): string {
     const next = TAMPA[visit.tampa];
-    if (!next || visit.tampaDay === visit.day || visit.low === visit.day || say.endsWith(LINES.whatsInIt)) return say;
+    if (!next || visit.tampaDay === visit.day || visit.low === visit.day) return say;
     if (act === "dinner" || mood === "worried" || mood === "soft" || Object.values(LINES).includes(say)) return say;
     const both = `${say} ${next}`;
     if (both.length > SPOKEN_ROOM) return say;
@@ -592,6 +605,7 @@ export function createApp(options: Options = {}) {
       return reply(id, visit, withNumber(LINES.fixed, line.kcal!), "taking");
     }
     if (!text) throw bad();
+    if (emergency(text)) return alarm(id);
     if (inTrouble(text)) {
       visit.low = visit.day;
       visit.moves.trouble = true;
@@ -611,7 +625,7 @@ export function createApp(options: Options = {}) {
     const say = number.kcal === null ? LINES.stillNoNumber : withNumber(LINES.fixed, number.kcal);
     const { shown, spoken } = voiceLine(say, "taking");
     const out = reply(id, visit, shown, "taking");
-    const mp3 = paid ? await speech(spoken, FIXED.has(shown) ? "" : id) : null;
+    const mp3 = paid ? await speech(spoken, FIXED.has(shown) ? "" : id, id) : null;
     still(id);
     return { ...out, speech: mp3 };
   }
@@ -661,7 +675,19 @@ export function createApp(options: Options = {}) {
     const say = labelled(rough.kcal === null ? LINES.claimed : withNumber(LINES.claimed, rough.kcal), visit.profile);
     const { shown, spoken } = voiceLine(say, "taking");
     const out = reply(id, visit, shown, "taking");
-    const mp3 = paid ? await speech(spoken, FIXED.has(shown) ? "" : id) : null;
+    const mp3 = paid ? await speech(spoken, FIXED.has(shown) ? "" : id, id) : null;
+    still(id);
+    return { ...out, speech: mp3 };
+  }
+
+  // A real emergency: the one plain line, spoken plain, whatever the caps say. No model, nothing on the check.
+  async function alarm(id: string) {
+    const visit = load(id);
+    Object.assign(visit, { low: visit.day, fridge: false });
+    visit.moves.trouble = true;
+    remember(visit, LINES.emergency);
+    const out = reply(id, visit, LINES.emergency, "soft");
+    const mp3 = await speech(LINES.emergency, ""); // bought once, then from the file
     still(id);
     return { ...out, speech: mp3 };
   }
@@ -672,6 +698,7 @@ export function createApp(options: Options = {}) {
     // Whose placemat was tapped before talking.
     const seat = typeof input.who === "string" && input.who ? input.who : null;
     if (seat && !people(load(id).profile).includes(seat)) throw new Refusal(400, "bad seat", LINES.badRequest);
+    if ("text" in input && emergency(input.text)) return { heard: input.text, ...(await alarm(id)) };
     if ("text" in input && USUAL.test(input.text)) return usual(id, input.text);
     const typeIt = () => {
       still(id);
@@ -679,11 +706,18 @@ export function createApp(options: Options = {}) {
       return { heard: "", say: LINES.typeIt, speech: null, mood: visit.mood, state: stateOf(id, visit) };
     };
     if ("audio" in input && deaf) return typeIt(); // no ears, and no turn spent
+    if ("audio" in input) {
+      // Read from the file, before anybody is paid to hear it.
+      const seconds = recordingSeconds(new Uint8Array(await input.audio.arrayBuffer()));
+      if (seconds === null) throw new Refusal(400, "unreadable", LINES.garbled);
+      if (seconds > TOO_LONG) throw new Refusal(413, "too long", LINES.tooBig);
+      still(id);
+    }
     const paid = caps.take(id, now());
     let heard: string;
     const held = MAX_SECONDS * CREDITS_PER_SECOND;
     if ("text" in input) heard = input.text;
-    else if (!paid || (gateway && !caps.reserve(held, now()))) return typeIt();
+    else if (!paid || (gateway && !caps.reserve(held, now(), id))) return typeIt();
     else if (!gateway) heard = "I'm having a bagel";
     else {
       let out;
@@ -695,13 +729,14 @@ export function createApp(options: Options = {}) {
         return typeIt();
       }
       const billed = Number.isFinite(out.seconds) && out.seconds > 0 ? out.seconds : MAX_SECONDS;
-      caps.settle(held, billed * CREDITS_PER_SECOND, now());
-      if (out.seconds > MAX_SECONDS + 0.5) throw new Refusal(413, "too long", LINES.tooBig);
+      caps.settle(held, billed * CREDITS_PER_SECOND, now(), id);
+      if (out.seconds > TOO_LONG) throw new Refusal(413, "too long", LINES.tooBig);
       if (!out.text) throw new Refusal(400, "nothing heard", LINES.empty);
       heard = whole(out.text);
     }
     still(id);
 
+    if (emergency(heard)) return { heard, ...(await alarm(id)) };
     if (USUAL.test(heard)) return usual(id, heard);
 
     // Trouble never goes to the model and never goes on the check.
@@ -777,7 +812,7 @@ export function createApp(options: Options = {}) {
     store.save(id, visit);
     // Anything the brain wrote is theirs alone, and so is anything not word for word in the code.
     const written = paid && (!!cut || (answer !== null && answer !== napkins));
-    const mp3 = paid ? await speech(line.spoken, !written && FIXED.has(shown) ? "" : id) : null;
+    const mp3 = paid ? await speech(line.spoken, !written && FIXED.has(shown) ? "" : id, id) : null;
     still(id);
     return { heard, say: shown, speech: mp3, mood: result.mood, state: stateOf(id, visit) };
   }
@@ -802,7 +837,7 @@ export function createApp(options: Options = {}) {
     remember(visit, line.shown);
     store.save(id, visit); // marked as made before any waiting, so it is not made twice
     const paid = caps.take(id, now());
-    const mp3 = paid ? await speech(line.spoken, FIXED.has(line.shown) ? "" : id) : null;
+    const mp3 = paid ? await speech(line.spoken, FIXED.has(line.shown) ? "" : id, id) : null;
     still(id);
     return { kind, say: line.shown, speech: mp3, mood: out.mood, state: stateOf(id, visit) };
   }

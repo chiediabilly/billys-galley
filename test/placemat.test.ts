@@ -1,4 +1,5 @@
 // A placemat per person: tap yours, then talk. No comparing people.
+import { mp4 } from "./audio";
 import { describe, expect, test } from "bun:test";
 import { checkModel, checkHTML, placematsHTML } from "../public/check.js";
 import { eat, gateway, kitchen, visitor } from "./helpers";
@@ -20,7 +21,7 @@ describe("who on /api/talk", () => {
     const v = await seated();
     expect(who(await v.post("/api/talk", { text: "a bagel", who: "Robin" }))).toEqual(["Robin"]);
     const form = new FormData();
-    form.append("audio", new File([new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70])], "a"));
+    form.append("audio", new File([mp4()], "a"));
     form.append("who", "Robin");
     expect(who(await v.send("/api/talk", { method: "POST", body: form }))).toEqual(["Robin", "Robin"]);
   });

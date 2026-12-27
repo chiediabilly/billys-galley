@@ -1,10 +1,11 @@
 import { join } from "node:path";
 import { createApp } from "../server";
+import { mp4, webm } from "./audio";
 
 // The older tests count from the small table; test/real.test.ts and test/house.test.ts use the real one.
 const SMALL = join(import.meta.dir, "foods.fixture.json");
 
-// How the files really begin: MP4 from Safari, WebM from the others.
+// Which of the two a test records.
 const MP4 = [0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70];
 export const WEBM = [0x1a, 0x45, 0xdf, 0xa3];
 export const NOON = Date.parse("2026-12-28T12:00:00Z");
@@ -33,9 +34,9 @@ export function visitor(app: ReturnType<typeof createApp>) {
   }
   const post = (path: string, data: unknown) =>
     send(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
+  // A second of sound in a file of exactly this size: MP4 as Safari records, or WebM.
   const record = (bytes = 1000, head: number[] = MP4) => {
-    const data = new Uint8Array(bytes);
-    data.set(head);
+    const data = head === WEBM ? webm() : mp4({ size: bytes });
     const form = new FormData();
     form.append("audio", new File([data], "a"));
     return send("/api/talk", { method: "POST", body: form });

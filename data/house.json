@@ -1,4 +1,6 @@
 {"foods":[
+  {"name": "lobster roll", "also": [], "per100": {"kcal": 220, "protein": 12, "carbs": 19, "fat": 10}, "source": "estimate for lobster salad in a buttered roll", "portions": {"serving": 220, "piece": 220}, "dish": true},
+  {"name": "avocado toast", "also": ["avocado on toast"], "per100": {"kcal": 230, "protein": 5, "carbs": 22, "fat": 14}, "source": "estimate from toasted bread and mashed avocado, half and half", "portions": {"serving": 110, "piece": 110, "slice": 110}, "dish": true},
 {"name":"salame","also":["salami","salame felino","salame milano","salame nostrano"],"per100":{"kcal":370,"protein":27.3,"carbs":1.1,"fat":28.5},"source":"CREA 110660; slice SINU 2025","portions":{"slice":9,"piece":9,"serving":30}},
 {"name":"prosciutto crudo","also":["prosciutto","parma ham","crudo","prosciutto di parma","san daniele"],"per100":{"kcal":269,"protein":25.9,"carbs":0.3,"fat":18.3},"source":"CREA; slice SINU 2025","portions":{"slice":14,"piece":14,"serving":50}},
 {"name":"prosciutto cotto","also":["cotto","ham","cooked ham","sliced ham"],"per100":{"kcal":182,"protein":18,"carbs":0.8,"fat":11.9},"source":"CREA; slice SINU 2025","portions":{"slice":14,"piece":14,"serving":50}},

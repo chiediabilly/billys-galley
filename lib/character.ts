@@ -103,6 +103,16 @@ const BANNED = /\bnext time,? (you )?cook\b|\b(still|is|are|it['’]s|that['’]
 const SMALL_ORDER = /^(?:(?:now|and|then|so|just|please)[\s,]+)*(?:(?:eat|drink|enjoy) (?:(?:it|that|this|them) )?(?:slow(?:ly)?|hot|up)\b|chew\b|slow down\b|drink (?:some |your )?water\b|(?:wipe|clean)(?: down| up| off)? (?:the|that|your|this|it)\b|wash (?:the|that|your|up)\b|sit up\b|use a (?:plate|fork|napkin)\b)[^,;]{0,30}$/i;
 export const dropBanned = (say: string) => sentences(say).filter((s) => !BANNED.test(s) && !SMALL_ORDER.test(s)).join(" ");
 
+// Questions about the food just logged: how much, how big, what was in it. The fridge and dinner are not food logged.
+const QUIZ = /\bhow (much|many|big|large|small|thick|heavy)\b|\bwhat(['’]?s| is| was|['’]d| did)\b[^?]{0,20}?\b(in|on) (it|them|that|this|those|these|(?:the|that|your) (?!fridge|icebox|freezer|pantry|cupboard|menu)\w+)\b|\bwhat (size|kind|sort|type)\b|\b(big|small|large)( ones?)? or (a )?(big|small|large)\b|\b(is|was) (it|that) a (big|large|small)\b|^(a )?(big|large|small) ones?\?|\b(about|around) \d+\s*\?/i;
+// The question goes; whatever stood before it in the same sentence stays.
+export const dropQuiz = (say: string) => sentences(say).flatMap((s) => {
+  const at = s.includes("?") ? s.search(QUIZ) : -1;
+  if (at < 0) return [s];
+  const before = s.slice(0, at).replace(/[^,;:—–]*$/, "").replace(/[\s,;:—–]+$/, "");
+  return before.includes(" ") ? [`${before}.`] : [];
+}).join(" ");
+
 // Talk about the reply itself instead of the food.
 export const leaks = (say: string) =>
   /\bjson\b|\bobject\b|\bformat|\bprompt\b|\bthis turn\b|\blines? (is|are|array|field|empty)\b|\b(empty|no) lines\b|\blines?\s*[:=[]|[{}]/i.test(say);
@@ -229,6 +239,23 @@ export function oneNumber(say: string, kcal: number | null, oneFood = true, gram
 
 const ORDER = /^(?:(?:now|then|and|so|just|please)\s+)?(eat|drink|sit|get|go|take|have|grab|rest|finish|don['’]?t|make|pour|try|put|stay|call|sleep|breathe|come)\b/i;
 const FIGURE = /\d|next to nothing|\b(hundred|thousand)\b/i;
+
+// A real emergency, which no cook answers: checked before an ache and before the model.
+const EMERGENCY = new RegExp([
+  "\\bthroat\\b[^.!?]{0,20}?\\b(clos(ing|ed|es)|swell(ing|s|ed)?|swollen|tight(ening)?)\\b", "\\b(swollen|closing) throat\\b",
+  "\\b(lips?|tongue|face|mouth)\\b[^.!?]{0,12}?\\b(swelling|swollen|swelled)\\b",
+  "\\b(can'?t|cannot|can not|hard to|trouble|struggling to|difficulty) breath(e|ing)\\b", "\\b(not|stopped|isn'?t) breathing\\b",
+  "\\bchest (pains?|hurts?|hurting|is (tight|hurting|killing))\\b", "\\bpains? in (my|his|her|the) chest\\b", "\\btight(ness)? (in )?(my )?chest\\b",
+  "\\bchok(ing|ed|es)\\b(?!\\s+(down|back|up)\\b)",
+  "\\b(fainted|fainting)\\b", "\\b(about to|going to|gonna|feel|feeling|i'?m) faint\\b",
+  "\\b(passed|passing) out\\b(?!\\s+(the|some|my|his|her|our|their|a|an|on the (couch|sofa))\\b)",
+  "\\bbleeding (a lot|heavily|badly|so much|everywhere|bad)\\b", "\\b(heavy|bad) bleeding\\b", "\\b(a lot|lots) of blood\\b",
+  "\\b(won'?t|will not|can'?t|cannot) stop (the )?bleeding\\b", "\\bbleeding (won'?t|will not|doesn'?t) stop\\b",
+  "\\ballergic reaction\\b", "\\banaphyla",
+].join("|"), "i");
+// Said the same way and meaning nothing of the kind.
+const FIGURE_OF_SPEECH = /\b(so (full|stuffed)|laugh\w*)\b[^.!?]{0,20}?\b(can'?t|cannot) breathe\b|\b(no|not|never|without)\b(?: \w+){0,2} (allergic reaction|chest pains?)\b|\ballergic reaction\b[^.!?]{0,15}?\b(last (week|month|year|time)|years ago)\b/gi;
+export const emergency = (text: string) => EMERGENCY.test(text.replace(/’/g, "'").replace(FIGURE_OF_SPEECH, " "));
 
 // An ache or a pain. Chest, breathing and the rest of real trouble are not on this list and are left as they were.
 const PART = "(?:back|neck|shoulders?|knees?|feet|foot|legs?|arms?|hips?|wrists?|elbows?|ankles?|eyes?|head|tooth|teeth|jaw|throat|stomach|belly|muscles?)";

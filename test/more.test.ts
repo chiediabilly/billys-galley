@@ -90,7 +90,7 @@ describe("the number out loud", () => {
   });
   test("tiny is «next to nothing», and «?» stays unsaid", async () => {
     expect(await heard("Celery. Daring.", [["celery", 5]])).toBe("Celery. Daring. Next to nothing.");
-    expect(await heard("Gravy. Mysterious.", [["chili", 400], ["gravy", null]])).toBe("Gravy. Mysterious. What's in that one, and how much?");
+    expect(await heard("Gravy. Mysterious.", [["chili", 400], ["gravy", null]])).toBe("Gravy. Mysterious.");
   });
   test("survives a long line", () => {
     const out = withNumber("Very long sentence about lunch. ".repeat(6).trim(), 400);
@@ -174,7 +174,7 @@ describe("the days kept", () => {
       expect((await b.v.say(q)).body.say).toContain("Napkins");
     }
     expect(b.prompts()).toHaveLength(0);
-    await b.v.say("I had a bagel, my chest hurts");
+    await b.v.say("I had a bagel, what's in your chest");
     expect(b.prompts()).toHaveLength(1);
     expect(LINES.chest).toContain("Napkins");
   });

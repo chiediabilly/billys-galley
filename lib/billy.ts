@@ -1,7 +1,7 @@
 // Who Billy is: what he is told, what comes back, and what he says without a model.
 import { SHEET } from "./character";
 import { KINDS, mergeHow, readHow, type Foods, type How } from "./foods";
-import { bodyAche } from "./character";
+import { bodyAche, emergency } from "./character";
 import { withoutPlace } from "./fridge";
 import { words } from "./words";
 import type { Line, Mood, Profile, Visit } from "./store";
@@ -28,6 +28,8 @@ const TAGS: Record<Mood, string> = {
 };
 
 export const LINES = {
+  emergency: "Stop. Call emergency services right now. Don't wait on me.",
+  garbled: "Couldn't make out that tape. Say it again, or type it.",
   starving: "Hey. I got you. Somethin' warm, right now, no argument. And talk to somebody you trust about this, okay?",
   empty: "I got air. Lovely, but what're you eatin'?",
   tooBig: "What is this, an opera? Keep it under fifteen seconds.",
@@ -38,7 +40,6 @@ export const LINES = {
   notHere: "Nothin' by that name under this counter.",
   whatWasIn: "Nice dishware. What was in it?",
   whichOne: "I don't see that on the check. Which one?",
-  whatsInIt: "What's in that one, and how much?",
   askFood: "What'd you eat?",
   sore: "Oof, that's a rotten one. Sorry, pal.",
   gotIt: "Got it down. It's on your check.",
@@ -331,7 +332,7 @@ export function prompt(visit: Visit, clock: string, fact: string | null = null, 
     "Answer anything they say, on the point, as Billy, in one real sentence; then one short hook back to food: what they ate, what is in the fridge, or dinner. Never the same hook as in your last line.",
     "No homework, code, news, law or medical answers: you are a cook. Say so your way and go back to food.",
     "Never quiz them about food they logged (how many, how big, what was in it, what it even is): the kitchen has already counted it. Your hook is about what else or what next.",
-    "An ache, a pain, anything about their body: no advice, never «get it checked», never a doctor. One kind real sentence, then back to food.",
+    "An ache, a pain, anything about their body: no advice, never «get it checked», never a doctor. One kind real sentence, then back to food. Except an emergency (throat closing or swelling, can't breathe, chest pain, choking, fainting, heavy bleeding, an allergic reaction): act chat, no lines, no act, no food, say only to call emergency services now.",
     "No hook when they sound low or in trouble.",
     ...(visit.off >= 2 ? ["They have been off the subject for a while: answer, shorter, and ask what they ate."] : []),
     "Answer with ONE JSON object and nothing else:",
@@ -387,10 +388,57 @@ export function parseAnswer(raw: string, foods: Foods): Answer {
   const id = Number.isInteger(o.id) ? (o.id as number) : null;
   const answer: Answer = { act: o.act, lines, factor, id, plate, mood: MOODS.includes(o.mood) ? o.mood : "taking", say: o.say, model: true };
   if (answer.act !== "eat") return answer;
-  answer.lines = foldPortions(lines);
+  answer.lines = withSides(foldPortions(lines), foods);
   // Nothing but a size: nothing to write, unless it came with a correction.
   if (!answer.lines.length && (id === null || factor === null)) Object.assign(answer, { act: "chat", say: LINES.whatWasIn });
   return answer;
+}
+
+// «X with Y» where only X was counted and Y is a food of its own: Y gets its own line, so it cannot vanish.
+const JOINS = /(\s+(?:with|and|on|plus|con)\s+|\s*[,&+]\s*)/i;
+// What dresses a food and stays part of it.
+const DRESSINGS = words("sauce ragu sugo pesto gravy dressing butter oil vinegar salt pepper sugar honey jam jelly syrup cream milk mayo mayonnaise ketchup mustard lemon parmesan parmigiano");
+// What goes inside these is theirs already; only what comes beside them is more.
+const HOLDS = words("sandwich sub panino burger hamburger cheeseburger pizza wrap burrito taco quesadilla omelet omelette");
+const SIDES = words("fries chips salad slaw coleslaw soup rice potato potatoes coke cola soda beer wine juice shake drink water");
+
+export function withSides(lines: Food[], foods: Foods): Food[] {
+  const head = (s: string) => words(s.normalize("NFD").replace(/[\u0300-\u036f]/g, "")).at(-1) ?? "";
+  const named = (s: string) => readThing(s).food.replace(/^(?:(?:a )?side(?: order)? of|extra)\s+/i, "");
+  return lines.flatMap((line) => {
+    const pieces = line.what.split(JOINS); // food, join, food, join, food
+    if (line.kcal === null || pieces.length < 3 || /\band a (half|quarter)\b/i.test(line.what) || foods.whole(named(line.what))) return [line];
+    const segments = pieces.filter((_, i) => i % 2 === 0);
+    // What the count already holds: its own look-up, its parts and the other lines.
+    const lookedUp = (how: How) => (foods.whole(how.food) ? how.food : how.food.split(JOINS)[0]!);
+    const held = words([
+      ...(line.how ? [lookedUp(line.how), ...(line.how.parts ?? []).map((p) => p.food)] : []),
+      ...lines.filter((l) => l !== line).flatMap((l) => [l.what, l.how?.food ?? ""]),
+    ].join(" "));
+    const covered = segments.map((s) => held.includes(head(s)));
+    if (!covered.some(Boolean)) covered[0] = true;
+    const inside = HOLDS.includes(head(segments[0]!)) && /with|on/i.test(pieces[1]!);
+    const more = segments.map((segment, i) => {
+      const food = named(segment);
+      if (covered[i] || !food || !foods.whole(food)) return false;
+      const last = head(food);
+      if (DRESSINGS.includes(last) && !/ice cream$/i.test(food)) return false;
+      if (last === head("cheese") && i > 0 && /with|on/i.test(pieces[i * 2 - 1]!)) return false;
+      return !(inside && i > 0 && !SIDES.includes(last));
+    });
+    if (!more.includes(true)) return [line];
+
+    const kept = segments.reduce((out, segment, i) => (more[i] ? out : out ? `${out}${pieces[i * 2 - 1]}${segment}` : segment), "");
+    const how = line.how && { ...line.how, food: foods.whole(line.how.food) ? line.how.food : line.how.food.split(JOINS)[0]! };
+    const rest = counted({ who: line.who, what: kept, how }, foods);
+    const added = segments.flatMap((segment, i) => {
+      if (!more[i]) return [];
+      const what = segment.replace(/^(?:(?:a )?side(?: order)? of|some|extra)\s+/i, "").trim();
+      return [{ at: i, food: counted({ who: line.who, what, how: { ...readThing(what), food: named(segment) } }, foods) }];
+    });
+    const first = covered.findIndex((c, i) => c && !more[i]);
+    return [...added.filter((a) => a.at < first).map((a) => a.food), rest, ...added.filter((a) => a.at > first).map((a) => a.food)];
+  });
 }
 
 // Without the real brain: the sentence is read here, and the figures come from the same table.
@@ -490,6 +538,7 @@ function named(t: string, lines: Line[]): number | null {
 export function cannedAnswer(text: string, visit: Visit, foods: Foods): Answer {
   const base = { lines: [], factor: null, id: null, plate: null };
   const t = text.trim();
+  if (emergency(t)) return { ...base, act: "chat", mood: "soft", say: LINES.emergency };
   const again = remeasure(t);
   if (again && visit.lines.length) {
     return { ...base, act: "fix", lines: [{ who: "you", what: "", kcal: null, protein: 0, carbs: 0, fat: 0, how: again }], mood: "suspicious", say: pick(VARIANTS.fix, visit) };
@@ -515,5 +564,5 @@ export function cannedAnswer(text: string, visit: Visit, foods: Foods): Answer {
   const say = sum
     ? pick(VARIANTS.ate, visit).replace("WHAT", () => what[0]!.toUpperCase() + what.slice(1)).replace("KCAL", String(round(sum.kcal, 50)))
     : pick(VARIANTS.unknown, visit);
-  return { ...base, act: "eat", lines: [food], mood: "taking", say };
+  return { ...base, act: "eat", lines: withSides([food], foods), mood: "taking", say };
 }

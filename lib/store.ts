@@ -73,6 +73,7 @@ export function openStore(path: string) {
   db.run("CREATE TABLE IF NOT EXISTS turns (day TEXT, visitor TEXT, n INTEGER, PRIMARY KEY (day, visitor))");
   // ElevenLabs credits used, by calendar month.
   db.run("CREATE TABLE IF NOT EXISTS credits (month TEXT PRIMARY KEY, used REAL)");
+  db.run("CREATE TABLE IF NOT EXISTS visitor_credits (day TEXT, visitor TEXT, used REAL, PRIMARY KEY (day, visitor))");
   // visitor '' marks a fixed line from the code, the only kind anybody else may hear from the file.
   db.run("CREATE TABLE IF NOT EXISTS voice (visitor TEXT, key TEXT, created INTEGER, mp3 TEXT, PRIMARY KEY (visitor, key))");
   db.run("CREATE TABLE IF NOT EXISTS firsts (visitor TEXT PRIMARY KEY, hour TEXT)");
@@ -86,6 +87,7 @@ export function openStore(path: string) {
       db.run("DELETE FROM seen WHERE visitor NOT IN (SELECT id FROM visitors)");
       db.run("DELETE FROM voice WHERE created <= ? OR (visitor != '' AND visitor NOT IN (SELECT id FROM visitors))", [now - KEEP_MS]);
       db.run("DELETE FROM turns WHERE day < ?", [new Date(now - KEEP_MS).toISOString().slice(0, 10)]);
+      db.run("DELETE FROM visitor_credits WHERE day < ?", [new Date(now - KEEP_MS).toISOString().slice(0, 10)]);
       db.run("DELETE FROM firsts WHERE hour < ?", [new Date(now - KEEP_MS).toISOString().slice(0, 13)]);
     },
     ids(): string[] {
@@ -121,6 +123,7 @@ export function openStore(path: string) {
     wipe: db.transaction((id: string): string => {
       const next = crypto.randomUUID();
       db.run("UPDATE turns SET visitor = ? WHERE visitor = ?", [next, id]);
+      db.run("UPDATE visitor_credits SET visitor = ? WHERE visitor = ?", [next, id]);
       db.run("UPDATE firsts SET visitor = ? WHERE visitor = ?", [`wiped ${crypto.randomUUID()}`, id]); // still counts as one newcomer that hour
       db.run("DELETE FROM visitors WHERE id = ?", [id]);
       db.run("DELETE FROM seen WHERE visitor = ?", [id]);

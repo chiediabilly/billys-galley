@@ -10,6 +10,8 @@ export const MAX_BYTES = 400 * 1024; // room for 15 seconds off a browser
 export const NEW_PER_HOUR = 20;
 // The voice stops here each month, under the key's own 20,000.
 export const MONTH_CREDITS = 18_000;
+// What one visitor's hearing and speaking may use in a day: plenty for one real person.
+export const VISITOR_CREDITS = 1500;
 // Eleven v4 Turbo: the «character-cost» header read 0.2 a character, 27/12.
 export const CREDITS_PER_CHAR = 0.2;
 // Speech to text is 330 credits a minute, https://elevenlabs.io/pricing
@@ -19,15 +21,21 @@ export const voiceCredits = (chars: number) => chars * CREDITS_PER_CHAR;
 // What one spoken turn can use at worst.
 const WORST_TURN = voiceCredits(LONGEST_LINE) + MAX_SECONDS * CREDITS_PER_SECOND;
 
-export function openCaps(store: Store, limit: number) {
+export function openCaps(store: Store, limit: number, each: number = VISITOR_CREDITS) {
   const { db } = store;
   const day = (now: number) => new Date(now).toISOString().slice(0, 10);
   const hour = (now: number) => new Date(now).toISOString().slice(0, 13);
   const month = (now: number) => new Date(now).toISOString().slice(0, 7);
   const used = (now: number) => (db.query("SELECT used FROM credits WHERE month = ?").get(month(now)) as { used: number } | null)?.used ?? 0;
-  const affords = (credits: number, now: number) => used(now) + credits <= limit;
-  const add = (credits: number, now: number) =>
+  const theirs = (visitor: string, now: number) =>
+    (db.query("SELECT used FROM visitor_credits WHERE day = ? AND visitor = ?").get(day(now), visitor) as { used: number } | null)?.used ?? 0;
+  // Room under the month's credits and, when we know who, under their day's.
+  const affords = (credits: number, now: number, visitor?: string) =>
+    used(now) + credits <= limit && (!visitor || theirs(visitor, now) + credits <= each);
+  const add = (credits: number, now: number, visitor?: string) => {
     db.run("INSERT INTO credits VALUES (?, ?) ON CONFLICT (month) DO UPDATE SET used = used + excluded.used", [month(now), credits]);
+    if (visitor) db.run("INSERT INTO visitor_credits VALUES (?, ?, ?) ON CONFLICT (day, visitor) DO UPDATE SET used = used + excluded.used", [day(now), visitor, credits]);
+  };
 
   // A turn counted this week, or a first turn on record: not a newcomer.
   const isKnown = (visitor: string) =>
@@ -42,8 +50,8 @@ export function openCaps(store: Store, limit: number) {
 
   return {
     open,
-    // Room left this month for him to hear and speak. Past it he still reads and writes.
-    voiceOpen: (now: number) => affords(WORST_TURN, now),
+    // Room left for him to hear and speak, this month and for this visitor today. Past it he still reads and writes.
+    voiceOpen: (visitor: string, now: number) => affords(WORST_TURN, now, visitor),
     // Counted before any call goes out, so requests in flight cannot overrun the cap.
     take(visitor: string, now: number): boolean {
       if (!open(visitor, now)) return false;
@@ -53,14 +61,14 @@ export function openCaps(store: Store, limit: number) {
       return true;
     },
     // Held before every paid call, so a call that dies without reporting is still counted.
-    reserve(credits: number, now: number): boolean {
-      if (!affords(credits, now)) return false;
-      add(credits, now);
+    reserve(credits: number, now: number, visitor?: string): boolean {
+      if (!affords(credits, now, visitor)) return false;
+      add(credits, now, visitor);
       return true;
     },
     // Swaps the reservation for what the call reported.
-    settle(reserved: number, actual: number, now: number) {
-      add(actual - reserved, now);
+    settle(reserved: number, actual: number, now: number, visitor?: string) {
+      add(actual - reserved, now, visitor);
     },
   };
 }

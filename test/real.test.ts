@@ -26,7 +26,7 @@ describe("the real table", () => {
     const out = await t.say("I ate a blorp");
     expect(line(out).kcal).toBeGreaterThan(0);
     expect(line(out).counted).toContain("ordinary soup");
-    expect(out.say).not.toContain(LINES.whatsInIt);
+    expect(out.say).not.toContain("?");
     expect(t.g.calls[0]!.body.system).toContain('"kind":"pasta"|"rice dish"|');
   });
 

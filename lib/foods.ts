@@ -21,6 +21,8 @@ export type Count = { kcal: number; protein: number; carbs: number; fat: number;
 const MOST_PARTS = 6;
 const MOST_GRAMS = 5000;
 const SIZES: Record<Size, number> = { small: 0.7, normal: 1, large: 1.4 };
+// Grams in a slice of something known only by its kind.
+const SLICE: Partial<Record<Kind, number>> = { bread: 40, sweet: 60, meat: 25, cheese: 20 };
 const WEIGHTS: Record<string, number> = { g: 1, kg: 1000, oz: 28.35, lb: 453.6, ml: 1, l: 1000 };
 const UNITS: Record<string, string> = {
   gram: "g", gr: "g", kilo: "kg", kilogram: "kg", ounce: "oz", pound: "lb", milliliter: "ml", millilitre: "ml", liter: "l", litre: "l",
@@ -119,7 +121,8 @@ export function openFoods(table: Entry[], house?: House) {
     }
     return house && bare.length ? byWords(bare) : null;
   }
-  const find = (food: string, known = false) => lookup(words(plain(food))) ?? neighbor(food, known);
+  const whole = (food: string) => lookup(words(plain(food))); // that name itself, never a neighbor
+  const find = (food: string, known = false) => whole(food) ?? neighbor(food, known);
 
   // Grams in one of this unit; null when the table gives no way to tell.
   function weigh(entry: Entry, unit: string | null, counted: boolean, food: string): [string, number] | null {
@@ -163,6 +166,8 @@ export function openFoods(table: Entry[], house?: House) {
     const done = (grams: number, measure: string) => (grams > 0 && grams <= MOST_GRAMS ? { entry, grams, measure } : null);
     if (unit && Object.hasOwn(WEIGHTS, unit)) return done(amount * WEIGHTS[unit]!, unit === "g" ? "" : `${fmt(amount)} ${unit}`);
     if (!known) {
+      // A slice is a slice, however little is known about what was sliced.
+      if (unit === "slice") return done(amount * (SLICE[how.kind!] ?? 30) * sized, `counted as ${fmt(amount)} ${size}${plural("slice", amount)}`);
       // Three or more of something are small ones; one or two are plates.
       const each = unit === "bit" || unit === "bite" ? weigh(entry, unit, true, "")![1]
         : amount >= 3 && (!unit || unit === "piece") ? entry.portions.piece! : entry.portions.serving!;
@@ -208,7 +213,7 @@ export function openFoods(table: Entry[], house?: House) {
     return { ...sum, counted: [whole, `about ${Math.round(grams)} g`].filter(Boolean).join(", ") };
   }
 
-  return { find, count };
+  return { find, whole, count };
 }
 export type Foods = ReturnType<typeof openFoods>;
 
