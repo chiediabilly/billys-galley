@@ -1,7 +1,7 @@
 import { join, resolve, sep } from "node:path";
-import { openGateway, type Usage } from "./lib/ai";
+import { MAX_REPLY_TOKENS, openGateway, type Usage } from "./lib/ai";
 import {
-  LINES, brokenRule, cannedAnswer, inTrouble, labelled, parseAnswer, prompt, roundFood, voiceLine,
+  LINES, brokenRule, cannedAnswer, foodName, inTrouble, labelled, noZero, parseAnswer, prompt, roundFood, voiceLine,
   type Answer, type Rule,
 } from "./lib/billy";
 import {
@@ -68,7 +68,7 @@ export function createApp(options: Options = {}) {
   function stateOf(id: string, visit: Visit) {
     const totals = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
     for (const l of visit.lines) {
-      totals.kcal += l.kcal; totals.protein += l.protein; totals.carbs += l.carbs; totals.fat += l.fat;
+      totals.kcal += l.kcal ?? 0; totals.protein += l.protein; totals.carbs += l.carbs; totals.fat += l.fat;
     }
     return {
       profile: visit.profile, clock: clockOf(visit), mood: visit.mood,
@@ -116,9 +116,17 @@ export function createApp(options: Options = {}) {
     for (let attempt = 0; ; attempt++) {
       // Each attempt is held at its worst case: three characters a token in, the whole reply limit out.
       const chars = messages.reduce((n, m) => n + m.content.length, 0);
-      const reserved = (chars / 3) * USD_PER_TOKEN_IN + 400 * USD_PER_TOKEN_OUT;
+      const reserved = (chars / 3) * USD_PER_TOKEN_IN + MAX_REPLY_TOKENS * USD_PER_TOKEN_OUT;
       if (!caps.reserve(reserved)) return cannedAnswer(text, visit);
-      const { text: raw, usage } = await gateway.chat(messages);
+      let reply;
+      try {
+        reply = await gateway.chat(messages);
+      } catch (error) {
+        // The brain is down: he still writes, with only the figures he has himself.
+        console.error(error);
+        return cannedAnswer(text, visit);
+      }
+      const { text: raw, usage } = reply;
       const cost = reported(usage);
       if (cost !== null) caps.settle(reserved, cost);
       try {
@@ -131,24 +139,27 @@ export function createApp(options: Options = {}) {
   }
 
   // ---- what an answer does to the check ----
-  function apply(visit: Visit, answer: Answer): { say: string; mood: Mood } {
+  function apply(visit: Visit, answer: Answer, heard: string): { say: string; mood: Mood } {
     const at = clockOf(visit);
-    const add = (food: Answer["lines"][number]) =>
-      visit.lines.push({ id: visit.nextId++, at, was: null, ...roundFood(food) });
+    const clean = (food: Answer["lines"][number]) => roundFood({ ...food, what: foodName(food.what, heard) });
     let { say, mood } = answer;
-    const last: Line | undefined = visit.lines.at(-1);
+    say = noZero(say);
 
-    if (answer.act === "eat") answer.lines.forEach(add);
-    if (answer.act === "fix" && last) {
+    // A correction first, so "the last line" means the one already there.
+    if (answer.act === "fix" || (answer.act === "eat" && answer.id !== null && answer.factor !== null)) {
+      const line: Line | undefined = answer.id === null ? visit.lines.at(-1) : visit.lines.find((l) => l.id === answer.id);
       const f = answer.factor;
-      if (f === 0) visit.lines.pop();
+      if (!line) {
+        if (answer.id !== null) { say = LINES.whichOne; mood = "suspicious"; }
+      } else if (f === 0) visit.lines.splice(visit.lines.indexOf(line), 1);
+      else if (f === null) Object.assign(line, clean(answer.lines[0]!), { was: line.kcal });
+      else if (line.kcal === null) say = LINES.stillNoNumber;
       else {
-        const next = f === null
-          ? answer.lines[0]!
-          : { who: last.who, what: last.what, kcal: last.kcal * f, protein: last.protein * f, carbs: last.carbs * f, fat: last.fat * f };
-        Object.assign(last, roundFood(next), { was: last.kcal });
+        const next = { ...line, kcal: line.kcal * f, protein: line.protein * f, carbs: line.carbs * f, fat: line.fat * f };
+        Object.assign(line, roundFood(next), { was: line.kcal });
       }
     }
+    if (answer.act === "eat") for (const food of answer.lines) visit.lines.push({ id: visit.nextId++, at, was: null, ...clean(food) });
     if (answer.act === "dinner") {
       const plate = answer.plate!;
       const rule = brokenRule(plate, visit.profile);
@@ -205,7 +216,7 @@ export function createApp(options: Options = {}) {
 
     // Loaded again after the waiting, so a turn that finished meanwhile is kept.
     const visit = load(id);
-    const result = answer ? apply(visit, answer) : { say: LINES.starving, mood: "soft" as Mood };
+    const result = answer ? apply(visit, answer, heard) : { say: LINES.starving, mood: "soft" as Mood };
     visit.mood = result.mood;
     store.save(id, visit);
     const line = voiceLine(result.say, result.mood);

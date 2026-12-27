@@ -1,5 +1,6 @@
 // The three gateway calls. The connector adds the key; there is none here.
 const TIMEOUT_MS = 20_000;
+export const MAX_REPLY_TOKENS = 700; // room for eight lines and what he says
 
 // Read from the file itself: Bun drops the type of an uploaded file. Safari records MP4, the others WebM.
 function formatOf(bytes: Buffer) {
@@ -36,7 +37,7 @@ export function openGateway(base: string, voice: string, fetcher: typeof fetch) 
       return { text: String(out.text ?? "").trim(), seconds: Number(out.usage?.seconds) };
     },
     async chat(messages: { role: string; content: string }[]): Promise<{ text: string; usage?: Usage }> {
-      const res = await call("/chat/completions", { model: "anthropic/claude-haiku-5.5", messages, max_tokens: 400 });
+      const res = await call("/chat/completions", { model: "anthropic/claude-haiku-5.5", messages, max_tokens: MAX_REPLY_TOKENS });
       const out = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: Usage };
       return { text: out.choices?.[0]?.message?.content ?? "", usage: out.usage };
     },

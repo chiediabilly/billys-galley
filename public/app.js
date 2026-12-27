@@ -189,7 +189,8 @@ async function boot() {
     { transform: "rotate(.3deg)", offset: 0.89 }, { transform: "rotate(0deg)", offset: 1 },
   ], 900);
   function roll(node, from, to) {
-    if (!node || calm.matches || from === to || document.hidden) return;
+    // "?" and "next to nothing" are words: nothing to count up to.
+    if (!node || !to || calm.matches || from === to || document.hidden) return;
     const began = performance.now();
     const tick = (now) => {
       if (!node.isConnected) return;

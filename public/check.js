@@ -19,14 +19,20 @@ export function checkModel(state, prev) {
   return { rows, totals: state.check.totals };
 }
 
-const grams = (o) =>
-  `<span>Protein ${esc(o.protein)}g</span><span>Carbs ${esc(o.carbs)}g</span><span>Fat ${esc(o.fat)}g</span>`;
+const macros = (o) => [["Protein", o.protein], ["Carbs", o.carbs], ["Fat", o.fat]];
+const spans = (list) => list.map(([name, g]) => `<span>${name} ${esc(g)}g</span>`).join("");
+// A line leaves a macro of nothing off; the foot shows all three, or none when there is nothing at all.
+const grams = (o) => spans(macros(o).filter(([, g]) => g > 0));
+const footGrams = (o) => (macros(o).some(([, g]) => g > 0) ? spans(macros(o)) : "");
+
+export const amount = (kcal) =>
+  kcal == null ? "?" : kcal === 0 ? "next to nothing" : `about ${esc(kcal)}`;
 
 function rowHTML(r) {
-  const was = r.was == null ? "" : `<s class="gc-was"><span>${esc(r.was)}</span></s>`;
+  const was = !r.was ? "" : `<s class="gc-was"><span>${esc(r.was)}</span></s>`;
   const cls = ["gc-line", r.fresh && "gc-fresh", r.redone && "gc-redone"].filter(Boolean).join(" ");
   return `<li class="${cls}" data-id="${esc(r.id)}">
-<div class="gc-item"><span class="gc-what">${esc(r.what)}</span><span class="gc-num">${was}<b>about ${esc(r.kcal)}</b></span></div>
+<div class="gc-item"><span class="gc-what">${esc(r.what)}</span><span class="gc-num">${was}<b${r.kcal == null ? ' title="No number yet" aria-label="no number yet"' : ""}>${amount(r.kcal)}</b></span></div>
 <div class="gc-sub"><time>${esc(r.at)}</time>${r.who ? `<span>${esc(r.who)}</span>` : ""}${grams(r)}</div>
 </li>`;
 }
@@ -37,9 +43,13 @@ export function checkHTML(model) {
   if (!model.rows.length)
     return `${head}<p class="gc-empty">Nothing on the check. Say what you're about to eat.</p>${foot}`;
   const t = model.totals;
+  // With a "?" on the check the total is only part of it, and says so.
+  const unknown = model.rows.filter((r) => r.kcal == null).length;
+  const sum = unknown === model.rows.length ? "?" : amount(t.kcal);
+  const soFar = unknown && sum !== "?" ? "So far, without the\u00a0?" : "So far";
   return `${head}<ol class="gc-lines">${model.rows.map(rowHTML).join("")}</ol>
-<div class="gc-total"><div class="gc-item"><span>So far</span><b>about ${esc(t.kcal)}</b></div>
-<div class="gc-sub">${grams(t)}</div></div>${foot}`;
+<div class="gc-total"><div class="gc-item"><span>${soFar}</span><b>${sum}</b></div>
+<div class="gc-sub">${footGrams(t)}</div></div>${foot}`;
 }
 
 export function dinnerHTML(dinner, prev) {

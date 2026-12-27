@@ -2,7 +2,8 @@ import { Database } from "bun:sqlite";
 
 export type Line = {
   id: number; at: string; who: string; what: string;
-  kcal: number; was: null | number; protein: number; carbs: number; fat: number;
+  kcal: number | null; was: null | number; // null: he would not put a number on it
+  protein: number; carbs: number; fat: number;
 };
 export type Dinner = { plate: string; for: number; pull: string; because: string; crossed: null | string };
 export type Nah = { day: string; kinds: string[]; refused: string; wanted: string; seeded?: boolean };

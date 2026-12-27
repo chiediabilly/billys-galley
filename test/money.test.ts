@@ -61,7 +61,7 @@ describe("reserve, then reconcile", () => {
   });
   test("a failed thinking call keeps its reservation", async () => {
     const c = counted({ chatFails: true });
-    expect((await c.v.say("a bagel")).status).toBe(502);
+    expect((await c.v.say("a bagel")).status).toBe(200); // he still writes; the money stays counted
     expect(c.usd()).toBeGreaterThan(0.0002);
   });
   test("each attempt is reserved", async () => {
