@@ -51,8 +51,8 @@ describe("saved voice lines", () => {
 
   test("a fixed line from the code is shared, and bought once", async () => {
     const s = speaking();
-    expect((await s.v.say("I want to eat less")).body.say).toBe(LINES.starving);
-    await visitor(s.app).say("I want to eat less");
+    expect((await s.v.say("I've been purging")).body.say).toBe(LINES.starving);
+    await visitor(s.app).say("I've been purging");
     expect(s.spoken()).toBe(1);
     expect(voices(s.db).map((r) => r.visitor)).toEqual([""]);
   });

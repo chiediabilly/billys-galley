@@ -10,10 +10,13 @@ export type Line = {
 };
 export type Dinner = {
   plate: string; for: number; pull: string; because: string; crossed: null | string;
+  lean?: boolean; // picked while slowing somebody down
   rough?: { kcal: number | null; protein: number; carbs: number; fat: number }; // one portion, asked for once
 };
 export type Nah = { day: string; kinds: string[]; refused: string; wanted: string; seeded?: boolean };
-export type Person = { name: string; kind: "me" | "adult" | "kid"; nevers: string[] };
+// What a grown-up wants him for. Nothing chosen is the same as «write».
+export type Goal = "feed" | "slow" | "both" | "write";
+export type Person = { name: string; kind: "me" | "adult" | "kid"; nevers: string[]; goal?: Goal };
 export type Profile = {
   name: string; table: Person[]; plates: string[]; allergies: string[]; nevers: string[];
   loud: "easy" | "loud" | "newyork"; checkAfterHours: number; dinnerAt: string; tz: string;
@@ -43,6 +46,9 @@ export type Visit = {
   zone: string; // the browser's time zone, until a profile gives its own
   fridge: boolean; // he asked what's in there
   undo: Line[] | null; // the check as it was before the last tap
+  goal?: Goal; // said before there was a table to put it on
+  // Today only: what he has already tried, and what takes slowing down off the menu.
+  moves: { half?: boolean; seconds?: boolean; hungry?: boolean; asked?: boolean; missed?: boolean; trouble?: boolean };
 };
 
 export const KEEP_DAYS = 7; // voice files and counters
@@ -50,7 +56,7 @@ const KEEP_MS = KEEP_DAYS * 86400_000;
 export const VISITOR_DAYS = 30; // a visitor's row, counted from the last visit
 export const blankVisit = (): Visit => ({
   profile: null, day: "", jump: null, mood: "opening", lines: [], nextId: 1, dinner: null, nahs: [], rang: {},
-  past: [], first: "", visited: "", days: 0, chestOpened: false, turns: 0, said: [], low: "", tampa: 0, tampaDay: "", zone: "", fridge: false, undo: null,
+  past: [], first: "", visited: "", days: 0, chestOpened: false, turns: 0, said: [], low: "", tampa: 0, tampaDay: "", zone: "", fridge: false, undo: null, moves: {},
 });
 
 export function openStore(path: string) {

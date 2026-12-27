@@ -15,6 +15,14 @@ export const PLATES = [
   ["Big salad", "🥗"], ["Ramen", "🍜"], ["Curry", "🍛"], ["Hot dogs", "🌭"],
 ];
 export const ALLERGIES = ["peanuts", "tree nuts", "dairy", "eggs", "gluten", "shellfish", "fish", "soy", "sesame"];
+// What he is here for, asked of each grown-up. Nothing tapped sends nothing: he just writes it down.
+export const GOALS = [
+  ["feed", "Make me eat", "I forget"],
+  ["slow", "Slow me down", "I overdo it"],
+  ["both", "Bit of both", "nothing all day, everything at night"],
+  ["write", "Just write it down", ""],
+];
+const GOAL_ASK = "What am I here for?";
 export const NEVERS = ["mushrooms", "onions", "olives", "spicy food", "pork", "beef", "seafood"];
 const LOUD = [["easy", "Easy"], ["loud", "Loud"], ["newyork", "New York"]];
 
@@ -44,7 +52,8 @@ function draftFrom(p) {
     step: 0,
     name: p?.name && p.name !== "pal" ? p.name : "", // «pal» is the stand-in from the allergy sheet, not a name
     me: table[0]?.nevers || [],
-    stools: table.slice(1).map((s) => ({ name: s.name, kind: s.kind, nevers: s.nevers || [] })),
+    goal: table[0]?.goal,
+    stools: table.slice(1).map((s) => ({ name: s.name, kind: s.kind, nevers: s.nevers || [], goal: s.goal })),
     plates: [...(p?.plates || [])],
     allergies: [...(p?.allergies || [])],
     nevers: [...(p?.nevers || [])],
@@ -62,10 +71,11 @@ export function buildProfile(d) {
     name: s.name.trim() || `${s.kind === "kid" ? "Kid" : "Guest"} ${i + 1}`,
     kind: s.kind,
     nevers: s.nevers || [],
+    ...(s.goal && s.kind !== "kid" ? { goal: s.goal } : {}),
   }));
   return {
     name,
-    table: [{ name, kind: "me", nevers: d.me || [] }, ...stools],
+    table: [{ name, kind: "me", nevers: d.me || [], ...(d.goal ? { goal: d.goal } : {}) }, ...stools],
     plates: d.plates.length ? [...d.plates] : demoProfile().plates,
     allergies: unique([...d.allergies, ...words(d.extraAllergy)]),
     nevers: unique([...d.nevers, ...words(d.extraNever)]),
@@ -152,9 +162,10 @@ function readDraft() {
   try { return JSON.parse(sessionStorage.getItem(DRAFT_KEY)); } catch { return null; }
 }
 
-export function openSetup(el, { profile = null, onDone = () => {}, speak = () => {}, onClose = null, onWipe = null } = {}) {
+export function openSetup(el, { profile = null, onDone = () => {}, speak = () => {}, onClose = null, onWipe = null, goal = null } = {}) {
   loadStyles();
   const d = (!profile && readDraft()) || draftFrom(profile);
+  if (goal) d.goal = goal; // what they said out loud shows as chosen
   let finished = false;
 
   const save = () => {
@@ -284,7 +295,17 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
           kind.setAttribute("aria-label", `${kind.textContent}. Tap to change`);
         };
         label();
-        kind.addEventListener("click", () => { s.kind = s.kind === "kid" ? "adult" : "kid"; label(); save(); });
+        // A kid's seat is never asked.
+        const pick = h("select", { class: "su-input su-goal" },
+          ...GOALS.map(([value, name]) => h("option", { value }, name)));
+        const hint = h("small", {});
+        const explain = () => { hint.textContent = GOALS.find(([value]) => value === pick.value)[2]; };
+        pick.value = s.goal || "write";
+        explain();
+        pick.addEventListener("change", () => { s.goal = pick.value; explain(); save(); });
+        const asked = h("label", { class: "su-goal-row" }, h("span", { class: "su-label" }, GOAL_ASK), pick, hint);
+        asked.hidden = s.kind === "kid";
+        kind.addEventListener("click", () => { s.kind = s.kind === "kid" ? "adult" : "kid"; asked.hidden = s.kind === "kid"; label(); save(); });
         const input = h("input", { class: "su-input", type: "text", value: s.name, maxlength: "40", placeholder: "Name", "aria-label": "Name", autocapitalize: "words", autocomplete: "off" });
         input.addEventListener("input", () => { s.name = input.value; save(); });
         const li = h("li", { class: "su-stool" }, h("span", { class: "su-seat", "aria-hidden": "true" }), input, kind);
@@ -292,7 +313,7 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
           d.stools.splice(d.stools.indexOf(s), 1);
           li.remove();
           sync();
-        } }, "×"));
+        } }, "×"), asked);
         return li;
       };
       list.append(...d.stools.map(row));
@@ -308,7 +329,14 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
       add.hidden = d.stools.length >= MAX_STOOLS;
       const me = h("div", { class: "su-stool su-me" }, h("span", { class: "su-seat", "aria-hidden": "true" }),
         h("span", { class: "su-myname" }, d.name.trim() || "Stranger"), h("span", { class: "su-you" }, "you"));
-      return [me, list, add];
+      const goals = h("div", { class: "su-goals", role: "group", "aria-label": GOAL_ASK }, ...GOALS.map(([value, name, why]) =>
+        h("button", { type: "button", class: "su-btn su-chip su-wants", "data-goal": value, "aria-pressed": String((d.goal || "write") === value), onclick: () => {
+          d.goal = value;
+          for (const b of goals.children) b.setAttribute("aria-pressed", String(b.dataset.goal === value));
+          billy?.act("write");
+          save();
+        } }, h("span", {}, name), why && h("small", {}, why))));
+      return [me, h("h3", { class: "su-h" }, GOAL_ASK), goals, h("h3", { class: "su-h" }, "Anybody else?"), list, add];
     },
 
     () => [h("div", { class: "su-plates" }, ...PLATES.map(([name, food]) =>

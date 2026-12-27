@@ -9,8 +9,11 @@ import { SPOKEN_ROOM, TAMPA, asksAboutChest, dropBanned, factFor, isLow, leaks, 
 import {
   MAX_BYTES, MAX_SECONDS, USD_PER_SECOND, USD_PER_TOKEN_IN, USD_PER_TOKEN_OUT, openCaps, voiceCost,
 } from "./lib/caps";
-import { chooseDinner, dueCall, keepNah, makeDinner, platesFor, ring, seedMemory } from "./lib/dinner";
-import { VISITOR_DAYS, blankVisit, openStore, type Line, type Mood, type Person, type Profile, type Visit } from "./lib/store";
+import { chooseDinner, dueCall, keepNah, makeDinner, platesFor, ring, seedMemory, unlean } from "./lib/dinner";
+import {
+  GOALS, LEAN_NOTE, MEAL_SIZE, alreadyAte, asksSeconds, asksTotal, eitherWay, goalOf, goalSaid, isKid, picking, selfName, setGoal, slowing, total, wantsToSkip,
+} from "./lib/goals";
+import { VISITOR_DAYS, blankVisit, openStore, type Goal, type Line, type Mood, type Person, type Profile, type Visit } from "./lib/store";
 
 type Options = {
   env?: Record<string, string | undefined>;
@@ -105,7 +108,7 @@ export function createApp(options: Options = {}) {
     }
     if (visit.day !== day) {
       putAway(visit);
-      if (visit.day) Object.assign(visit, { lines: [], dinner: null, jump: null, mood: "opening", rang: {}, fridge: false, undo: null });
+      if (visit.day) Object.assign(visit, { lines: [], dinner: null, jump: null, mood: "opening", rang: {}, fridge: false, undo: null, moves: {} });
       visit.day = day;
       changed = true;
     }
@@ -142,6 +145,7 @@ export function createApp(options: Options = {}) {
       check: { lines: visit.lines, totals }, dinner: visit.dinner,
       canTalk: !deaf && caps.open(id, now()),
       days: visit.days,
+      ...(goalOf(visit) ? { goal: goalOf(visit) } : {}),
       fridge: visit.fridge,
       canUndo: !!visit.undo,
       yesterday: visit.past.find((d) => d.date === before) ?? null,
@@ -389,6 +393,48 @@ export function createApp(options: Options = {}) {
     return { say, mood };
   }
 
+  const goalAck: Record<Goal, string> = { feed: LINES.goalFeed, slow: LINES.goalSlow, both: LINES.goalBoth, write: LINES.goalWrite };
+
+  // What he answers by himself about what he is here for: no brain, nothing on the check.
+  function ownWord(heard: string, visit: Visit, who: string): { say: string; mood: Mood } | null {
+    const spoke = goalSaid(heard);
+    if (spoke) {
+      if (namedFood(spoke.rest) || plainFood(spoke.rest)) return null; // the food goes the usual way
+      if (isKid(visit, who)) return { say: LINES.kidGoal, mood: "soft" };
+      const short = spoke.goal === "slow" && (visit.moves.missed || visit.moves.trouble);
+      return { say: short ? LINES.goalLater : goalAck[spoke.goal], mood: "taking" };
+    }
+    const goal = goalOf(visit, who);
+    if (visit.moves.asked && eitherWay(heard)) return { say: LINES.eitherFine, mood: "soft" };
+    if ((goal === "slow" || goal === "both") && wantsToSkip(heard)) return { say: LINES.noSkip, mood: "worried" };
+    if (goal === "slow" && asksTotal(heard)) {
+      const sum = total(visit, who);
+      if (!sum.counted) return { say: LINES.noTotal, mood: "taking" };
+      return { say: `About ${sum.kcal} ${sum.all ? "so far. Roughly." : "on what I can count."}`, mood: "taking" };
+    }
+    return null;
+  }
+
+  // Slow me down, one move at a time, each once a day. What they ate is already written, untouched.
+  function move(visit: Visit, heard: string, who: string, added: Line[], waiting: boolean, say: string): string | null {
+    const done = visit.moves;
+    if (!done.seconds && asksSeconds(heard)) {
+      done.seconds = true;
+      return LINES.tenMinutes;
+    }
+    if (!done.hungry && (waiting || picking(heard))) {
+      done.hungry = done.asked = true;
+      return waiting ? `${say} ${LINES.hungryOr}` : LINES.hungryOr;
+    }
+    const mine = added.filter((l) => l.who === who);
+    const kcal = mine.reduce((n, l) => n + (l.kcal ?? 0), 0);
+    if (!done.half && !alreadyAte(heard) && kcal >= MEAL_SIZE) {
+      done.half = true;
+      return mine.every((l) => l.kcal !== null) ? withNumber(LINES.halfNow, kcal) : LINES.halfNow;
+    }
+    return null;
+  }
+
   // The next sentence of the story, tacked on where it fits and nobody is having a bad time.
   function tampa(visit: Visit, say: string, mood: Mood, act: Answer["act"]): string {
     const next = TAMPA[visit.tampa];
@@ -502,6 +548,8 @@ export function createApp(options: Options = {}) {
     if (!text) throw bad();
     if (inTrouble(text)) {
       visit.low = visit.day;
+      visit.moves.trouble = true;
+      if (visit.dinner) unlean(visit.dinner);
       return reply(id, visit, LINES.starving, "soft");
     }
     const what = onlyPortion(text) ? `${line.what}, ${text}` : withoutPlace(text) || line.what;
@@ -616,12 +664,14 @@ export function createApp(options: Options = {}) {
     const low = trouble || isLow(heard) || earlier.low === earlier.day;
     // Only the real brain can use a fact; his ready lines carry none.
     const fact = low || !gateway?.chat || !paid ? null : factFor(earlier);
+    const who = seat ?? selfName(earlier);
+    const own = trouble ? null : ownWord(heard, earlier, who);
     const napkins: Answer = { act: "chat", lines: [], factor: null, id: null, plate: null, mood: "suspicious", say: LINES.chest };
-    const asked = trouble ? null : plateCut(heard, earlier.lines, seat);
+    const asked = trouble || own ? null : plateCut(heard, earlier.lines, seat);
     let cut = asked ? await remake(asked, earlier, paid) : null;
     let unsure = false;
-    const cold = trouble || cut ? null : await fridge(heard, earlier, paid);
-    let answer: Answer | null = trouble ? null : cut ? { ...napkins } : cold ? { ...napkins, mood: cold.mood, say: cold.say }
+    const cold = trouble || own || cut ? null : await fridge(heard, earlier, paid);
+    let answer: Answer | null = trouble ? null : own ? napkins : cut ? { ...napkins } : cold ? { ...napkins, mood: cold.mood, say: cold.say }
       : asksAboutChest(heard) ? napkins
       : paid ? await think(heard, earlier, fact, low, placeOf(heard), seat) : cannedAnswer(heard, earlier);
 
@@ -641,16 +691,31 @@ export function createApp(options: Options = {}) {
     still(id);
     const visit = load(id);
     const had = JSON.stringify(visit.lines);
+    // Decided on the check as it stood before this turn: the floor comes first.
+    const slow = !low && !own && slowing(visit, who, minutesNow(visit));
+    const before = new Set(visit.lines.map((l) => l.id));
+    visit.moves.asked = false;
+    const spoke = trouble ? null : goalSaid(heard);
+    if (spoke && !isKid(visit, who)) setGoal(visit, who, spoke.goal);
+    if (trouble) {
+      visit.moves.trouble = true;
+      if (visit.dinner) unlean(visit.dinner);
+    }
     // A correction taken over by code is not applied a second time; new food in the same breath still is.
     const fixedHere = (!!cut || unsure) && answer?.act !== "eat";
-    let result: { say: string; mood: Mood } = cold ?? (!answer ? { say: LINES.starving, mood: "soft" }
+    let result: { say: string; mood: Mood } = own ?? cold ?? (!answer ? { say: LINES.starving, mood: "soft" }
       : fixedHere ? { say: LINES.whichBit, mood: "suspicious" } : apply(visit, answer, heard, low, seat));
     if (cut) {
       const off = takeOff(visit, cut);
       result = fixedHere ? { say: off, mood: low ? "soft" : "taking" } : { ...result, say: `${off} ${result.say}` };
     } else if (unsure && !fixedHere) result = { ...result, say: `${LINES.whichBit} ${result.say}` };
     if (cold?.line) visit.lines.push({ id: visit.nextId++, at: clockOf(visit), was: null, who: seat ?? (visit.profile?.name || "you"), ...cold.line });
-    visit.fridge = cold?.waiting ?? false;
+    visit.fridge = own ? visit.fridge : cold?.waiting ?? false;
+    // A goal said along with food: acknowledged first.
+    if (spoke && !own) result = { ...result, say: `${isKid(visit, who) ? LINES.kidGoal : goalAck[spoke.goal]} ${result.say}` };
+    const moved = slow && !cut && !unsure && !cold?.line && (answer?.act === "eat" || answer?.act === "chat" || !!cold)
+      ? move(visit, heard, who, visit.lines.filter((l) => !before.has(l.id)), !!cold?.waiting, result.say) : null;
+    if (moved) result = { ...result, say: moved };
     // Something new on the check: an undo from before it would take that away too.
     if (JSON.stringify(visit.lines) !== had) visit.undo = null;
     visit.mood = result.mood;
@@ -658,7 +723,7 @@ export function createApp(options: Options = {}) {
     if (low) visit.low = visit.day;
     let line = voiceLine(result.say, result.mood);
     // A turn that carried a fact carries no story.
-    if (answer && !cold && !cut && !unsure && !fact) line = voiceLine(tampa(visit, line.shown, result.mood, answer.act), result.mood);
+    if (answer && !own && !moved && !cold && !cut && !unsure && !fact) line = voiceLine(tampa(visit, line.shown, result.mood, answer.act), result.mood);
     // The trouble line is said whole: it is fixed, and the part about trusting somebody must not be cut.
     const shown = trouble ? LINES.starving : line.shown;
     remember(visit, shown);
@@ -735,6 +800,7 @@ export function createApp(options: Options = {}) {
       name: text(x?.name, 30) || "somebody",
       kind: x?.kind === "me" || x?.kind === "kid" ? x.kind : "adult",
       nevers: list(x?.nevers),
+      ...(x?.kind !== "kid" && GOALS.includes(x?.goal) ? { goal: x.goal as Goal } : {}),
     }));
     const me = people.find((x) => x.kind === "me") ?? { name, kind: "me" as const, nevers: [] };
     const others = people.filter((x) => x !== me).map((x) => (x.kind === "me" ? { ...x, kind: "adult" as const } : x));
@@ -782,6 +848,10 @@ export function createApp(options: Options = {}) {
       still(id);
       const visit = load(id);
       const profile = cleanProfile(body?.profile, visit.zone);
+      // A table that says nothing about them keeps what they chose or said before.
+      const chosen = goalOf(visit);
+      if (chosen) profile.table[0]!.goal ??= chosen;
+      delete visit.goal;
       visit.profile = profile;
       visit.day = local(visit).day;
       visit.visited = visit.day; // a new time zone is not a new visit
@@ -792,7 +862,8 @@ export function createApp(options: Options = {}) {
         // A memory that belonged to the demo family goes with it.
         const stale = seeded && !visit.nahs.some((n) => n.seeded);
         visit.dinner = brokenRule(d.plate, profile) ? null
-          : makeDinner(d.plate, visit, stale ? null : d.crossed, stale ? undefined : d.because.split(" Check the label")[0]);
+          : makeDinner(d.plate, visit, stale ? null : d.crossed, stale ? undefined : d.because.split(" Check the label")[0]!.replace(` ${LEAN_NOTE}`, ""),
+            !!d.lean && slowing(visit, selfName(visit), minutesNow(visit)));
       }
       store.save(id, visit);
       return stateOf(id, visit);
