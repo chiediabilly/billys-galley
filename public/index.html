@@ -24,25 +24,35 @@
     </div>
     <div class="gc-clockbar">
       <time class="gc-clock" id="gc-clock" aria-label="Galley clock"></time>
-      <button type="button" class="gc-chip" id="gc-lunch">Jump to lunch he forgot</button>
-      <button type="button" class="gc-chip" id="gc-four">Jump to 16:00</button>
+      <div class="gc-brass" role="group" aria-labelledby="gc-judges">
+        <span class="gc-judges" id="gc-judges">Judges: skip ahead</span>
+        <button type="button" class="gc-chip" id="gc-lunch">I forgot lunch</button>
+        <button type="button" class="gc-chip" id="gc-four">Make it 4 PM</button>
+      </div>
     </div>
   </header>
 
-  <section class="gc-stage">
-    <div class="gc-port gc-port-l" aria-hidden="true"><i></i></div>
-    <div class="gc-port gc-port-r" aria-hidden="true"><i></i></div>
-    <div class="gc-billy" id="gc-billy"><div class="gc-standin" aria-hidden="true">Billy</div></div>
-    <button type="button" class="gc-bubble" id="gc-bubble" title="Hear it again">
-      <span class="gc-say" id="gc-say" aria-live="polite"></span>
-      <span class="gc-heard" id="gc-heard"></span>
-    </button>
+  <section class="gc-stage" id="gc-stage">
+    <div class="gc-port gc-port-l" aria-hidden="true"><b><i></i></b></div>
+    <div class="gc-port gc-port-r" aria-hidden="true"><b><i></i></b></div>
+    <div class="gc-scene">
+      <div class="gc-billy" id="gc-billy"><div class="gc-standin" aria-hidden="true">Billy</div></div>
+      <div class="gc-talk">
+        <button type="button" class="gc-bubble" id="gc-bubble" title="Hear it again">
+          <span class="gc-say" id="gc-say" aria-live="polite"></span>
+          <span class="gc-heard" id="gc-heard"></span>
+        </button>
+        <button type="button" class="gc-ding" id="gc-ding" hidden><span aria-hidden="true">🔔</span> Tap to hear him</button>
+      </div>
+    </div>
     <div class="gc-steam" aria-hidden="true"><i></i><i></i><i></i></div>
   </section>
 
   <main class="gc-scroll" id="gc-scroll">
-    <div class="gc-rail" id="gc-rail"></div>
+        <div class="gc-rail" id="gc-rail"></div>
+    <div class="gc-slot" aria-hidden="true"></div>
     <div class="gc-paper" id="gc-check"></div>
+    <button type="button" class="gc-chip gc-bug" id="gc-bug" hidden>Let Billy bug me</button>
   </main>
 
   <footer class="gc-dock">
