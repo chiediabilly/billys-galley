@@ -50,7 +50,7 @@ function label(because: string, visit: Visit): string {
 
 export function makeDinner(plate: string, visit: Visit, crossed: string | null = null, why?: string): Dinner {
   const n = visit.lines.length;
-  const because = why ?? (n === 0 ? "Nothin' on your check yet today." : `${n} on your check today, now a real plate.`);
+  const because = why ?? (n === 0 ? "Your check's blank. The pencil's insulted." : `${n} on your check today. Time for somethin' with a plate.`);
   return { plate, for: visit.profile?.table.length || 1, pull: pullFor(plate, visit), because: label(because, visit), crossed };
 }
 
@@ -85,7 +85,7 @@ export function chooseDinner(visit: Visit, minutes: number): Dinner | null {
     break;
   }
   if (kinds.includes("missed lunch")) {
-    why = `${why ? `${why} ` : ""}No lunch on your check, so it's a big one.`;
+    why = `${why ? `${why} ` : ""}No lunch on your check, so it's a big one. I saved room.`;
   }
   return makeDinner(plate, visit, crossed, why);
 }
@@ -135,7 +135,7 @@ export function ring(kind: "missed" | "dinner", visit: Visit, minutes: number): 
   if (hungryFor(visit, minutes)) visit.rang.missed = true; // this call covers the empty hours too
   visit.dinner ??= chooseDinner(visit, minutes);
   const d = visit.dinner;
-  if (!d) return { say: `${name}, I got nothin' for your table. Tell me what you can eat.`, mood: "worried" };
+  if (!d) return { say: `${name}, your table's got me stumped. Tell me what you can eat.`, mood: "worried" };
   const lines = !kindsOfDay(visit, minutes).includes("missed lunch") ? VARIANTS.dinner
     : minutes < minutesOf(visit.profile?.dinnerAt ?? "16:00") ? VARIANTS.early : VARIANTS.hungry;
   return { say: labelled(fill(pick(lines, visit), d.plate, d.pull), visit.profile), mood: "fired" };

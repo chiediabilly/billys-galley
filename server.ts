@@ -4,11 +4,12 @@ import {
   LINES, brokenRule, cannedAnswer, foodName, inTrouble, labelled, noZero, onlyPortion, parseAnswer, prompt, roundFood, voiceLine,
   type Answer, type Rule,
 } from "./lib/billy";
+import { SPOKEN_ROOM, TAMPA, asksAboutChest, factFor, isLow, withNumber } from "./lib/character";
 import {
   MAX_BYTES, MAX_SECONDS, USD_PER_SECOND, USD_PER_TOKEN_IN, USD_PER_TOKEN_OUT, openCaps, voiceCost,
 } from "./lib/caps";
 import { chooseDinner, dueCall, keepNah, makeDinner, platesFor, ring, seedMemory } from "./lib/dinner";
-import { blankVisit, openStore, type Line, type Mood, type Person, type Profile, type Visit } from "./lib/store";
+import { VISITOR_DAYS, blankVisit, openStore, type Line, type Mood, type Person, type Profile, type Visit } from "./lib/store";
 
 type Options = {
   env?: Record<string, string | undefined>;
@@ -19,6 +20,8 @@ type Options = {
 
 const PUBLIC = resolve(import.meta.dir, "public");
 const COOKIE = "billy";
+const CHEST_AFTER_DAYS = 7;
+const KEPT_DAYS = 400;
 
 class Refusal extends Error {
   constructor(public status: number, public code: string, public say: string) { super(code); }
@@ -53,15 +56,36 @@ export function createApp(options: Options = {}) {
     return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
   }
 
-  // Loads the visitor, starting a clean check if the day has turned.
-  function load(id: string): Visit {
+  // A finished check is put away for «yesterday» and the chest.
+  function putAway(visit: Visit) {
+    if (!visit.day || !visit.lines.length) return;
+    const same = visit.past.find((d) => d.date === visit.day);
+    if (same) same.lines.push(...visit.lines);
+    else visit.past = [...visit.past, { date: visit.day, lines: visit.lines }]
+      .sort((a, b) => a.date.localeCompare(b.date)).slice(-KEPT_DAYS);
+  }
+
+  // Loads the visitor, starting a clean check if the day has turned. The Sprite's clock is not a visit.
+  function load(id: string, visiting = true): Visit {
     const visit = store.load(id) ?? blankVisit();
     const { day } = local(visit);
+    let changed = false;
+    // A row from before days were counted has been here once.
+    if (!visit.visited && visit.day) {
+      Object.assign(visit, { visited: visit.day, first: visit.day, days: 1 });
+      changed = true;
+    }
     if (visit.day !== day) {
+      putAway(visit);
       if (visit.day) Object.assign(visit, { lines: [], dinner: null, jump: null, mood: "opening", rang: {} });
       visit.day = day;
-      store.save(id, visit);
+      changed = true;
     }
+    if (visiting && day > visit.visited) {
+      Object.assign(visit, { visited: day, first: visit.first || day, days: visit.days + 1 });
+      changed = true;
+    }
+    if (changed) store.save(id, visit);
     return visit;
   }
 
@@ -70,11 +94,27 @@ export function createApp(options: Options = {}) {
     for (const l of visit.lines) {
       totals.kcal += l.kcal ?? 0; totals.protein += l.protein; totals.carbs += l.carbs; totals.fat += l.fat;
     }
+    const before = new Date(Date.parse(`${visit.day}T12:00:00Z`) - 86400_000).toISOString().slice(0, 10);
     return {
       profile: visit.profile, clock: clockOf(visit), mood: visit.mood,
       check: { lines: visit.lines, totals }, dinner: visit.dinner,
       canTalk: caps.open(id, now()),
+      days: visit.days,
+      yesterday: visit.past.find((d) => d.date === before) ?? null,
+      chest: null as null | { days: Visit["past"] },
     };
+  }
+
+  // The chest opens once, on the first look at the counter a week or more after the first visit.
+  function counter(id: string, visit: Visit) {
+    const state = stateOf(id, visit);
+    const age = (Date.parse(visit.day) - Date.parse(visit.first)) / 86400_000;
+    if (!visit.chestOpened && age >= CHEST_AFTER_DAYS && visit.past.length) {
+      visit.chestOpened = true;
+      store.save(id, visit);
+      state.chest = { days: visit.past };
+    }
+    return state;
   }
 
   // ---- voice ----
@@ -106,13 +146,14 @@ export function createApp(options: Options = {}) {
     const why = rule.kind === "allergy"
       ? `${rule.word.slice(0, 30)} allergy at this table`
       : `${rule.who ?? "somebody"} never eats ${rule.word.slice(0, 30)}`;
-    const next = offer ? `How about ${offer.toLowerCase()}?` : "Give me another.";
+    const next = offer ? `How about ${offer.toLowerCase()}?` : "Name another.";
     return labelled(`No ${plate.slice(0, 30)}: ${why}. ${next}`, visit.profile);
   }
 
-  async function think(text: string, visit: Visit): Promise<Answer> {
+  async function think(text: string, visit: Visit, fact: string | null, low: boolean): Promise<Answer> {
     if (!gateway) return cannedAnswer(text, visit);
-    const messages = [{ role: "system", content: prompt(visit, clockOf(visit)) }, { role: "user", content: text }];
+    const story = !low && !fact && visit.tampaDay !== visit.day && visit.tampa < TAMPA.length;
+    const messages = [{ role: "system", content: prompt(visit, clockOf(visit), fact, low, story) }, { role: "user", content: text }];
     for (let attempt = 0; ; attempt++) {
       // Each attempt is held at its worst case: three characters a token in, the whole reply limit out.
       const chars = messages.reduce((n, m) => n + m.content.length, 0);
@@ -149,6 +190,8 @@ export function createApp(options: Options = {}) {
     let { say, mood } = answer;
     say = noZero(say);
 
+    // The lines this turn wrote or changed: their number is said out loud.
+    let numbered: (number | null)[] = [];
     // A correction first, so "the last line" means the one already there.
     if (answer.act === "fix" || (answer.act === "eat" && answer.id !== null && answer.factor !== null)) {
       const line: Line | undefined = answer.id === null ? visit.lines.at(-1) : visit.lines.find((l) => l.id === answer.id);
@@ -161,14 +204,22 @@ export function createApp(options: Options = {}) {
         // "it was a big bowl" changes the figure, never the name.
         if (onlyPortion(next.what)) Object.assign(next, { what: line.what, who: line.who });
         Object.assign(line, next, { was: line.kcal });
+        if (answer.act === "fix") numbered = [line.kcal];
       }
       else if (line.kcal === null) say = LINES.stillNoNumber;
       else {
         const next = { ...line, kcal: line.kcal * f, protein: line.protein * f, carbs: line.carbs * f, fat: line.fat * f };
         Object.assign(line, roundFood(next), { was: line.kcal });
+        if (answer.act === "fix") numbered = [line.kcal];
       }
     }
-    if (answer.act === "eat") for (const food of answer.lines) visit.lines.push({ id: visit.nextId++, at, was: null, ...clean(food) });
+    if (answer.act === "eat") {
+      for (const food of answer.lines) {
+        const next = clean(food);
+        visit.lines.push({ id: visit.nextId++, at, was: null, ...next });
+        numbered.push(next.kcal);
+      }
+    }
     if (answer.act === "dinner") {
       const plate = answer.plate!;
       const rule = brokenRule(plate, visit.profile);
@@ -182,8 +233,26 @@ export function createApp(options: Options = {}) {
         say = labelled(say, visit.profile);
       }
     }
+    // A figure for only part of it is never said as the whole.
+    if (numbered.length && numbered.every((k) => k !== null)) {
+      say = withNumber(say, numbered.reduce((a: number, k) => a + k!, 0), numbered.length === 1);
+    }
     return { say, mood };
   }
+
+  // The next sentence of the story, tacked on where it fits and nobody is having a bad time.
+  function tampa(visit: Visit, say: string, mood: Mood, act: Answer["act"]): string {
+    const next = TAMPA[visit.tampa];
+    if (!next || visit.tampaDay === visit.day || visit.low === visit.day) return say;
+    if (act === "dinner" || mood === "worried" || mood === "soft" || Object.values(LINES).includes(say)) return say;
+    const both = `${say} ${next}`;
+    if (both.length > SPOKEN_ROOM) return say;
+    visit.tampa++;
+    visit.tampaDay = visit.day;
+    return both;
+  }
+
+  const remember = (visit: Visit, say: string) => { visit.said = [...visit.said, say].slice(-6); };
 
   // ---- routes ----
   async function readTalk(req: Request): Promise<{ text: string } | { audio: File }> {
@@ -221,16 +290,27 @@ export function createApp(options: Options = {}) {
 
     // Trouble never goes to the model and never goes on the check.
     const trouble = inTrouble(heard);
-    const answer = trouble ? null : paid ? await think(heard, load(id)) : cannedAnswer(heard, load(id));
+    const earlier = load(id);
+    const low = trouble || isLow(heard) || earlier.low === earlier.day;
+    // Only the real brain can use a fact; his ready lines carry none.
+    const fact = low || !gateway || !paid ? null : factFor(earlier);
+    const napkins: Answer = { act: "chat", lines: [], factor: null, id: null, plate: null, mood: "suspicious", say: LINES.chest };
+    const answer = trouble ? null : asksAboutChest(heard) ? napkins
+      : paid ? await think(heard, earlier, fact, low) : cannedAnswer(heard, earlier);
 
     // Loaded again after the waiting, so a turn that finished meanwhile is kept.
     const visit = load(id);
     const result = answer ? apply(visit, answer, heard) : { say: LINES.starving, mood: "soft" as Mood };
     visit.mood = result.mood;
-    store.save(id, visit);
-    const line = voiceLine(result.say, result.mood);
+    visit.turns++;
+    if (low) visit.low = visit.day;
+    let line = voiceLine(result.say, result.mood);
+    // A turn that carried a fact carries no story.
+    if (answer && !fact) line = voiceLine(tampa(visit, line.shown, result.mood, answer.act), result.mood);
     // The trouble line is said whole: it is fixed, and the part about trusting somebody must not be cut.
     const shown = trouble ? LINES.starving : line.shown;
+    remember(visit, shown);
+    store.save(id, visit);
     const mp3 = paid ? await speech(line.spoken) : null;
     return { heard, say: shown, speech: mp3, mood: result.mood, state: stateOf(id, visit) };
   }
@@ -250,9 +330,10 @@ export function createApp(options: Options = {}) {
   async function call(id: string, visit: Visit, kind: "missed" | "dinner") {
     const out = ring(kind, visit, minutesNow(visit));
     visit.mood = out.mood;
+    const line = voiceLine(out.say, out.mood);
+    remember(visit, line.shown);
     store.save(id, visit); // marked as made before any waiting, so it is not made twice
     const paid = caps.take(id, now());
-    const line = voiceLine(out.say, out.mood);
     const mp3 = paid ? await speech(line.spoken) : null;
     return { kind, say: line.shown, speech: mp3, mood: out.mood, state: stateOf(id, visit) };
   }
@@ -263,7 +344,7 @@ export function createApp(options: Options = {}) {
     let dinner = 0;
     for (const id of store.ids()) {
       try {
-        const visit = load(id);
+        const visit = load(id, false);
         if (visit.dinner || dueCall(visit, minutesNow(visit)) !== "dinner") continue;
         visit.dinner = chooseDinner(visit, minutesNow(visit));
         if (!visit.dinner) continue;
@@ -305,7 +386,7 @@ export function createApp(options: Options = {}) {
 
   async function api(req: Request, path: string, id: string): Promise<unknown> {
     const route = `${req.method} ${path}`;
-    if (route === "GET /api/state") return stateOf(id, load(id));
+    if (route === "GET /api/state") return counter(id, load(id));
     if (route === "POST /api/talk") return talk(req, id);
     if (route === "POST /api/bell") return bell(req, id);
     if (route === "GET /api/bell") {
@@ -323,6 +404,7 @@ export function createApp(options: Options = {}) {
       const visit = load(id);
       visit.profile = profile;
       visit.day = local(visit).day;
+      visit.visited = visit.day; // a new time zone is not a new visit
       const seeded = visit.nahs.some((n) => n.seeded);
       seedMemory(visit);
       const d = visit.dinner;
@@ -354,6 +436,7 @@ export function createApp(options: Options = {}) {
     const sent = req.headers.get("cookie")?.match(/(?:^|;\s*)billy=([0-9a-f-]{36})/)?.[1];
     const known = sent && store.load(sent) ? sent : null;
     const id = known ?? store.create(now());
+    store.touch(id, now());
     let response: Response;
     try {
       response = Response.json(await api(req, url.pathname, id));
@@ -362,10 +445,9 @@ export function createApp(options: Options = {}) {
       const r = error instanceof Refusal ? error : new Refusal(502, "kitchen failed", LINES.broken);
       response = Response.json({ error: r.code, say: r.say }, { status: r.status });
     }
-    if (!known) {
-      const secure = url.protocol === "https:" || req.headers.get("x-forwarded-proto") === "https";
-      response.headers.set("set-cookie", `${COOKIE}=${id}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800${secure ? "; Secure" : ""}`);
-    }
+    // Sent every time, so the cookie lasts as long as the row does.
+    const secure = url.protocol === "https:" || req.headers.get("x-forwarded-proto") === "https";
+    response.headers.set("set-cookie", `${COOKIE}=${id}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${VISITOR_DAYS * 86400}${secure ? "; Secure" : ""}`);
     response.headers.set("cache-control", "no-store");
     return response;
   }
