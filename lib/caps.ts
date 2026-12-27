@@ -25,11 +25,14 @@ export function openCaps(store: Store, budget: number) {
   const affords = (usd: number) => spent() + usd <= budget;
   const add = (usd: number) => db.run("UPDATE spend SET usd = usd + ?", [usd]);
 
+  // A turn counted this week, or a first turn on record: not a newcomer.
+  const isKnown = (visitor: string) =>
+    db.query("SELECT 1 FROM firsts WHERE visitor = ? UNION SELECT 1 FROM turns WHERE visitor = ?").get(visitor, visitor) !== null;
+
   function open(visitor: string, now: number) {
     const mine = db.query("SELECT n FROM turns WHERE day = ? AND visitor = ?").get(day(now), visitor) as { n: number } | null;
     const all = db.query("SELECT COALESCE(SUM(n), 0) AS n FROM turns WHERE day = ?").get(day(now)) as { n: number };
-    const known = db.query("SELECT 1 FROM firsts WHERE visitor = ?").get(visitor);
-    const fresh = known ? 0 : (db.query("SELECT COUNT(*) AS n FROM firsts WHERE hour = ?").get(hour(now)) as { n: number }).n;
+    const fresh = isKnown(visitor) ? 0 : (db.query("SELECT COUNT(*) AS n FROM firsts WHERE hour = ?").get(hour(now)) as { n: number }).n;
     return (mine?.n ?? 0) < PER_VISITOR && all.n < PER_DAY && fresh < NEW_PER_HOUR && affords(WORST_TURN);
   }
 
@@ -38,8 +41,9 @@ export function openCaps(store: Store, budget: number) {
     // Counted before any call goes out, so requests in flight cannot overrun the cap.
     take(visitor: string, now: number): boolean {
       if (!open(visitor, now)) return false;
+      const known = isKnown(visitor);
       db.run("INSERT INTO turns VALUES (?, ?, 1) ON CONFLICT (day, visitor) DO UPDATE SET n = n + 1", [day(now), visitor]);
-      db.run("INSERT OR IGNORE INTO firsts VALUES (?, ?)", [visitor, hour(now)]);
+      if (!known) db.run("INSERT OR IGNORE INTO firsts VALUES (?, ?)", [visitor, hour(now)]);
       return true;
     },
     // Held before every paid call, so a call that dies without reporting is still counted.

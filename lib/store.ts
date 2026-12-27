@@ -41,7 +41,8 @@ export type Visit = {
   undo: Line[] | null; // the check as it was before the last tap
 };
 
-const KEEP_MS = 7 * 86400_000; // voice files and counters
+export const KEEP_DAYS = 7; // voice files and counters
+const KEEP_MS = KEEP_DAYS * 86400_000;
 export const VISITOR_DAYS = 30; // a visitor's row, counted from the last visit
 export const blankVisit = (): Visit => ({
   profile: null, day: "", jump: null, mood: "opening", lines: [], nextId: 1, dinner: null, nahs: [], rang: {},
@@ -50,10 +51,15 @@ export const blankVisit = (): Visit => ({
 
 export function openStore(path: string) {
   const db = new Database(path, { create: true });
+  db.run("PRAGMA secure_delete = ON"); // erased means overwritten, not only unlisted
+  // Voice lines saved before they had an owner cannot be told apart: dropped, once.
+  const columns = db.query("PRAGMA table_info(voice)").all() as { name: string }[];
+  if (columns.length && !columns.some((c) => c.name === "visitor")) db.run("DROP TABLE voice");
   db.run("CREATE TABLE IF NOT EXISTS visitors (id TEXT PRIMARY KEY, created INTEGER, data TEXT)");
   db.run("CREATE TABLE IF NOT EXISTS turns (day TEXT, visitor TEXT, n INTEGER, PRIMARY KEY (day, visitor))");
   db.run("CREATE TABLE IF NOT EXISTS spend (id INTEGER PRIMARY KEY CHECK (id = 1), usd REAL)");
-  db.run("CREATE TABLE IF NOT EXISTS voice (key TEXT PRIMARY KEY, created INTEGER, mp3 TEXT)");
+  // visitor '' marks a fixed line from the code, the only kind anybody else may hear from the file.
+  db.run("CREATE TABLE IF NOT EXISTS voice (visitor TEXT, key TEXT, created INTEGER, mp3 TEXT, PRIMARY KEY (visitor, key))");
   db.run("CREATE TABLE IF NOT EXISTS firsts (visitor TEXT PRIMARY KEY, hour TEXT)");
   // Its own table, so rows from before it need no change: without an entry, the day they were made counts.
   db.run("CREATE TABLE IF NOT EXISTS seen (visitor TEXT PRIMARY KEY, at INTEGER)");
@@ -64,15 +70,14 @@ export function openStore(path: string) {
     purge(now: number) {
       db.run("DELETE FROM visitors WHERE COALESCE((SELECT at FROM seen WHERE visitor = id), created) <= ?", [now - VISITOR_DAYS * 86400_000]);
       db.run("DELETE FROM seen WHERE visitor NOT IN (SELECT id FROM visitors)");
-      db.run("DELETE FROM voice WHERE created <= ?", [now - KEEP_MS]);
+      db.run("DELETE FROM voice WHERE created <= ? OR (visitor != '' AND visitor NOT IN (SELECT id FROM visitors))", [now - KEEP_MS]);
       db.run("DELETE FROM turns WHERE day < ?", [new Date(now - KEEP_MS).toISOString().slice(0, 10)]);
       db.run("DELETE FROM firsts WHERE hour < ?", [new Date(now - KEEP_MS).toISOString().slice(0, 13)]);
     },
     ids(): string[] {
       return (db.query("SELECT id FROM visitors").all() as { id: string }[]).map((r) => r.id);
     },
-    create(now: number): string {
-      const id = crypto.randomUUID();
+    create(now: number, id: string = crypto.randomUUID()): string {
       db.run("INSERT INTO visitors VALUES (?, ?, ?)", [id, now, JSON.stringify(blankVisit())]);
       return id;
     },
@@ -86,12 +91,28 @@ export function openStore(path: string) {
     save(id: string, visit: Visit) {
       db.run("UPDATE visitors SET data = ? WHERE id = ?", [JSON.stringify(visit), id]);
     },
-    voice(key: string): string | null {
-      return (db.query("SELECT mp3 FROM voice WHERE key = ?").get(key) as { mp3: string } | null)?.mp3 ?? null;
+    voice(visitor: string, key: string): string | null {
+      return (db.query("SELECT mp3 FROM voice WHERE visitor = ? AND key = ?").get(visitor, key) as { mp3: string } | null)?.mp3 ?? null;
     },
-    keepVoice(key: string, now: number, mp3: string) {
-      db.run("INSERT OR REPLACE INTO voice VALUES (?, ?, ?)", [key, now, mp3]);
+    // Nothing is saved for a visitor who is no longer there.
+    keepVoice(visitor: string, key: string, now: number, mp3: string) {
+      if (visitor && !db.query("SELECT 1 FROM visitors WHERE id = ?").get(visitor)) return;
+      db.run("INSERT OR REPLACE INTO voice VALUES (?, ?, ?, ?)", [visitor, key, now, mp3]);
     },
+    counted(id: string): boolean {
+      return db.query("SELECT 1 FROM turns WHERE visitor = ?").get(id) !== null;
+    },
+    // Everything of theirs goes. Only the bare turn counts stay, moved to a new random id so the
+    // spending cap holds; anything still being cooked for the old id finds nobody to write to.
+    wipe: db.transaction((id: string): string => {
+      const next = crypto.randomUUID();
+      db.run("UPDATE turns SET visitor = ? WHERE visitor = ?", [next, id]);
+      db.run("UPDATE firsts SET visitor = ? WHERE visitor = ?", [`wiped ${crypto.randomUUID()}`, id]); // still counts as one newcomer that hour
+      db.run("DELETE FROM visitors WHERE id = ?", [id]);
+      db.run("DELETE FROM seen WHERE visitor = ?", [id]);
+      db.run("DELETE FROM voice WHERE visitor = ?", [id]);
+      return next;
+    }),
   };
 }
 export type Store = ReturnType<typeof openStore>;
