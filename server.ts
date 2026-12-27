@@ -27,6 +27,9 @@ const KEPT_DAYS = 400;
 const HEARD = 1000;
 const RULE_CHARS = 300;
 
+// Yesterday again, said by itself: anything more is food, and goes to the kitchen.
+const USUAL = /^(?:(?:oh|um|uh|hey|billy|just|gimme|give me|i'?ll (?:have|take)|i'?m (?:having|eating)|i had)[\s,]+)*(?:(?:the )?same(?: thing)? (?:as )?(?:i (?:had|ate) )?yesterday|yesterday'?s again|(?:the|my) usual)(?:[\s,]+(?:please|billy|again|today))*[.!]*$/i;
+
 class Refusal extends Error {
   constructor(public status: number, public code: string, public say: string) { super(code); }
 }
@@ -88,7 +91,7 @@ export function createApp(options: Options = {}) {
     }
     if (visit.day !== day) {
       putAway(visit);
-      if (visit.day) Object.assign(visit, { lines: [], dinner: null, jump: null, mood: "opening", rang: {}, fridge: false });
+      if (visit.day) Object.assign(visit, { lines: [], dinner: null, jump: null, mood: "opening", rang: {}, fridge: false, undo: null });
       visit.day = day;
       changed = true;
     }
@@ -126,6 +129,7 @@ export function createApp(options: Options = {}) {
       canTalk: caps.open(id, now()),
       days: visit.days,
       fridge: visit.fridge,
+      canUndo: !!visit.undo,
       yesterday: visit.past.find((d) => d.date === before) ?? null,
       chest: null as null | { days: Visit["past"] },
     };
@@ -363,8 +367,54 @@ export function createApp(options: Options = {}) {
     return { text };
   }
 
+  const yesterdayOf = (id: string, visit: Visit) => stateOf(id, visit).yesterday?.lines ?? [];
+
+  // What a tap or a fixed line answers with: nothing is bought for it.
+  function reply(id: string, visit: Visit, say: string, mood: Mood, more: object = {}) {
+    Object.assign(visit, { mood });
+    store.save(id, visit);
+    return { say, speech: null, mood, state: stateOf(id, visit), ...more };
+  }
+
+  function usual(id: string, heard: string) {
+    const visit = load(id);
+    return yesterdayOf(id, visit).length
+      ? { heard, ...reply(id, visit, LINES.usual, "taking", { open: "copy" }) }
+      : { heard, ...reply(id, visit, LINES.noYesterday, "suspicious") };
+  }
+
+  // The check as it stands, kept for one undo.
+  const keepUndo = (visit: Visit) => { visit.undo = visit.lines.map((l) => ({ ...l })); };
+
+  async function copy(req: Request, id: string) {
+    const body = (await req.json().catch(() => null)) as { ids?: unknown } | null;
+    const ids = Array.isArray(body?.ids) ? body.ids : [];
+    const visit = load(id);
+    const old = yesterdayOf(id, visit);
+    if (!old.length) return reply(id, visit, LINES.noYesterday, "suspicious");
+    const date = visit.past.find((d) => d.lines === old)?.date ?? "";
+    // Each line once, however often the button is tapped.
+    const there = new Set(visit.lines.map((l) => l.copyOf));
+    const fresh = old.filter((l) => ids.includes(l.id) && !there.has(`${date}:${l.id}`));
+    if (!fresh.length) return reply(id, visit, LINES.nothingPicked, "suspicious");
+    keepUndo(visit);
+    for (const { table: _, ...l } of fresh) {
+      visit.lines.push({ ...l, id: visit.nextId++, at: clockOf(visit), was: null, copyOf: `${date}:${l.id}` });
+    }
+    return reply(id, visit, LINES.copied, "taking");
+  }
+
+  function undo(id: string) {
+    const visit = load(id);
+    if (!visit.undo) return reply(id, visit, LINES.nothingToUndo, "suspicious");
+    visit.lines = visit.undo;
+    visit.undo = null;
+    return reply(id, visit, LINES.undone, "taking");
+  }
+
   async function talk(req: Request, id: string) {
     const input = await readTalk(req);
+    if ("text" in input && USUAL.test(input.text)) return usual(id, input.text);
     const paid = caps.take(id, now());
     let heard: string;
     const held = MAX_SECONDS * USD_PER_SECOND;
@@ -382,6 +432,8 @@ export function createApp(options: Options = {}) {
       heard = out.text.slice(0, HEARD);
     }
 
+    if (USUAL.test(heard)) return usual(id, heard);
+
     // Trouble never goes to the model and never goes on the check.
     const trouble = inTrouble(heard);
     const earlier = load(id);
@@ -396,9 +448,12 @@ export function createApp(options: Options = {}) {
 
     // Loaded again after the waiting, so a turn that finished meanwhile is kept.
     const visit = load(id);
+    const had = JSON.stringify(visit.lines);
     const result = cold ?? (answer ? apply(visit, answer, heard, low) : { say: LINES.starving, mood: "soft" as Mood });
     if (cold?.line) visit.lines.push({ id: visit.nextId++, at: clockOf(visit), was: null, who: visit.profile?.name || "you", ...cold.line });
     visit.fridge = cold?.waiting ?? false;
+    // Something new on the check: an undo from before it would take that away too.
+    if (JSON.stringify(visit.lines) !== had) visit.undo = null;
     visit.mood = result.mood;
     visit.turns++;
     if (low) visit.low = visit.day;
@@ -485,6 +540,8 @@ export function createApp(options: Options = {}) {
     const route = `${req.method} ${path}`;
     if (route === "GET /api/state") return counter(id, load(id));
     if (route === "POST /api/talk") return talk(req, id);
+    if (route === "POST /api/copy") return copy(req, id);
+    if (route === "POST /api/undo") return undo(id);
     if (route === "POST /api/chest/seen") {
       const visit = load(id);
       if (chestDue(visit)) {

@@ -7,7 +7,9 @@ const fresh = () => ({
   profile: null as any, clock: clockNow(), mood: "opening",
   check: { lines: [] as any[], totals: { kcal: 0, protein: 0, carbs: 0, fat: 0 } },
   dinner: null as any, canTalk: true,
-  days: 1, yesterday: null as any, chest: null as any,
+  days: 1, chest: null as any, canUndo: false,
+  // MOCK_YESTERDAY=1: there is a check from yesterday to copy.
+  yesterday: (process.env.MOCK_YESTERDAY === "1" ? { date: "2026-12-26", lines: [{ id: 90, at: "12:30", who: "You", what: "grilled cheese", kcal: 400, was: null, protein: 15, carbs: 35, fat: 20 }] } : null) as any,
 });
 // MOCK_CHEST=1: the chest comes with the next state, once.
 let chestDue = process.env.MOCK_CHEST === "1";
@@ -17,6 +19,7 @@ const OLD_CHECKS = Array.from({ length: 7 }, (_, i) => ({
 }));
 let state = fresh();
 let waiting: any = null;
+let before: any[] | null = null; // the check before the last tap
 
 function total() {
   const t = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
@@ -68,6 +71,12 @@ function ring(at: string) {
   return { kind: "dinner", say: "Four o'clock! Soup. Get the bread outta the icebox.", speech: murmur(), mood: state.mood, state };
 }
 
+function changed(say: string) {
+  total();
+  state.canUndo = !!before;
+  return Response.json({ say, speech: null, mood: "taking", state });
+}
+
 export async function handle(req: Request): Promise<Response> {
   const { pathname } = new URL(req.url);
   const route = `${req.method} ${pathname}`;
@@ -78,6 +87,17 @@ export async function handle(req: Request): Promise<Response> {
   if (route === "POST /api/chest/seen") { chestDue = false; return Response.json(state); }
   if (route === "POST /api/reset") { state = fresh(); waiting = null; return Response.json(state); }
   if (route === "POST /api/profile") { state.profile = (await req.json()).profile; return Response.json(state); }
+  if (route === "POST /api/copy") {
+    const { ids } = await req.json();
+    before = structuredClone(state.check.lines);
+    for (const l of state.yesterday?.lines ?? []) if (ids.includes(l.id)) state.check.lines.push({ ...l, id: state.check.lines.length + 100 });
+    return changed("Carbon copy. It's on your check.");
+  }
+  if (route === "POST /api/undo") {
+    if (before) state.check.lines = before;
+    before = null;
+    return changed("Put it back how it was.");
+  }
   if (route === "POST /api/bell") return Response.json(ring((await req.json()).at ?? clockNow()));
   if (route === "GET /api/bell") { const b = waiting; waiting = null; return Response.json(b); }
   if (route === "POST /api/talk") {

@@ -1,6 +1,6 @@
 // The counter: hold and talk, or type. Ties Billy (billy.js) and setup (setup.js) to the server.
 // Both of those may be missing; the counter works without them.
-import { checkModel, checkHTML, dinnerHTML, chestHTML, SAMPLE } from "./check.js";
+import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, SAMPLE } from "./check.js";
 
 export const MAX_MS = 14500; // the server refuses more than 15 s
 const MIN_MS = 350;
@@ -59,6 +59,7 @@ async function boot() {
     form: $("gc-form"), input: $("gc-input"), send: $("gc-send"), lunch: $("gc-lunch"), four: $("gc-four"),
     table: $("gc-table"), overlay: $("gc-setup"), host: $("gc-setup-host"), skip: $("gc-skip"), brass: $("gc-brass"),
     chest: $("gc-chest"), fridge: $("gc-fridge"),
+    carbon: $("gc-carbon"), undo: $("gc-undo"), sheet: $("gc-sheet"), card: $("gc-card"),
     stage: $("gc-stage"), ding: $("gc-ding"), bug: $("gc-bug"), sign: document.querySelector(".gc-sign"),
   };
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -263,6 +264,8 @@ async function boot() {
     el.clock.textContent = clockLabel(next.clock);
     el.input.placeholder = hintFor(next);
     el.table.hidden = !setup;
+    el.carbon.hidden = !next.yesterday?.lines?.length;
+    el.undo.hidden = !next.canUndo;
     billy.setPencil?.(pencilFor(next.days));
     setMood(mood || next.mood);
     paintHold();
@@ -368,7 +371,7 @@ async function boot() {
   function setBusy(on) {
     busy = on;
     document.body.classList.toggle("gc-busy", on);
-    for (const b of [el.send, el.lunch, el.four, el.table, el.fridge]) b.disabled = on;
+    for (const b of [el.send, el.lunch, el.four, el.table, el.fridge, el.carbon, el.undo]) b.disabled = on;
     paintHold();
   }
   /** One request at a time: a double tap never writes a line twice. */
@@ -394,6 +397,7 @@ async function boot() {
     const out = await api("/api/talk", options);
     apply(out.state, out.mood);
     show(out.say, out.speech, out.heard);
+    if (out.open === "copy") openCopy();
     // A dinner named before he ever asked: ask now, and the server drops it if it is not safe.
     if (out.state.dinner && !out.state.profile) setTimeout(() => askAllergies(), 900);
   }
@@ -402,6 +406,47 @@ async function boot() {
     play("hat", "ring");
     show(bell.say, bell.speech);
   }
+
+  /* ---------- the sheet: it grows from whatever was tapped ---------- */
+  let back = null; // where the finger was, to hand focus back
+  function closeSheet() {
+    if (el.sheet.hidden) return;
+    el.sheet.hidden = true;
+    el.card.replaceChildren();
+    back?.focus?.({ preventScroll: true });
+  }
+  function openSheet(html, from) {
+    hush();
+    back = from ?? null;
+    el.card.innerHTML = html;
+    el.sheet.hidden = false;
+    const card = el.card.getBoundingClientRect();
+    const tapped = from?.getBoundingClientRect();
+    el.card.style.transformOrigin = tapped ? `50% ${Math.round(tapped.top + tapped.height / 2 - card.top)}px` : "50% 100%";
+    el.card.querySelector("button, input")?.focus({ preventScroll: true });
+  }
+  /** A tap that changes the check: the server answers with the words and the check. */
+  function change(path, body, pending) {
+    if (busy) return false;
+    unlock();
+    closeSheet();
+    return order(async () => {
+      if (pending) show(pending);
+      const out = await post(path, body);
+      apply(out.state, out.mood);
+      show(out.say, out.speech);
+    });
+  }
+  const openCopy = () => state?.yesterday?.lines?.length && openSheet(copySheetHTML(state.yesterday), el.carbon);
+  el.carbon.addEventListener("click", openCopy);
+  el.undo.addEventListener("click", () => change("/api/undo"));
+  el.sheet.addEventListener("click", (e) => {
+    if (e.target === el.sheet) return closeSheet();
+    const what = e.target.closest("[data-do]")?.dataset.do;
+    if (what === "close") closeSheet();
+    if (what === "copy") change("/api/copy", { ids: [...el.card.querySelectorAll("input:checked")].map((i) => Number(i.value)) });
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
 
   /* ---------- typing ---------- */
   const DRAFT = "gc-draft";

@@ -10,7 +10,7 @@ describe("the check", () => {
       profile: null, clock: "12:00", mood: "opening",
       check: { lines: [], totals: { kcal: 0, protein: 0, carbs: 0, fat: 0 } },
       dinner: null, canTalk: true,
-      days: 1, yesterday: null, chest: null, fridge: false,
+      days: 1, yesterday: null, chest: null, fridge: false, canUndo: false,
     });
   });
 

@@ -69,6 +69,15 @@ const day = (date) => {
     : new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(d);
 };
 
+/** Yesterday's carbon copy: every line ticked, untick what's different. */
+export function copySheetHTML(yesterday) {
+  const rows = (yesterday?.lines ?? []).map((l) => `<li><label class="gc-tick">
+<input type="checkbox" value="${esc(l.id)}" checked><span>${esc(l.what)}</span><b>${amount(l.kcal)}</b></label></li>`).join("");
+  return `<h2 id="gc-sheet-title">Yesterday's copy</h2><ul class="gc-ticks">${rows}</ul>
+<button type="button" class="gc-big" data-do="copy">Copy it</button>
+<button type="button" class="gc-shut-sheet" data-do="close">Close</button>`;
+}
+
 /** Everything he kept: one little check a day. */
 export function chestHTML(chest) {
   const days = chest?.days ?? [];

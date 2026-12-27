@@ -63,6 +63,16 @@ describe("the allergen at the end of a long name", () => {
     expect((await v.say(what)).body.state.check.lines[0].what).toBe(what);
   });
 
+  test("a copied line keeps the whole name", async () => {
+    const k = kitchen();
+    const v = await table({}, k.app);
+    const said = `${"a very long story about ".repeat(4)}rice with shrimp`;
+    await v.say(said);
+    k.clock.ms += 86400_000;
+    const [old] = (await v.state()).yesterday.lines;
+    expect((await v.post("/api/copy", { ids: [old.id] })).body.state.check.lines[0].what).toEndWith("with shrimp");
+  });
+
   test("shortening for show keeps the word that broke the rule", () => {
     const profile = { ...seat().profile, nevers: [] } as any;
     const short = excerpt(LONG, profile);

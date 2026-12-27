@@ -35,6 +35,12 @@ export const LINES = {
   stillNoNumber: "Noted. That one's still got no number. It's shy.",
   chest: "Napkins. It's napkins. What're you havin'?",
   whatsInThere: "Refrigerator Room. What's in there? Name me three things.",
+  noYesterday: "No yesterday on the spike. Tell me what you're havin'.",
+  usual: "Yesterday's carbon copy. Untick what's different.",
+  copied: "Carbon copy. It's on your check.",
+  nothingPicked: "Nothin' ticked, nothin' copied.",
+  undone: "Put it back how it was. Nobody saw a thing.",
+  nothingToUndo: "Nothin' to take back.",
   emptyFridge: "Empty box with a light in it. Tell me what else you got.",
 };
 
