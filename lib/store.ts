@@ -34,13 +34,14 @@ export type Visit = {
   low: string; // the day they sounded tired, low or in trouble
   tampa: number; // the next sentence of the story
   tampaDay: string;
+  zone: string; // the browser's time zone, until a profile gives its own
 };
 
 const KEEP_MS = 7 * 86400_000; // voice files and counters
 export const VISITOR_DAYS = 30; // a visitor's row, counted from the last visit
 export const blankVisit = (): Visit => ({
   profile: null, day: "", jump: null, mood: "opening", lines: [], nextId: 1, dinner: null, nahs: [], rang: {},
-  past: [], first: "", visited: "", days: 0, chestOpened: false, turns: 0, said: [], low: "", tampa: 0, tampaDay: "",
+  past: [], first: "", visited: "", days: 0, chestOpened: false, turns: 0, said: [], low: "", tampa: 0, tampaDay: "", zone: "",
 });
 
 export function openStore(path: string) {

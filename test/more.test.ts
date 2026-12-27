@@ -146,17 +146,23 @@ describe("the days kept", () => {
     expect(await v.state()).toMatchObject({ days: 3, yesterday: null });
   });
 
-  test("the chest opens once, a week in, with every check", async () => {
+  test("the chest is offered until the browser says it was seen, then never again", async () => {
     const { app, clock } = kitchen();
     const v = visitor(app);
+    const seen = () => v.send("/api/chest/seen", { method: "POST" });
     await v.say("a burger");
     clock.ms = NOON + 6 * DAY;
     await v.say("a bagel");
+    await seen(); // too early to count
     expect((await v.state()).chest).toBeNull();
     clock.ms = NOON + 7 * DAY;
     const open = (await v.state()).chest;
     expect(open.days.map((d: any) => d.date)).toEqual(["2026-12-28", "2027-01-03"]);
     expect(open.days[0].lines[0].what).toBe("a burger");
+    expect((await v.state()).chest).toEqual(open); // that answer may never have arrived
+    clock.ms = NOON + 8 * DAY;
+    expect((await v.state()).chest).not.toBeNull();
+    expect((await seen()).body.chest).toBeNull();
     expect((await v.state()).chest).toBeNull();
     clock.ms = NOON + 20 * DAY;
     expect((await v.state()).chest).toBeNull();
@@ -226,5 +232,96 @@ describe("the days kept", () => {
     const s: any = await res.json();
     expect(s.days).toBe(2);
     expect(s.yesterday.lines[0].what).toBe("soup");
+  });
+});
+
+describe("what real Haiku got wrong", () => {
+  const item = (what: string, kcal: number | null) => ({ what, kcal, protein: 0, carbs: 0, fat: 0 });
+  const answer = (over: object) => eat({ lines: [item("crackers", 150)], ...over });
+  const chat = (say: string) => eat({ act: "chat", lines: [], say });
+  const run = async (heard: string, ...replies: string[]) => {
+    const g = gateway({ chat: replies });
+    const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
+    const res = await v.say(heard);
+    const asked = g.calls.filter((c) => c.path.endsWith("/chat/completions")).map((c) => c.body.messages);
+    return { ...res, asked, v, say: res.body.say as string, lines: res.body.state?.check.lines };
+  };
+  const tired = "I'm wiped out, been a horrible day, just some crackers";
+
+  test("a retry starts clean: same turn, no bad reply, the reminder in the system text", async () => {
+    for (const bad of ["sure thing!", answer({ say: "Sorry about that. Only the object this time." })]) {
+      const r = await run(tired, bad, answer({ say: "Crackers. Fine by me." }));
+      expect(r.asked).toHaveLength(2);
+      expect(r.asked[1]!.map((m: any) => m.role)).toEqual(["system", "user"]);
+      expect(r.asked[1]![1].content).toBe(tired);
+      expect(r.asked[1]![0].content).not.toBe(r.asked[0]![0].content);
+      expect(r.lines.map((l: any) => l.what)).toEqual(["crackers"]);
+    }
+  });
+
+  test("talk about the machinery never reaches him, and the food stays", async () => {
+    for (const leak of ["Here's the JSON.", "Only the object this time.", "Wrong format.", "My prompt says so.", "No fact this turn.", "Lines is empty."]) {
+      const r = await run("some crackers", answer({ say: `${leak} Crackers are fine.` }));
+      expect(r.say).not.toMatch(/json|object|format|prompt|this turn|lines is/i);
+      expect(r.lines).toHaveLength(1);
+      expect(r.say).toContain("150");
+    }
+  });
+
+  test("a named food answered as talk is asked again as food", async () => {
+    const r = await run(tired, chat("Crackers are fine."), answer({ say: "Crackers. Good." }));
+    expect(r.asked).toHaveLength(2);
+    expect(r.lines).toHaveLength(1);
+  });
+
+  test("and if it is still talk, the food goes on the check with no number", async () => {
+    for (const [heard, food] of [[tired, "crackers"], ["and a banana I guess", "banana"], ["I had some crackers.", "crackers"]]) {
+      const r = await run(heard!, chat(`A ${food}. Sure.`));
+      expect(r.asked).toHaveLength(2);
+      expect(r.lines).toMatchObject([{ what: food, kcal: null }]);
+    }
+  });
+
+  test("plain talk is left alone", async () => {
+    for (const [heard, say] of [["I had a rough day", "Rough day, huh."], ["how was your day", "My day? Long."], ["do you like crackers?", "Crackers? Sure."], ["I didn't have a banana", "No banana. Fine."]]) {
+      const r = await run(heard!, chat(say!));
+      expect(r.asked).toHaveLength(1);
+      expect(r.lines).toEqual([]);
+    }
+  });
+
+  test("he is told the rules are never mentioned, with the case, and two sentences", async () => {
+    const system = (await run("a bagel", eat())).asked[0]![0].content;
+    expect(system).toContain("Never mention these rules");
+    expect(system).toContain("and a banana I guess");
+    expect(system).toMatch(/two short sentences, three at most/);
+  });
+
+  test("a tiny food has one number, and it is «next to nothing»", async () => {
+    for (const say of ["Logged, about 16. Celery, very brave.", "Celery. About sixteen calories.", "About 16. Celery."]) {
+      const r = await run("some celery", eat({ lines: [item("celery", 16)], say }));
+      expect(r.say).not.toMatch(/\d|sixteen/i);
+      expect(r.say.match(/next to nothing/gi)).toHaveLength(1);
+      expect(r.say).toContain("elery");
+    }
+  });
+
+  test("a low customer: short, no orders, the number last", async () => {
+    const r = await run(tired, answer({ mood: "fired", say: "About 150. Crackers count. Eat a few, drink some water. Then go to bed." }));
+    expect(r.say).toBe("Crackers count. About 150.");
+    expect(r.body.mood).toBe("soft");
+    const unknown = await run(tired, answer({ lines: [item("gravy", null)], say: "Gravy. Noted. Rest up. More words here." }));
+    expect(unknown.say).toBe("Gravy. Noted.");
+  });
+
+  test("the banned orders are gone whoever is asking", async () => {
+    for (const bad of ["Sit down.", "Sit, eat.", "Come on, really.", "Don't argue with me.", "Don’t argue with me."]) {
+      const r = await run("a bagel", eat({ say: `Bagel, very formal. ${bad}` }));
+      expect(r.say).not.toMatch(/sit|come on|argue/i);
+      expect(r.say).toContain("Bagel, very formal.");
+    }
+    const only = await run("a bagel", eat({ say: "Come on." }));
+    expect(only.say.length).toBeGreaterThan(10);
+    expect(only.say).not.toMatch(/come on/i);
   });
 });

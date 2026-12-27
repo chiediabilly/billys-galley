@@ -336,15 +336,17 @@ async function boot() {
     shut.focus({ preventScroll: true });
     el.chest.scrollTop = 0;
     // He keeps sending it until he hears it was seen. A server without that route answers 404: fine.
-    fetch("/api/chest/seen", { method: "POST" }).catch(() => {});
+    fetch("/api/chest/seen", zoned({ method: "POST" })).catch(() => {});
   }
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !el.chest.hidden) el.chest.querySelector(".gc-shut").click(); });
 
   /* ---------- server ---------- */
+  // Every call says which time zone this is, so his clock is theirs before there is a profile.
+  const zoned = (options = {}) => ({ ...options, headers: { ...options.headers, "x-zone": Intl.DateTimeFormat().resolvedOptions().timeZone || "" } });
   async function api(path, options) {
     let res, data;
     try {
-      res = await fetch(path, options);
+      res = await fetch(path, zoned(options));
       data = await res.json();
     } catch {
       throw { say: "The line to the kitchen is dead. Try that again." };

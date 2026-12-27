@@ -119,7 +119,7 @@ describe("the gateway", () => {
   });
 
   test("a long answer is cut under 160 characters", async () => {
-    const g = gateway({ chat: [eat({ say: "Sit down and eat. ".repeat(30) })] });
+    const g = gateway({ chat: [eat({ say: "Eat the whole thing. ".repeat(30) })] });
     const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
     const { body } = await v.say("a bagel");
     expect(g.calls.at(-1)!.body.input.length).toBeLessThan(160);

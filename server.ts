@@ -1,10 +1,10 @@
 import { join, resolve, sep } from "node:path";
 import { MAX_REPLY_TOKENS, openGateway, type Usage } from "./lib/ai";
 import {
-  LINES, brokenRule, cannedAnswer, foodName, inTrouble, labelled, noZero, onlyPortion, parseAnswer, prompt, roundFood, voiceLine,
+  LINES, VARIANTS, brokenRule, cannedAnswer, foodName, inTrouble, labelled, noZero, onlyPortion, parseAnswer, pick, prompt, roundFood, voiceLine, words,
   type Answer, type Rule,
 } from "./lib/billy";
-import { SPOKEN_ROOM, TAMPA, asksAboutChest, factFor, isLow, withNumber } from "./lib/character";
+import { SPOKEN_ROOM, TAMPA, asksAboutChest, dropBanned, factFor, isLow, leaks, namedFood, soften, withNumber } from "./lib/character";
 import {
   MAX_BYTES, MAX_SECONDS, USD_PER_SECOND, USD_PER_TOKEN_IN, USD_PER_TOKEN_OUT, openCaps, voiceCost,
 } from "./lib/caps";
@@ -27,6 +27,13 @@ class Refusal extends Error {
   constructor(public status: number, public code: string, public say: string) { super(code); }
 }
 
+// A time zone Intl knows, or nothing.
+function knownZone(name: string | null): string {
+  if (!name || name.length >= 60) return "";
+  try { new Intl.DateTimeFormat("en", { timeZone: name }); } catch { return ""; }
+  return name;
+}
+
 export function createApp(options: Options = {}) {
   const env = options.env ?? process.env;
   const now = options.now ?? Date.now;
@@ -41,7 +48,7 @@ export function createApp(options: Options = {}) {
   // ---- time, in the visitor's zone ----
   function local(visit: Visit) {
     const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
-      timeZone: visit.profile?.tz ?? "UTC", year: "numeric", month: "2-digit", day: "2-digit",
+      timeZone: visit.profile?.tz || visit.zone || "UTC", year: "numeric", month: "2-digit", day: "2-digit",
       hour: "2-digit", minute: "2-digit", hourCycle: "h23",
     }).formatToParts(now()).map((p) => [p.type, p.value]));
     return { day: `${parts.year}-${parts.month}-${parts.day}`, minutes: Number(parts.hour) * 60 + Number(parts.minute) };
@@ -89,6 +96,20 @@ export function createApp(options: Options = {}) {
     return visit;
   }
 
+  // A new zone renames today's date and moves nothing: the check is neither dropped nor doubled.
+  function rezone(id: string, zone: string) {
+    let visit = store.load(id) ?? blankVisit();
+    if (visit.zone === zone) return;
+    if (visit.day) visit = load(id, false); // a day already over is put away first
+    visit.zone = zone;
+    if (visit.day) {
+      const { day } = local(visit);
+      if (visit.visited === visit.day) visit.visited = day;
+      visit.day = day;
+    }
+    store.save(id, visit);
+  }
+
   function stateOf(id: string, visit: Visit) {
     const totals = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
     for (const l of visit.lines) {
@@ -105,15 +126,14 @@ export function createApp(options: Options = {}) {
     };
   }
 
-  // The chest opens once, on the first look at the counter a week or more after the first visit.
+  // A week or more after the first visit, and not yet seen by them.
+  const chestDue = (visit: Visit) => !visit.chestOpened && visit.past.length > 0
+    && (Date.parse(visit.day) - Date.parse(visit.first)) / 86400_000 >= CHEST_AFTER_DAYS;
+
+  // The chest is offered on every look at the counter until the browser says it was seen.
   function counter(id: string, visit: Visit) {
     const state = stateOf(id, visit);
-    const age = (Date.parse(visit.day) - Date.parse(visit.first)) / 86400_000;
-    if (!visit.chestOpened && age >= CHEST_AFTER_DAYS && visit.past.length) {
-      visit.chestOpened = true;
-      store.save(id, visit);
-      state.chest = { days: visit.past };
-    }
+    if (chestDue(visit)) state.chest = { days: visit.past };
     return state;
   }
 
@@ -150,37 +170,63 @@ export function createApp(options: Options = {}) {
     return labelled(`No ${plate.slice(0, 30)}: ${why}. ${next}`, visit.profile);
   }
 
+  // Said to the brain only, in its instructions: the customer never hears about any of this.
+  const AGAIN = "Your last reply could not be used. Reply with the one JSON object only. In say, talk only about them and the food, never about how you answer. The customer never hears about this.";
+  const AS_FOOD = "They named something they are eating: act «eat», with a line for it.";
+
+  // The best that can be made of an answer that still is not right: the food stays, the bad words go.
+  function repair(answer: Answer, named: string | null, visit: Visit): Answer {
+    const say = !leaks(answer.say) ? answer.say : answer.act === "chat" && !named ? pick(VARIANTS.chat, visit) : LINES.gotIt;
+    if (!named || answer.act !== "chat") return { ...answer, say };
+    const food = { who: "you", what: named, kcal: null, protein: 0, carbs: 0, fat: 0 };
+    return { ...answer, act: "eat", lines: [food], say };
+  }
+
   async function think(text: string, visit: Visit, fact: string | null, low: boolean): Promise<Answer> {
     if (!gateway) return cannedAnswer(text, visit);
     const story = !low && !fact && visit.tampaDay !== visit.day && visit.tampa < TAMPA.length;
-    const messages = [{ role: "system", content: prompt(visit, clockOf(visit), fact, low, story) }, { role: "user", content: text }];
+    const system = prompt(visit, clockOf(visit), fact, low, story);
+    const food = namedFood(text);
+    let first: Answer | null = null;
+    let missed: string | null = null; // a food they named, that he only talked about
+    let reminder = "";
     for (let attempt = 0; ; attempt++) {
+      // A retry starts clean: the same turn, with no bad reply and no scolding in it.
+      const messages = [{ role: "system", content: reminder + system }, { role: "user", content: text }];
       // Each attempt is held at its worst case: three characters a token in, the whole reply limit out.
       const chars = messages.reduce((n, m) => n + m.content.length, 0);
       const reserved = (chars / 3) * USD_PER_TOKEN_IN + MAX_REPLY_TOKENS * USD_PER_TOKEN_OUT;
-      if (!caps.reserve(reserved)) return cannedAnswer(text, visit);
+      if (!caps.reserve(reserved)) return first ? repair(first, missed, visit) : cannedAnswer(text, visit);
       let reply;
       try {
         reply = await gateway.chat(messages);
       } catch (error) {
         // The brain is down: he still writes, with only the figures he has himself.
         console.error(error);
-        return cannedAnswer(text, visit);
+        return first ? repair(first, missed, visit) : cannedAnswer(text, visit);
       }
       const { text: raw, usage } = reply;
       const cost = reported(usage);
       if (cost !== null) caps.settle(reserved, cost);
+      let answer: Answer;
       try {
-        return parseAnswer(raw);
+        answer = parseAnswer(raw);
       } catch (error) {
-        if (attempt) throw error;
-        messages.push({ role: "assistant", content: raw || "(nothing)" }, { role: "user", content: "That was not the JSON object asked for. Send only the JSON object." });
+        if (!attempt) { reminder = `${AGAIN}\n`; continue; }
+        if (first) return repair(first, missed, visit);
+        throw error;
       }
+      const talkedOnly = answer.act === "chat" && food !== null && words(food).some((w) => words(answer.say).includes(w));
+      if (attempt) return repair(answer, missed ?? (talkedOnly ? food : null), visit);
+      if (!talkedOnly && !leaks(answer.say)) return answer;
+      first = answer;
+      missed = talkedOnly ? food : null;
+      reminder = `${AGAIN}${talkedOnly ? ` ${AS_FOOD}` : ""}\n`;
     }
   }
 
   // ---- what an answer does to the check ----
-  function apply(visit: Visit, answer: Answer, heard: string): { say: string; mood: Mood } {
+  function apply(visit: Visit, answer: Answer, heard: string, low: boolean): { say: string; mood: Mood } {
     const at = clockOf(visit);
     // The customer is always «you», whatever the model calls them; anybody else keeps their name.
     const self = visit.profile?.name || "you";
@@ -188,7 +234,7 @@ export function createApp(options: Options = {}) {
       ...food, what: foodName(food.what, heard), who: /^(the )?(customer|user|speaker|you|me|i)$/i.test(food.who) ? self : food.who,
     });
     let { say, mood } = answer;
-    say = noZero(say);
+    say = dropBanned(noZero(say)) || LINES.gotIt;
 
     // The lines this turn wrote or changed: their number is said out loud.
     let numbered: (number | null)[] = [];
@@ -234,9 +280,12 @@ export function createApp(options: Options = {}) {
       }
     }
     // A figure for only part of it is never said as the whole.
-    if (numbered.length && numbered.every((k) => k !== null)) {
-      say = withNumber(say, numbered.reduce((a: number, k) => a + k!, 0), numbered.length === 1);
-    }
+    const total = numbered.length && numbered.every((k) => k !== null) ? numbered.reduce((a: number, k) => a + k!, 0) : null;
+    // Tired or low: softly. Dinner and its label warning, and the fixed lines, are left whole.
+    if (low && answer.act !== "dinner" && !Object.values(LINES).includes(say)) {
+      say = soften(say, total);
+      mood = "soft";
+    } else if (total !== null) say = withNumber(say, total, numbered.length === 1);
     return { say, mood };
   }
 
@@ -300,7 +349,7 @@ export function createApp(options: Options = {}) {
 
     // Loaded again after the waiting, so a turn that finished meanwhile is kept.
     const visit = load(id);
-    const result = answer ? apply(visit, answer, heard) : { say: LINES.starving, mood: "soft" as Mood };
+    const result = answer ? apply(visit, answer, heard, low) : { say: LINES.starving, mood: "soft" as Mood };
     visit.mood = result.mood;
     visit.turns++;
     if (low) visit.low = visit.day;
@@ -358,7 +407,7 @@ export function createApp(options: Options = {}) {
     return { dinner };
   }
 
-  function cleanProfile(input: unknown): Profile {
+  function cleanProfile(input: unknown, zone: string): Profile {
     const bad = () => new Refusal(400, "bad profile", LINES.badProfile);
     if (!input || typeof input !== "object" || Array.isArray(input)) throw bad();
     const p = input as Record<string, any>;
@@ -372,8 +421,7 @@ export function createApp(options: Options = {}) {
     }));
     const me = people.find((x) => x.kind === "me") ?? { name, kind: "me" as const, nevers: [] };
     const others = people.filter((x) => x !== me).map((x) => (x.kind === "me" ? { ...x, kind: "adult" as const } : x));
-    let tz = text(p.tz) || "UTC";
-    try { new Intl.DateTimeFormat("en", { timeZone: tz }); } catch { tz = "UTC"; }
+    const tz = knownZone(text(p.tz)) || zone || "UTC";
     const hours = Number(p.checkAfterHours);
     return {
       name, table: [me, ...others], plates: list(p.plates), allergies: list(p.allergies), nevers: list(p.nevers),
@@ -388,6 +436,14 @@ export function createApp(options: Options = {}) {
     const route = `${req.method} ${path}`;
     if (route === "GET /api/state") return counter(id, load(id));
     if (route === "POST /api/talk") return talk(req, id);
+    if (route === "POST /api/chest/seen") {
+      const visit = load(id);
+      if (chestDue(visit)) {
+        visit.chestOpened = true;
+        store.save(id, visit);
+      }
+      return stateOf(id, visit);
+    }
     if (route === "POST /api/bell") return bell(req, id);
     if (route === "GET /api/bell") {
       const visit = load(id);
@@ -395,13 +451,13 @@ export function createApp(options: Options = {}) {
       return due ? call(id, visit, due) : null;
     }
     if (route === "POST /api/reset") {
-      store.save(id, blankVisit());
+      store.save(id, { ...blankVisit(), zone: store.load(id)?.zone ?? "" });
       return stateOf(id, load(id));
     }
     if (route === "POST /api/profile") {
       const body = (await req.json().catch(() => null)) as { profile?: unknown } | null;
-      const profile = cleanProfile(body?.profile);
       const visit = load(id);
+      const profile = cleanProfile(body?.profile, visit.zone);
       visit.profile = profile;
       visit.day = local(visit).day;
       visit.visited = visit.day; // a new time zone is not a new visit
@@ -437,6 +493,8 @@ export function createApp(options: Options = {}) {
     const known = sent && store.load(sent) ? sent : null;
     const id = known ?? store.create(now());
     store.touch(id, now());
+    const zone = knownZone(req.headers.get("x-zone"));
+    if (zone) rezone(id, zone);
     let response: Response;
     try {
       response = Response.json(await api(req, url.pathname, id));

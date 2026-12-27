@@ -88,7 +88,7 @@ function fit(say: string, room: number): string {
 
 // The rough number for what just went on the check is always said, and always the check's own.
 export function withNumber(say: string, kcal: number, oneFood = true): string {
-  let out = say.trim();
+  let out = kcal > 0 ? say.trim() : noFigure(say);
   if (kcal > 0 && oneFood) {
     out = out.replace(
       /\b(about|around|roughly) (?:\d[\d,]*|(?:[a-z]+[- ]){0,3}?(?:hundred|thousand)(?: (?:and )?fifty)?)\b(?!\s*(?:g\b|grams?|min|percent|%|o'?clock|years?|pounds?|:))/i,
@@ -99,4 +99,38 @@ export function withNumber(say: string, kcal: number, oneFood = true): string {
   if (said && out.length <= NUMBERED) return out;
   const tail = kcal > 0 ? `About ${kcal}.` : "Next to nothing.";
   return `${fit(out, NUMBERED - tail.length - 1)} ${tail}`;
+}
+
+// ---- what the real brain gets wrong, caught in code ----
+const sentences = (say: string) => (say.match(/[^.!?]+[.!?]*["»”']?/g) ?? []).map((s) => s.trim()).filter(Boolean);
+
+const BANNED = /\bsit down\b|\bsit,? (and )?eat\b|\bcome on\b|\bc['’]mon\b|\bdon['’]?t argue with me\b/i;
+export const dropBanned = (say: string) => sentences(say).filter((s) => !BANNED.test(s)).join(" ");
+
+// Talk about the reply itself instead of the food.
+export const leaks = (say: string) =>
+  /\bjson\b|\bobject\b|\bformat|\bprompt\b|\bthis turn\b|\blines? (is|are|array|field|empty)\b|\b(empty|no) lines\b|\blines?\s*[:=[]|[{}]/i.test(say);
+
+// A food they plainly said they are having, in their own words; null when that is not plain.
+export function namedFood(said: string): string | null {
+  if (/\?|\b(not|didn['’]?t|never)\b/i.test(said)) return null;
+  const m = said.match(/(?:\b(?:had|ate|eating|having|grabbed)\s+(?:(?:just|a|an|some|the|my|two)\s+)+|(?:^|[,.;]\s*)(?:(?:just|and|also|then|oh)\s+)*(?:some|a|an)\s+)([a-z][a-z' -]{1,40}?)(?=\s*(?:[,.;!]|$)|\s+(?:i guess|for|and|with|today|too)\b)/i);
+  const food = m?.[1];
+  if (!food || /\b(day|night|week|morning|shift|time|question|meeting|headache|joke|fight|call|idea|feeling|one|minute|second|break|bit|lot)\b/i.test(food)) return null;
+  return food;
+}
+
+// A tiny food has no figure of its own: «next to nothing» says it.
+export const noFigure = (say: string) =>
+  say
+    .replace(/[,:]?\s*(?:\b(?:about|around|roughly)\s+(?:\d+|(?:[a-z]+[- ])?(?:one|two|three|five|ten|twelve|fifteen|sixteen|twenty|thirty|forty|fifty))(?:\s*(?:calories|cals?|kcal))?|\b\d+\s*(?:calories|cals?|kcal))\b(?!\s*(?:g\b|grams?|min|percent|%|o'?clock|years?|pounds?|:))/gi, "")
+    .replace(/(^|[.!?])\s*[.!?]+/g, "$1").replace(/\s+/g, " ").trim();
+
+const ORDER = /^(?:(?:now|then|and|so|just|please)\s+)?(eat|drink|sit|get|go|take|have|grab|rest|finish|don['’]?t|make|pour|try|put|stay|call|sleep|breathe|come)\b/i;
+const FIGURE = /\d|next to nothing|\b(hundred|thousand)\b/i;
+
+// For somebody tired or low: a sentence or two, no orders, and the number last.
+export function soften(say: string, kcal: number | null): string {
+  const kept = sentences(say).filter((s) => !ORDER.test(s) && !FIGURE.test(s)).slice(0, kcal === null ? 2 : 1).join(" ") || "I got you.";
+  return kcal === null ? kept : `${fit(kept, NUMBERED - 24)} ${kcal > 0 ? `About ${kcal}.` : "Next to nothing."}`;
 }
