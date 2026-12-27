@@ -1,11 +1,12 @@
 // Billy: the cook, drawn in flat SVG, rigged at shoulders and elbows.
-// createBilly(el) -> { setMood(m), setMouth(0..1), act(name) }
+// createBilly(el) -> { setMood(m), setMouth(0..1), setPencil(0..1), act(name) }
+// act("lean") is held until act("rest"); every other act ends by itself.
 
 const INK = '#1b1412', SKIN = '#e9a97d', SHADE = '#c97f58', SHIRT = '#f4ecd9', STRIPE = '#2f4f74';
 const APRON = '#c4432f', APRON_DK = '#9b2f22', HAT = '#fdf8ec', GOLD = '#f2b84b', CHROME = '#c9d3d6';
 
 export const MOODS = ['opening', 'taking', 'suspicious', 'fired', 'worried', 'soft'];
-export const ACTS = ['ring', 'write', 'point', 'wave', 'slam', 'serve'];
+export const ACTS = ['ring', 'write', 'point', 'wave', 'slam', 'serve', 'lean', 'patch', 'hat', 'fan', 'oops', 'duck', 'think', 'tear', 'sing'];
 
 // Arm angles are degrees at shoulder (s) and elbow (e); "tool" is where the spatula points on screen.
 const POSE = {
@@ -59,7 +60,7 @@ function arm(side) {
   const fore = tube('M0 0 L0 58', 26, SKIN)
     + (right ? at(0, 29, anchor) : line('M-6 16 l4 5 M5 24 l3 5 M-4 34 l3 5', 2, SHADE));
   const held = right
-    ? g('by-hand', hand) + g('by-pointhand', `<g transform="rotate(-127)">${pointHand}</g>`) + g('by-pencil', pencil)
+    ? g('by-upright', check) + g('by-hand', hand) + g('by-pointhand', `<g transform="rotate(-127)">${pointHand}</g>`) + g('by-pencil', pencil)
     : g('by-tool', spatula) + g('by-pad', at(0, -8, pad)) + g('by-hand', hand);
   return at(right ? 248 : 112, 238,
     g(`by-j by-${side}s`, upper + at(0, 64, g(`by-j by-${side}e`, fore + at(0, 62, g(`by-j by-${side}h`, held))))));
@@ -70,10 +71,12 @@ const torso = shape('M140 214 C112 218 94 232 94 262 L104 410 L256 410 L266 262 
   + tube('M148 216 L142 266', 8, APRON_DK) + tube('M212 216 L218 266', 8, APRON_DK)
   + shape('M138 260 Q180 266 222 260 L228 326 L250 334 L252 410 L108 410 L110 334 L132 326 Z', APRON)
   + line('M112 336 Q180 348 248 336', 7, APRON_DK)
+  + g('by-stub', shape('M191 332 L201 332 L201 364 L191 364 Z', GOLD, 2.5) + shape('M191 326 L201 326 L201 333 L191 333 Z', '#e8857f', 2.5)
+      + line('M191 336 L201 336', 2.5, CHROME))
   + shape('M148 356 L212 356 L208 388 Q180 396 152 388 Z', APRON_DK, 3.5)
-  + shape('M192 358 L197 340 L204 342 L200 358Z', GOLD, 2.5)
   + `<ellipse cx="157" cy="296" rx="9" ry="6" fill="${APRON_DK}" opacity=".7"/><circle cx="170" cy="305" r="3" fill="${APRON_DK}" opacity=".7"/>`
   + `<ellipse cx="214" cy="373" rx="6" ry="10" fill="#6f2117" opacity=".6"/>`
+  + `<path d="M118 289 q9 -6 13 2 q-2 9 -11 6 q-6 -3 -2 -8Z" fill="#8a6a2e" opacity=".32"/><circle cx="135" cy="300" r="2.5" fill="#8a6a2e" opacity=".32"/>`
   // buttons of the apron straps
   + `<circle cx="143" cy="265" r="5" fill="${GOLD}" stroke="${INK}" stroke-width="2.5"/><circle cx="217" cy="265" r="5" fill="${GOLD}" stroke="${INK}" stroke-width="2.5"/>`;
 
@@ -106,12 +109,16 @@ const head =
   + line('M134 190 l1 3 M145 202 l1 3 M160 209 l0 3 M199 210 l0 3 M215 201 l-1 3 M226 189 l-1 3', 2.5, '#5a3c33')
   // sideburns
   + shape('M123 100 L136 100 L134 136 L122 128 Z', '#4b3028', 3) + shape('M237 100 L224 100 L226 120 L238 116 Z', '#4b3028', 3)
+  // ink shadow under the hat, and an old scar
+  + `<path d="M124 99 Q180 81 236 99 L237 108 Q180 93 123 108 Z" fill="${INK}" opacity=".14"/>`
+  + line('M130 171 L147 182', 3, '#9a4b3b') + line('M134 178 l4 -6 M140 182 l4 -6', 2, '#9a4b3b')
   + g('by-cheeks', `<ellipse cx="139" cy="163" rx="12" ry="7" fill="#e2574a"/><ellipse cx="222" cy="163" rx="12" ry="7" fill="#e2574a"/>`)
   + eye
   // the patch
   + line('M121 104 Q170 108 208 124 M222 142 L239 156', 6)
-  + shape('M190 122 Q209 112 228 124 Q228 150 210 152 Q190 148 190 122 Z', INK)
-  + line('M203 128 l10 10 M213 128 l-10 10', 2.5, '#6d625e')
+  + line('M199 134 q10 7 20 0 M205 139 l-2 5 M214 139 l2 5', 3)
+  + g('by-patch', shape('M190 122 Q209 112 228 124 Q228 150 210 152 Q190 148 190 122 Z', INK)
+      + line('M203 128 l10 10 M213 128 l-10 10', 2.5, '#6d625e'))
   + at(153, 111, g('by-brow by-bl', line('M-19 2 Q-2 -7 19 1', 10, '#3a241e')))
   + at(209, 109, g('by-brow by-br', line('M-19 1 Q2 -7 19 2', 10, '#3a241e')))
   + shape('M175 128 C176 146 160 154 165 165 C172 176 199 173 200 162 C201 154 190 150 188 141', '#de9269', 4)
@@ -119,11 +126,12 @@ const head =
       + g('by-open', g('by-jaw', openMouth)))
   + g('by-toothpick', tube('M197 193 L231 206', 2.5, '#e9cf97'))
   // paper hat: skull over two crossed spatulas
-  + shape('M116 101 L131 48 Q156 58 181 37 Q206 58 229 46 L244 101 Q180 82 116 101 Z', HAT)
+  + g('by-hat', shape('M116 101 L131 48 Q156 58 181 37 Q206 58 229 46 L244 101 Q180 82 116 101 Z', HAT)
   + line('M123 82 Q180 66 237 81', 7, APRON)
   + at(180, 57, line('M-13 9 L13 -7 M13 9 L-13 -7', 3.5)
       + `<circle cy="-2" r="8" fill="${HAT}" stroke="${INK}" stroke-width="3"/><rect x="-4" y="3" width="8" height="6" rx="1.5" fill="${HAT}" stroke="${INK}" stroke-width="2.5"/>`
-      + `<circle cx="-3" cy="-2" r="2" fill="${INK}"/><circle cx="3" cy="-2" r="2" fill="${INK}"/>`);
+      + `<circle cx="-3" cy="-2" r="2" fill="${INK}"/><circle cx="3" cy="-2" r="2" fill="${INK}"/>`)
+    + `<ellipse cx="217" cy="66" rx="7" ry="5" fill="#8a6a2e" opacity=".28"/>`);
 
 const puff = 'M-12 6 C-22 4 -20 -10 -9 -8 C-8 -20 10 -19 10 -7 C21 -8 21 8 10 8 C6 14 -6 14 -12 6 Z';
 const steam = g('by-steam', at(95, 126, g('by-puff', shape(puff, '#eef4f4', 3))) + at(265, 126, g('by-puff by-puff2', shape(puff, '#eef4f4', 3))));
@@ -144,12 +152,23 @@ const plate = g('by-prop by-plate', g('by-dish',
 
 const impact = g('by-impact', line('M250 392 l-30 -12 M262 374 l-18 -22 M318 374 l18 -22 M330 392 l26 -12', 6, GOLD));
 
+const half = (d, lines) => shape(d, '#fbf1d3', 3) + line(lines, 2, '#4f9a72');
+const check = g('by-check', g('by-checkbot', half('M-22 -34 L-13 -29 L-5 -35 L4 -29 L13 -35 L22 -31 L22 6 L-22 6 Z', 'M-15 -20 L15 -20 M-15 -9 L15 -9'))
+  + g('by-checktop', half('M-22 -68 L22 -68 L22 -31 L13 -35 L4 -29 L-5 -35 L-13 -29 L-22 -34 Z', 'M-15 -56 L15 -56 M-15 -45 L15 -45')));
+
+const note = 'M0 0 L0 -30 Q14 -26 14 -12 M0 0 a8 6 0 1 1 -1 -1';
+const notes = g('by-note by-note1', at(70, 120, line(note, 9) + line(note, 4, GOLD)))
+  + g('by-note by-note2', at(292, 100, line(note, 9) + line(note, 4, '#9fd8ee')));
+const huff = g('by-huff', line('M163 188 q-12 -34 -4 -72 M180 182 q6 -34 -2 -74 M197 188 q14 -34 6 -72', 5, '#eef4f4'));
+
+let uid = 0;
 const SVG = `<svg class="by-svg" viewBox="0 0 360 400" role="img" aria-label="Billy">
-${g('by-all', g('by-breath', g('by-body', torso
+<defs><clipPath class="by-counter"><rect x="-200" y="-300" width="760" height="712"/></clipPath></defs>
+${g('by-under', g('by-all', g('by-breath', g('by-body', torso
   + shape('M156 196 L156 224 Q180 240 204 224 L204 196 Z', SHADE)
-  + at(180, 214, g('by-head', at(-180, -214, head + sweat + steam)))
-  + arm('l') + arm('r') + plate)))}
-${bell}${impact}
+  + at(180, 214, g('by-head', at(-180, -214, head + huff + sweat + steam)))
+  + arm('l') + arm('r') + plate))))}
+${bell}${impact}${notes}
 </svg>`;
 
 // Act scripts: [offset, value] per joint. Each one ends back on the mood's own pose.
@@ -193,9 +212,144 @@ const SCRIPTS = {
   },
 };
 
+// The newer acts move the face and body too, so each is built from the pose he is in right now.
+const EASE = 'cubic-bezier(0.77, 0, 0.175, 1)';
+const headAt = (p, x = 0, y = 0, r = 0) => `translate(${p.hx + x}px, ${p.hy + y}px) rotate(${p.head + r}deg)`;
+const browAt = (p, k, y = 0, r = 0) => `translateY(${p[k][1] + y}px) rotate(${p[k][0] + r}deg)`;
+const xy = (x, y) => `translate(${x}px, ${y}px)`;
+const track = (sel, base, beats, prop = 'transform') => [sel, [[0, base], ...beats, [1, base]], prop];
+// opacity that switches on at a and off at b
+const during = (sel, a, b, base = 0, on = 1) => [sel, [[0, base], [a, base], [a + .01, on], [b, on], [b + .01, base], [1, base]], 'opacity'];
+// wear one mouth (or none, with null) from a to b
+const wear = (mood, name, a, b) => [
+  ...MOODS.map((m) => during(`.by-mouth-${m}`, a, b, m === mood ? 1 : 0, m === name ? 1 : 0)),
+  during('.by-toothpick', a, b, ['opening', 'suspicious', 'worried'].includes(mood) ? 1 : 0, 0),
+];
+const jaw = (beats) => track('.by-jaw', 'scale(1, 0.28)', beats.map(([o, x, y]) => [o, `scale(${x}, ${y})`]));
+
+Object.assign(SCRIPTS, {
+  // eyebrow up, a beat later the patch slips
+  patch: (p) => ({
+    ms: 1700,
+    extra: [
+      track('.by-br', browAt(p, 'br'), [[.14, browAt(p, 'br', -17, -9)], [.84, browAt(p, 'br', -17, -9)]]),
+      track('.by-head', headAt(p), [[.16, headAt(p, 0, -2, -4)], [.84, headAt(p, 0, -2, -4)]]),
+      track('.by-patch', 'translateY(0px) rotate(0deg)', [[.38, 'translateY(0px) rotate(0deg)'], [.47, 'translateY(8px) rotate(30deg)'],
+        [.54, 'translateY(6px) rotate(21deg)'], [.6, 'translateY(7px) rotate(26deg)'], [.84, 'translateY(7px) rotate(26deg)']]),
+      track('.by-pupil', xy(0, 0), [[.5, xy(0, 0)], [.56, xy(6, 3)], [.82, xy(6, 3)]]),
+    ],
+    calm: [['.by-patch', 'translateY(7px) rotate(26deg)'], ['.by-br', browAt(p, 'br', -17, -9)]],
+  }),
+  // the bell knocks his hat flat, he blows it straight
+  hat: (p, m) => ({
+    ms: 2100, show: ['bell'],
+    extra: [
+      during('.by-ding', .08, .2),
+      track('.by-hat', 'scale(1, 1)', [[.1, 'scale(1, 1)'], [.17, 'scale(1.3, 0.26)'], [.22, 'scale(1.22, 0.36)'], [.6, 'scale(1.22, 0.34)'],
+        [.7, 'scale(0.9, 1.22)'], [.79, 'scale(1.05, 0.94)'], [.87, 'scale(1, 1)']]),
+      track('.by-pupil', xy(0, 0), [[.24, xy(0, 0)], [.31, xy(1, -6)], [.78, xy(1, -6)]]),
+      track('.by-head', headAt(p), [[.17, headAt(p, 0, 7)], [.42, headAt(p, 0, 3)], [.54, headAt(p, 0, -5)], [.68, headAt(p, 0, -5)]]),
+      ...wear(m, null, .46, .72), during('.by-open', .46, .72),
+      jaw([[.46, .4, .5], [.54, .34, .62], [.66, .34, .62], [.72, .4, .4]]),
+      during('.by-huff', .52, .68),
+      ['.by-huff', [[0, xy(0, 14)], [.52, xy(0, 14)], [.69, xy(0, -16)], [1, xy(0, -16)]], 'transform'],
+    ],
+    calm: [['.by-hat', 'scale(1.22, 0.34)']],
+  }),
+  // fans off his own steam
+  fan: (p, m) => ({
+    ms: 1800, key: { rs: -116, re: -52 },
+    rs: hold(-116, .16, .84), re: flip([-30, -88, -24, -90, -26, -88, -40], .18, .84),
+    extra: [
+      during('.by-steam', .02, .9, m === 'fired' ? 1 : 0),
+      track('.by-puff', xy(0, 0) + ' scale(1)', [[.1, 'translate(0px, -4px) scale(1.15)'], [.3, 'translate(-8px, -14px) scale(1.1)'], [.5, 'translate(-4px, -8px) scale(1.2)'], [.82, 'translate(-26px, -34px) scale(0.6)']]),
+      track('.by-head', headAt(p), [[.18, headAt(p, -8, 0, -8)], [.82, headAt(p, -8, 0, -8)]]),
+      track('.by-lid', `scaleY(${p.lid})`, [[.18, 'scaleY(0.62)'], [.82, 'scaleY(0.62)']]),
+    ],
+  }),
+  // rings the bell by accident, looks for witnesses
+  oops: (p, m) => ({
+    ms: 2500, show: ['bell'], key: { rs: -24, re: 10 },
+    rs: [[.1, -58], [.17, -24], [.24, -24], [.3, -44], [.8, -44]],
+    re: [[.1, -20], [.17, 10], [.24, 10], [.3, 60], [.8, 60]],
+    extra: [
+      during('.by-ding', .17, .27),
+      track('.by-body', `translateY(${p.by}px)`, [[.24, `translateY(${p.by}px)`], [.29, `translateY(${p.by - 8}px)`], [.8, `translateY(${p.by - 8}px)`]]),
+      track('.by-pupil', xy(0, 0), [[.34, xy(0, 0)], [.39, xy(-9, 0)], [.52, xy(-9, 0)], [.58, xy(7, 0)], [.72, xy(7, 0)], [.78, xy(0, 0)]]),
+      track('.by-head', headAt(p), [[.34, headAt(p, 0, 3)], [.41, headAt(p, -7, 3, -7)], [.52, headAt(p, -7, 3, -7)], [.6, headAt(p, 7, 3, 7)], [.72, headAt(p, 7, 3, 7)]]),
+      track('.by-lid', `scaleY(${p.lid})`, [[.19, 'scaleY(0)'], [.8, 'scaleY(0)']]),
+      ...wear(m, 'worried', .2, .84),
+    ],
+  }),
+  // drops behind the counter, eyes come up first
+  duck: (p) => ({
+    ms: 2600, clip: true,
+    extra: [
+      ['.by-all', [[0, xy(0, 0)], [.06, xy(0, -10)], [.17, xy(0, 390)], [.32, xy(0, 390)], [.45, xy(0, 262)], [.74, xy(0, 262)], [.9, xy(0, -8)], [1, xy(0, 0)]], 'transform'],
+      track('.by-pupil', xy(0, 0), [[.48, xy(0, 0)], [.53, xy(-9, 0)], [.6, xy(-9, 0)], [.65, xy(7, 0)], [.72, xy(7, 0)], [.77, xy(0, 0)]]),
+      track('.by-lid', `scaleY(${p.lid})`, [[.45, 'scaleY(0)'], [.74, 'scaleY(0)']]),
+    ],
+    calm: [], fade: true,
+  }),
+  // mouth opens, closes, pulls aside
+  think: (p, m) => ({
+    ms: 2100,
+    extra: [
+      ...wear(m, null, .08, .36), during('.by-open', .08, .36),
+      jaw([[.1, .8, .4], [.2, .85, .75], [.28, .85, .7], [.36, .6, .28]]),
+      ...MOODS.map((k) => during(`.by-mouth-${k}`, .37, .86, k === m ? 1 : 0, k === 'taking' ? 1 : 0)).map(([sel, f]) => [sel,
+        // the first word of the mouth, then the sideways pull, in one opacity track
+        [[0, f[0][1]], [.08, f[0][1]], [.09, 0], [.36, 0], [.37, sel.endsWith('taking') ? 1 : 0], [.86, sel.endsWith('taking') ? 1 : 0], [.87, f[0][1]], [1, f[0][1]]], 'opacity']),
+      during('.by-toothpick', .08, .86, ['opening', 'suspicious', 'worried'].includes(m) ? 1 : 0, 0),
+      track('.by-mouth-taking', 'translate(0px, 0px) rotate(0deg)', [[.36, 'translate(0px, 0px) rotate(0deg)'], [.5, 'translate(17px, -4px) rotate(-12deg)'], [.84, 'translate(17px, -4px) rotate(-12deg)']]),
+      track('.by-pupil', xy(0, 0), [[.3, xy(0, 0)], [.42, xy(7, -5)], [.82, xy(7, -5)]]),
+      track('.by-br', browAt(p, 'br'), [[.42, browAt(p, 'br', -10)], [.82, browAt(p, 'br', -10)]]),
+      track('.by-head', headAt(p), [[.42, headAt(p, 0, 0, 7)], [.82, headAt(p, 0, 0, 7)]]),
+    ],
+    calm: [['.by-pupil', xy(7, -5)]],
+  }),
+  // one-handed check tear
+  tear: (p, m) => ({
+    ms: 1900, show: ['check'], hide: ['hand-r-item'], key: { rs: -30, re: 120 },
+    rs: [[.18, -30], [.42, -22], [.5, -52], [.6, -34], [.84, -34]],
+    re: [[.18, 120], [.42, 126], [.5, 100], [.6, 120], [.84, 120]],
+    upright: -90,
+    extra: [
+      track('.by-checktop', 'translate(0px, 0px) rotate(0deg)', [[.44, 'translate(0px, 0px) rotate(0deg)'], [.55, 'translate(26px, -34px) rotate(34deg)'],
+        [.68, 'translate(52px, -12px) rotate(96deg)'], [.86, 'translate(64px, 120px) rotate(170deg)']]),
+      during('.by-checktop', .78, .98, 1, 0),
+      track('.by-checkbot', 'rotate(0deg)', [[.44, 'rotate(0deg)'], [.52, 'rotate(-14deg)'], [.62, 'rotate(5deg)'], [.72, 'rotate(0deg)']]),
+      track('.by-pupil', xy(0, 0), [[.2, xy(3, 6)], [.46, xy(3, 6)], [.58, xy(0, 0)]]),
+      track('.by-br', browAt(p, 'br'), [[.5, browAt(p, 'br')], [.58, browAt(p, 'br', -12)], [.84, browAt(p, 'br', -12)]]),
+      ...wear(m, 'taking', .46, .86),
+    ],
+  }),
+  // the spatula is the microphone
+  sing: (p, m) => ({
+    ms: 3000, key: { ls: 14, le: -118, rs: -106, re: -44 }, tool: -10,
+    ls: hold(14, .12, .9), le: hold(-118, .12, .9),
+    rs: hold(-106, .12, .9), re: flip([-44, -16, -66, -16, -66, -44], .14, .88),
+    extra: [
+      track('.by-head', headAt(p), [[.2, headAt(p, -5, -3, -10)], [.4, headAt(p, 5, -3, 10)], [.6, headAt(p, -5, -3, -10)], [.8, headAt(p, 5, -3, 10)]]),
+      track('.by-lid', `scaleY(${p.lid})`, [[.14, 'scaleY(0.6)'], [.86, 'scaleY(0.6)']]),
+      ...wear(m, null, .1, .9), during('.by-open', .1, .9),
+      jaw([[.12, .8, 1.05], [.24, .9, .55], [.34, .75, 1.1], [.46, .9, .5], [.58, .72, 1.15], [.68, .9, .6], [.78, .7, 1.2], [.88, .7, 1.2]]),
+      during('.by-note1', .14, .6), during('.by-note2', .42, .9),
+      ['.by-note1', [[0, xy(0, 20)], [.14, xy(0, 20)], [.6, xy(-18, -46)], [1, xy(-18, -46)]], 'transform'],
+      ['.by-note2', [[0, xy(0, 20)], [.42, xy(0, 20)], [.9, xy(20, -46)], [1, xy(20, -46)]], 'transform'],
+    ],
+  }),
+});
+
+// Lean: good ear in, elbow wide, hand cupped. The elbow takes the shorter way from wherever it is.
+const leaning = (p) => ({
+  ...p, rs: -100, re: p.re > 68 ? 248 : -112, hx: 20, hy: p.hy + 3, head: 14, bx: 7,
+  lid: 0, bl: [p.bl[0], p.bl[1] - 7],
+});
+
 const PROPS = {
   bell: '.by-bell', pad: '.by-pad', pencil: '.by-pencil', plate: '.by-plate',
-  pointhand: '.by-pointhand', tool: '.by-tool', 'hand-r': '.by-rh .by-hand',
+  pointhand: '.by-pointhand', tool: '.by-tool', 'hand-r': '.by-rh .by-hand', check: '.by-check',
 };
 
 function linkStyles() {
@@ -209,29 +363,80 @@ export function createBilly(el) {
   el.innerHTML = SVG;
   const svg = el.querySelector('svg');
   const q = (s) => svg.querySelector(s);
-  const jaw = q('.by-jaw'), open = q('.by-open');
+  const all = (s) => svg.querySelectorAll(s);
+  const jawEl = q('.by-jaw'), open = q('.by-open'), under = q('.by-under');
+  const counter = q('.by-counter');
+  counter.id = `by-counter-${++uid}`;
   const still = window.matchMedia('(prefers-reduced-motion: reduce)');
-  let mood = 'opening', running = [];
+  let mood = 'opening', leant = false, running = [], turn = 0;
 
   const rot = (deg) => `rotate(${deg}deg)`;
   const toolAngle = (p) => p.tool - (p.ls + p.le);
+  const pose = () => {
+    const p = { hx: 0, bx: 0, ...POSE[mood] };
+    return leant ? leaning(p) : p;
+  };
 
-  function setMood(m) {
-    if (!POSE[m]) return;
-    mood = m;
-    const p = POSE[m];
-    svg.dataset.mood = m;
-    svg.setAttribute('aria-label', `Billy the cook, ${m === 'taking' ? 'taking your order' : m === 'opening' ? 'behind the counter' : m === 'fired' ? 'fired up' : m}`);
+  function settle() {
+    const p = pose();
     for (const j of ['ls', 'le', 'rs', 're']) q(`.by-${j}`).style.transform = rot(p[j]);
     q('.by-lh').style.transform = rot(0);
     q('.by-tool').style.transform = rot(toolAngle(p));
     // pad stays upright in whatever hand position the pose has
     q('.by-pad').style.transform = rot(-(POSE.taking.ls + POSE.taking.le));
     q('.by-pencil').style.transform = rot(-(POSE.taking.rs + POSE.taking.re) + 46);
-    q('.by-head').style.transform = `translateY(${p.hy}px) rotate(${p.head}deg)`;
-    q('.by-body').style.transform = `translateY(${p.by}px)`;
+    q('.by-head').style.transform = headAt(p);
+    q('.by-body').style.transform = p.bx ? `translate(${p.bx}px, ${p.by}px)` : `translateY(${p.by}px)`;
     q('.by-lid').style.transform = `scaleY(${p.lid})`;
-    for (const k of ['bl', 'br']) q(`.by-${k}`).style.transform = `translateY(${p[k][1]}px) rotate(${p[k][0]}deg)`;
+    for (const k of ['bl', 'br']) q(`.by-${k}`).style.transform = browAt(p, k);
+    svg.toggleAttribute('data-lean', leant);
+  }
+
+  // Stop whatever is moving, remembering where it had got to, so the next move starts from there.
+  function cut() {
+    const was = new Map();
+    for (const a of running) {
+      const node = a.effect?.target;
+      if (!node || was.has(node)) continue;
+      const c = getComputedStyle(node);
+      was.set(node, { transform: c.transform, opacity: c.opacity });
+    }
+    running.forEach((a) => a.cancel());
+    running = [];
+    turn++;
+    return was;
+  }
+  // whatever the next move does not touch eases home
+  function glide(was, taken = new Set()) {
+    if (still.matches) return;
+    for (const [node, v] of was) {
+      for (const prop of ['transform', 'opacity']) {
+        if (taken.has(node) && taken.has(`${prop}:${node.getAttribute('class')}`)) continue;
+        if (!node.animate || (prop === 'transform' && v.transform === 'none')) continue;
+        running.push(node.animate([{ [prop]: v[prop], offset: 0 }], { duration: 200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' }));
+      }
+    }
+  }
+  function finished() {
+    const mine = turn;
+    return Promise.all(running.map((a) => a.finished)).then(
+      () => { if (mine === turn) under.removeAttribute('clip-path'); },
+      () => {},
+    );
+  }
+
+  function setMood(m) {
+    if (!POSE[m]) return;
+    const changed = m !== mood;
+    const was = changed && running.some((a) => a.playState === 'running') ? cut() : null;
+    mood = m;
+    svg.dataset.mood = m;
+    svg.setAttribute('aria-label', `Billy the cook, ${m === 'taking' ? 'taking your order' : m === 'opening' ? 'behind the counter' : m === 'fired' ? 'fired up' : m}`);
+    settle();
+    if (was) {
+      glide(was);
+      finished();
+    }
   }
 
   function setMouth(v) {
@@ -239,52 +444,87 @@ export function createBilly(el) {
     const talking = n > .06;
     svg.classList.toggle('by-talking', talking);
     open.style.opacity = talking ? 1 : 0;
-    jaw.style.transform = `scale(${1 - n * .12}, ${talking ? .28 + n * .87 : .28})`;
+    jawEl.style.transform = `scale(${1 - n * .12}, ${talking ? .28 + n * .87 : .28})`;
   }
 
-  function play(node, frames, ms, easing = 'cubic-bezier(0.77, 0, 0.175, 1)') {
-    if (!node?.animate) return;
-    // easing sits on each keyframe so every beat of the act gets its own push
-    running.push(node.animate(frames.map((f) => ({ easing, ...f })), { duration: ms }));
+  // 1 is a new pencil, 0 is Sunday's stub
+  function setPencil(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return;
+    q('.by-stub').style.transform = `translateY(${(1 - Math.min(1, Math.max(0, n))) * 23}px)`;
   }
 
   function act(name) {
-    const s = SCRIPTS[name];
-    if (!s) return Promise.resolve();
-    running.forEach((a) => a.cancel());
-    running = [];
-    const p = POSE[mood], calm = still.matches;
-    const ms = calm ? 900 : s.ms;
+    if (name === 'rest' || name === 'lean') {
+      const was = cut();
+      leant = name === 'lean';
+      settle();
+      glide(was);
+      const done = finished();
+      return Promise.all([done, new Promise((r) => setTimeout(r, still.matches ? 0 : 280))]).then(() => {});
+    }
+    if (!SCRIPTS[name]) return Promise.resolve();
+    const was = cut();
+    const p = pose(), calm = still.matches;
+    const s = typeof SCRIPTS[name] === 'function' ? SCRIPTS[name](p, mood) : SCRIPTS[name];
+    const key = s.key || {};
+    const ms = calm ? Math.max(900, s.calm ? 1400 : 0) : s.ms;
+    const taken = new Set();
+
+    // Easing sits on each keyframe so every beat of the act gets its own push.
+    function play(sel, frames, easing = EASE) {
+      const prop = 'opacity' in frames[0] ? 'opacity' : 'transform';
+      for (const node of all(sel)) {
+        if (!node.animate) continue;
+        const list = frames.map((f) => ({ easing, ...f }));
+        const from = was.get(node)?.[prop];
+        if (from && from !== 'none' && !calm) list[0] = { ...list[0], offset: 0, [prop]: from };
+        taken.add(node).add(`${prop}:${node.getAttribute('class')}`);
+        running.push(node.animate(list, { duration: ms }));
+      }
+    }
 
     const joints = { ...s };
-    if (calm) for (const [j, v] of Object.entries(s.key)) joints[j] = [[0, v], [1, v]];
+    if (calm) for (const [j, v] of Object.entries(key)) joints[j] = [[0, v], [1, v]];
     for (const j of ['ls', 'le', 'rs', 're']) {
       if (!joints[j]) continue;
       const beats = joints[j].map(([offset, v]) => ({ offset, transform: rot(v) }));
-      play(q(`.by-${j}`), calm ? beats : [{ offset: 0, transform: rot(p[j]) }, ...beats, { offset: 1, transform: rot(p[j]) }], ms);
+      play(`.by-${j}`, calm ? beats : [{ offset: 0, transform: rot(p[j]) }, ...beats, { offset: 1, transform: rot(p[j]) }]);
     }
     // the spatula keeps its own angle on screen while the arm swings
-    if (s.ls) play(q('.by-tool'), [{ transform: rot(toolAngle(p)) }, { offset: .2, transform: rot(-20 - (s.key.ls + s.key.le)) }, { offset: .82, transform: rot(-20 - (s.key.ls + s.key.le)) }, { transform: rot(toolAngle(p)) }], ms);
-    if (s.rh && !calm) play(q('.by-rh'), [{ offset: 0, transform: 'scale(1)' }, ...s.rh.map(([offset, transform]) => ({ offset, transform })), { offset: 1, transform: 'scale(1)' }], ms);
+    if (s.ls) {
+      const t = rot((s.tool ?? -20) - (key.ls + key.le));
+      play('.by-tool', [{ offset: 0, transform: rot(toolAngle(p)) }, { offset: .2, transform: t }, { offset: .82, transform: t }, { offset: 1, transform: rot(toolAngle(p)) }]);
+    }
+    if (s.rh && !calm) play('.by-rh', [{ offset: 0, transform: 'scale(1)' }, ...s.rh.map(([offset, transform]) => ({ offset, transform })), { offset: 1, transform: 'scale(1)' }]);
+    if (s.upright !== undefined) play('.by-upright', [{ transform: rot(s.upright) }, { transform: rot(s.upright) }]);
 
-    const flash = (prop, to) => play(q(PROPS[prop]), [{ offset: 0, opacity: 1 - to }, { offset: .1, opacity: to }, { offset: .9, opacity: to }, { offset: 1, opacity: 1 - to }], ms, 'linear');
+    const flash = (prop, to) => play(PROPS[prop], [{ offset: 0, opacity: 1 - to }, { offset: .1, opacity: to }, { offset: .9, opacity: to }, { offset: 1, opacity: 1 - to }], 'linear');
     // whatever the mood already holds stays put
-    const held = mood === 'taking' ? ['pad', 'pencil'] : [];
+    const held = mood === 'taking' && !leant ? ['pad', 'pencil'] : [];
     const show = (s.show || []).filter((n) => !held.includes(n));
     show.forEach((n) => flash(n, 1));
-    (s.hide || []).forEach((n) => flash(n, 0));
-    if (mood === 'taking' && name !== 'write') {
+    (s.hide || []).forEach((n) => PROPS[n] && flash(n, 0));
+    if (mood === 'taking' && !leant && name !== 'write') {
       flash('pad', 0);
       flash('pencil', 0);
     }
 
-    if (!calm) for (const [sel, frames, prop] of s.extra || []) {
-      play(q(sel), frames.map(([offset, v]) => ({ offset, [prop]: v })), ms, prop === 'opacity' ? 'linear' : undefined);
+    if (s.clip && !calm) under.setAttribute('clip-path', `url(#${counter.id})`);
+    else under.removeAttribute('clip-path');
+    for (const [sel, frames, prop] of s.extra || []) {
+      // reduced motion keeps the fades (mouths, props) and drops the movement
+      if (calm && (prop !== 'opacity' || !s.calm)) continue;
+      play(sel, frames.map(([offset, v]) => ({ offset, [prop]: v })), prop === 'opacity' ? 'linear' : EASE);
     }
-    return Promise.all(running.map((a) => a.finished)).then(() => {}, () => {});
+    if (calm) for (const [sel, v] of s.calm || []) play(sel, [{ transform: v }, { transform: v }]);
+    if (calm && s.fade) play('.by-all', [{ offset: 0, opacity: 1 }, { offset: .3, opacity: 0 }, { offset: .7, opacity: 0 }, { offset: 1, opacity: 1 }], 'linear');
+
+    glide(was, taken);
+    return finished();
   }
 
   setMood(mood);
   setMouth(0);
-  return { setMood, setMouth, act };
+  return { setMood, setMouth, setPencil, act };
 }

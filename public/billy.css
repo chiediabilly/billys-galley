@@ -10,15 +10,21 @@
   user-select: none;
 }
 
-.by-j, .by-head, .by-body, .by-brow, .by-lid, .by-tool { transition: transform 280ms var(--by-out); }
+.by-j, .by-head, .by-body, .by-brow, .by-lid, .by-tool, .by-stub { transition: transform 280ms var(--by-out); }
+.by-patch { transform-origin: 192px 122px; }
+.by-hat { transform-origin: 180px 101px; }
+.by-checktop, .by-checkbot { transform-origin: 0 -32px; }
+.by-puff { transform-origin: 0 0; }
 .by-blink { transform: scaleY(0); animation: by-blink 4.6s linear infinite; }
 .by-breath { animation: by-breathe 3.8s ease-in-out infinite; }
 
 /* things he only holds sometimes */
-.by-prop, .by-pad, .by-pencil, .by-pointhand, .by-ding, .by-impact { opacity: 0; }
+.by-prop, .by-pad, .by-pencil, .by-pointhand, .by-ding, .by-impact, .by-check, .by-note, .by-huff { opacity: 0; }
 .by-dish { transform: translate(180px, 322px); }
 [data-mood="taking"] .by-pad, [data-mood="taking"] .by-pencil { opacity: 1; }
 [data-mood="taking"] .by-tool { opacity: 0; }
+/* the writing hand is busy at his ear */
+[data-lean] .by-pencil { opacity: 0; }
 
 /* face */
 .by-mouth, .by-cheeks, .by-toothpick, .by-sweat, .by-steam { opacity: 0; transition: opacity 160ms ease; }
@@ -59,6 +65,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .by-j, .by-head, .by-body, .by-brow, .by-lid, .by-tool { transition: none; }
+  .by-j, .by-head, .by-body, .by-brow, .by-lid, .by-tool, .by-stub { transition: none; }
   .by-blink, .by-breath, [data-mood] .by-puff, [data-mood="worried"] .by-sweat { animation: none; }
 }
