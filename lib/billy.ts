@@ -50,6 +50,8 @@ export const LINES = {
   nobodyEating: "Nobody's eatin'? Pick somebody.",
   noDinner: "No dinner called yet. Ask me at four.",
   emptyFridge: "Empty box with a light in it. Tell me what else you got.",
+  nothingThere: "Look again. One thing you can see: bread, an egg, a jar.",
+  whichBit: "Which bit goes? Or say take the plate off.",
 };
 
 const round = (n: number, step: number) => Math.round(Math.max(0, n) / step) * step;
@@ -288,6 +290,8 @@ export function prompt(visit: Visit, clock: string, fact: string | null = null, 
     "Never say «next time, cook», and never say old or leftover food is still good, fine or safe.",
     ...(low ? ["They sound tired, hurried or low: drop the act. Quiet and kind, one or two short sentences, no joke, no orders (not even «eat a few, drink some water»)."] : []),
     "Never say a plate is safe, for an allergy or anything else.",
+    "No small orders: never tell them how to eat or to tidy up («eat it slow», «wipe the counter»).",
+    "At a fridge with nothing in it, never ask what they crave or feel like: ask for one thing they can see: bread, an egg, a jar.",
     "Never mention weight, bodies, diets, targets or health claims. Never praise eating little. Too little food worries you as much as too much.",
     "If someone is going hungry on purpose: drop the act, offer food, tell them to talk to somebody they trust.",
     "Answer with ONE JSON object and nothing else:",
@@ -390,7 +394,7 @@ function correction(t: string): number | null {
   return /\btwice\b|\b(it|that|was)\b.*\bdouble\b|^double\b/i.test(t) ? 2 : null;
 }
 
-const CORRECTING = words("like nah no nope the that it was is only just actually honestly really though sorry wait please had have ate eat did didn t not never half of take off remove scratch double twice make i a an some and with my");
+const CORRECTING = words("like nah no nope the that it was is only just actually honestly really though sorry wait please had have ate eat did didn t not never half of take off remove scratch double twice make i a an some and with my whole plate");
 
 // The line they named; null for the last one; -1 when they name something that is not there.
 function named(t: string, lines: Line[]): number | null {

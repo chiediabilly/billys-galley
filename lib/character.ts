@@ -99,7 +99,9 @@ export function withNumber(say: string, kcal: number, oneFood = true): string {
 
 // ---- what the real brain gets wrong, caught in code ----
 const BANNED = /\bnext time,? (you )?cook\b|\b(still|is|are|it['’]s|that['’]s) (good|fine|safe|ok|okay)\b|\bsit down\b|\b(don['’]?t|do not|no need to) (make|turn) (it|that|this|them) (in)?to a meal\b|\b(don['’]?t|do not|no need to) make (it|that|this|them) a meal\b|\b(eat|have|take) (less|fewer)\b|\bgo easy\b|\btake it easy on\b|\bcut (back|down) on\b|\bcut back\b|\bhold back\b|\bdon['’]?t over ?do\b|\bsit,? (and )?eat\b|\bcome on\b|\bc['’]mon\b|\bdon['’]?t argue with me\b/i;
-export const dropBanned = (say: string) => sentences(say).filter((s) => !BANNED.test(s)).join(" ");
+// Small orders, only where a sentence starts with one and says little else.
+const SMALL_ORDER = /^(?:(?:now|and|then|so|just|please)[\s,]+)*(?:(?:eat|drink|enjoy) (?:(?:it|that|this|them) )?(?:slow(?:ly)?|hot|up)\b|chew\b|slow down\b|drink (?:some |your )?water\b|(?:wipe|clean)(?: down| up| off)? (?:the|that|your|this|it)\b|wash (?:the|that|your|up)\b|sit up\b|use a (?:plate|fork|napkin)\b)[^,;]{0,30}$/i;
+export const dropBanned = (say: string) => sentences(say).filter((s) => !BANNED.test(s) && !SMALL_ORDER.test(s)).join(" ");
 
 // Talk about the reply itself instead of the food.
 export const leaks = (say: string) =>
@@ -113,8 +115,14 @@ const WITH_A = new RegExp(`\\bwith (?:a|an|my|the) (?:\\w+ )?${VESSEL} of ${NAME
 const AT_A_PLACE = new RegExp(`\\b(?:having|eating|ate)\\s+${A}(?:${VESSEL} of )?${NAME}`, "i");
 
 // Food so plainly named that it is logged whatever he answers: «with a bowl of…», or eating it somewhere.
+// The whole sentence is «I had a X»: logged whether or not he names it back.
+const JUST_HAD = /^(?:(?:oh|and|so|um|billy)[\s,]+)*i (?:just )?(?:had|ate) (?:a|an|some) ((?:[a-z'-]+)(?: (?!for\b|and\b|with\b|today\b|just\b|too\b)[a-z'-]+){0,2})(?: (?:for (?:breakfast|lunch|dinner|supper)|today|just now|too))?[.!]*$/i;
+const NEVER_EATEN = /\b(argument|shower|thought|cold|flu|accident|appointment|interview|bath|walk|run|look|laugh|cry|problem|question|flight|drive|session|class|test|exam|date|party|visit|great|good|blast|few|baby|feeling|word|seizure|fall|scare|attack|ball|car|dog|cat)\b/i;
+
 export function plainFood(said: string): string | null {
   if (/\?|\b(not|didn['’]?t|never)\b/i.test(said)) return null;
+  const had = said.trim().match(JUST_HAD)?.[1];
+  if (had && !NOT_FOOD.test(had) && !NEVER_EATEN.test(had)) return had;
   const rest = withoutPlace(said).replace(/\s+/g, " ");
   const food = rest.match(WITH_A)?.[1] ?? (placeOf(said) ? rest.match(AT_A_PLACE)?.[1] : undefined);
   return food && !NOT_FOOD.test(food) ? food : null;

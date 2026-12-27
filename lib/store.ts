@@ -6,6 +6,7 @@ export type Line = {
   protein: number; carbs: number; fat: number;
   table?: string; // where they ate it, when they said
   copyOf?: string; // the line of an earlier day it was copied from
+  plate?: boolean; // one cold plate from the fridge: its things can be taken off one by one
 };
 export type Dinner = {
   plate: string; for: number; pull: string; because: string; crossed: null | string;

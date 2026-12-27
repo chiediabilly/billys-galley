@@ -1,5 +1,5 @@
 import { join, resolve, sep } from "node:path";
-import { atFridge, coldPlate, emptyFridge, placeOf, thingsSeen, withoutPlace } from "./lib/fridge";
+import { atFridge, coldPlate, emptyFridge, givesUp, mentioned, placeOf, plateCut, thingsSeen, wholePlate, withoutPlace, type Cut } from "./lib/fridge";
 import { MAX_REPLY_TOKENS, openGateway, type Usage } from "./lib/ai";
 import {
   LINES, VARIANTS, brokenRule, cannedAnswer, excerpt, foodName, inTrouble, labelled, noZero, onlyPortion, parseAnswer, pick, prompt, roundFood, voiceLine, words,
@@ -276,7 +276,8 @@ export function createApp(options: Options = {}) {
     if (!arrived && !visit.fridge) return null;
     const seen = arrived ? arrived.seen : heard;
     if (arrived && !seen) return { say: LINES.whatsInThere, mood: "taking", waiting: true };
-    if (emptyFridge(seen)) return { say: LINES.emptyFridge, mood: "worried", waiting: false };
+    if (givesUp(seen)) return { say: LINES.emptyFridge, mood: "worried", waiting: false };
+    if (emptyFridge(seen)) return { say: LINES.nothingThere, mood: "worried", waiting: true };
     const things = thingsSeen(seen);
     if (!things) return null;
     if (things.length > MOST.things) throw tooMuch();
@@ -288,7 +289,27 @@ export function createApp(options: Options = {}) {
     // What was left off goes first: a long line is cut from its end.
     let say = `${left} ${what[0]!.toUpperCase()}${what.slice(1)}. That's a plate. Go.`.trim();
     if (number.kcal !== null) say = withNumber(say, number.kcal);
-    return { say: labelled(say, visit.profile), mood: "taking", line: { what, table: "Refrigerator Room", ...number }, waiting: false };
+    return { say: labelled(say, visit.profile), mood: "taking", line: { what, table: "Refrigerator Room", plate: true, ...number }, waiting: false };
+  }
+
+  // Things taken off a plate: the line is made again from what is left, and he says what the check shows.
+  type Remade = Cut & { number: Awaited<ReturnType<typeof figure>> };
+  const remake = async (cut: Cut, visit: Visit, paid: boolean): Promise<Remade> =>
+    ({ ...cut, number: cut.left.length ? await figure(cut.left.join(", "), visit, paid) : { kcal: null, protein: 0, carbs: 0, fat: 0 } });
+
+  function takeOff(visit: Visit, cut: Remade): string {
+    const line = visit.lines.find((l) => l.id === cut.id);
+    if (!line) return LINES.whichOne;
+    if (!cut.left.length) {
+      visit.lines.splice(visit.lines.indexOf(line), 1);
+      return LINES.takenOff;
+    }
+    const named = (items: string[]) => items.map((t) => excerpt(t, visit.profile)).join(", ");
+    const capital = (s: string) => `${s[0]!.toUpperCase()}${s.slice(1)}`;
+    const what = cut.left.join(", ");
+    Object.assign(line, cut.number, { what, was: line.kcal });
+    const say = `${capital(named(cut.gone))}'s off. ${capital(named(cut.left))}.`;
+    return labelled(cut.number.kcal === null ? say : withNumber(say, cut.number.kcal), visit.profile);
   }
 
   // ---- what an answer does to the check ----
@@ -307,7 +328,8 @@ export function createApp(options: Options = {}) {
     });
     const table = placeOf(heard);
     let { say, mood } = answer;
-    say = dropBanned(noZero(say)) || LINES.gotIt;
+    // A chat that was nothing but an order wrote nothing: it must not claim it did.
+    say = dropBanned(noZero(say)) || (answer.act === "chat" ? pick(VARIANTS.chat, visit) : LINES.gotIt);
 
     // The lines this turn wrote or changed: their number is said out loud.
     let numbered: (number | null)[] = [];
@@ -583,16 +605,38 @@ export function createApp(options: Options = {}) {
     // Only the real brain can use a fact; his ready lines carry none.
     const fact = low || !gateway || !paid ? null : factFor(earlier);
     const napkins: Answer = { act: "chat", lines: [], factor: null, id: null, plate: null, mood: "suspicious", say: LINES.chest };
-    const cold = trouble ? null : await fridge(heard, earlier, paid);
-    const answer: Answer | null = trouble ? null : cold ? { ...napkins, mood: cold.mood, say: cold.say }
+    const asked = trouble ? null : plateCut(heard, earlier.lines, seat);
+    let cut = asked ? await remake(asked, earlier, paid) : null;
+    let unsure = false;
+    const cold = trouble || cut ? null : await fridge(heard, earlier, paid);
+    let answer: Answer | null = trouble ? null : cut ? { ...napkins } : cold ? { ...napkins, mood: cold.mood, say: cold.say }
       : asksAboutChest(heard) ? napkins
       : paid ? await think(heard, earlier, fact, low, placeOf(heard), seat) : cannedAnswer(heard, earlier);
+
+    // The model may not throw a whole plate away over one thing on it.
+    if (!cut && answer && answer.factor === 0 && (answer.act === "fix" || (answer.act === "eat" && answer.id !== null)) && !wholePlate(heard)) {
+      const target = answer.id !== null ? earlier.lines.find((l) => l.id === answer!.id)
+        : earlier.lines.findLast((l) => !seat || l.who === seat) ?? earlier.lines.at(-1);
+      const named = target ? mentioned(heard, target) : null;
+      if (named && named.left.length) {
+        if (named.gone.length) cut = await remake(named, earlier, paid);
+        else unsure = true;
+        answer = { ...answer, id: null, factor: null };
+      }
+    }
 
     // Loaded again after the waiting, so a turn that finished meanwhile is kept.
     still(id);
     const visit = load(id);
     const had = JSON.stringify(visit.lines);
-    const result = cold ?? (answer ? apply(visit, answer, heard, low, seat) : { say: LINES.starving, mood: "soft" as Mood });
+    // A correction taken over by code is not applied a second time; new food in the same breath still is.
+    const fixedHere = (!!cut || unsure) && answer?.act !== "eat";
+    let result: { say: string; mood: Mood } = cold ?? (!answer ? { say: LINES.starving, mood: "soft" }
+      : fixedHere ? { say: LINES.whichBit, mood: "suspicious" } : apply(visit, answer, heard, low, seat));
+    if (cut) {
+      const off = takeOff(visit, cut);
+      result = fixedHere ? { say: off, mood: low ? "soft" : "taking" } : { ...result, say: `${off} ${result.say}` };
+    } else if (unsure && !fixedHere) result = { ...result, say: `${LINES.whichBit} ${result.say}` };
     if (cold?.line) visit.lines.push({ id: visit.nextId++, at: clockOf(visit), was: null, who: seat ?? (visit.profile?.name || "you"), ...cold.line });
     visit.fridge = cold?.waiting ?? false;
     // Something new on the check: an undo from before it would take that away too.
@@ -602,13 +646,13 @@ export function createApp(options: Options = {}) {
     if (low) visit.low = visit.day;
     let line = voiceLine(result.say, result.mood);
     // A turn that carried a fact carries no story.
-    if (answer && !cold && !fact) line = voiceLine(tampa(visit, line.shown, result.mood, answer.act), result.mood);
+    if (answer && !cold && !cut && !unsure && !fact) line = voiceLine(tampa(visit, line.shown, result.mood, answer.act), result.mood);
     // The trouble line is said whole: it is fixed, and the part about trusting somebody must not be cut.
     const shown = trouble ? LINES.starving : line.shown;
     remember(visit, shown);
     store.save(id, visit);
     // Anything the brain wrote is theirs alone, and so is anything not word for word in the code.
-    const written = paid && answer !== null && answer !== napkins;
+    const written = paid && (!!cut || (answer !== null && answer !== napkins));
     const mp3 = paid ? await speech(line.spoken, !written && FIXED.has(shown) ? "" : id) : null;
     still(id);
     return { heard, say: shown, speech: mp3, mood: result.mood, state: stateOf(id, visit) };
