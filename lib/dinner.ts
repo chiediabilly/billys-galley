@@ -1,5 +1,6 @@
 // Dinner and the calls: what is due, what goes on the table, what he remembers.
 import { VARIANTS, isSafe, labelled, pick, unknownAllergies, words } from "./billy";
+import { LEAN_NOTE, TONIGHT, goalOf, selfName, slowing } from "./goals";
 import type { Dinner, Mood, Nah, Visit } from "./store";
 
 const WAKING = [8 * 60, 22 * 60] as const;
@@ -48,11 +49,21 @@ function label(because: string, visit: Visit): string {
   return unknown.length ? `${because} Check the label for ${unknown.join(", ")}.` : because;
 }
 
-export function makeDinner(plate: string, visit: Visit, crossed: string | null = null, why?: string): Dinner {
+export function makeDinner(plate: string, visit: Visit, crossed: string | null = null, why?: string, lean = false): Dinner {
   const n = visit.lines.length;
   const because = why ?? (n === 0 ? "Your check's blank. The pencil's insulted." : `${n} on your check today. Time for somethin' with a plate.`);
-  return { plate, for: visit.profile?.table.length || 1, pull: pullFor(plate, visit), because: label(because, visit), crossed };
+  return {
+    plate, for: visit.profile?.table.length || 1, pull: pullFor(plate, visit), crossed,
+    because: label(lean ? `${because} ${LEAN_NOTE}` : because, visit), ...(lean ? { lean } : {}),
+  };
 }
+
+// Trouble, or a meal missed since it was picked: the lean comes off the ticket.
+export function unlean(d: Dinner) {
+  d.because = d.because.replace(` ${LEAN_NOTE}`, "");
+  delete d.lean;
+}
+const GREEN = /salad|veg|stir.?fry|soup|greens|broccoli|curry|bean/i;
 
 const HOUSE_PLATES = ["burgers", "chicken and rice", "tomato pasta", "tacos", "bean soup"];
 const STAND_INS = ["rice and roasted vegetables", "baked potatoes and beans", "fruit and rice"];
@@ -68,7 +79,11 @@ export function platesFor(visit: Visit): string[] {
 export function chooseDinner(visit: Visit, minutes: number): Dinner | null {
   const plates = platesFor(visit);
   if (!plates.length) return null;
-  let plate = plates[Number(visit.day.replaceAll("-", "")) % plates.length]!;
+  // Slowing somebody down leans to the plates with something green, when there are any.
+  const lean = slowing(visit, selfName(visit), minutes);
+  const green = lean ? plates.filter((p) => GREEN.test(p)) : [];
+  const from = green.length ? green : plates;
+  let plate = from[Number(visit.day.replaceAll("-", "")) % from.length]!;
   let crossed: string | null = null;
   let why: string | undefined;
 
@@ -87,7 +102,8 @@ export function chooseDinner(visit: Visit, minutes: number): Dinner | null {
   if (kinds.includes("missed lunch")) {
     why = `${why ? `${why} ` : ""}No lunch on your check, so it's a big one. I saved room.`;
   }
-  return makeDinner(plate, visit, crossed, why);
+  if (goalOf(visit) === "both" && kinds.includes("missed lunch")) why = `${why} ${TONIGHT}`;
+  return makeDinner(plate, visit, crossed, why, lean);
 }
 
 // ---- what he remembers ----
@@ -130,13 +146,18 @@ export function ring(kind: "missed" | "dinner", visit: Visit, minutes: number): 
     line.replace("NAME", () => name).replace("PLATE", () => plate).replace("PULL", () => pull)
       .replace(/(^|[.!?] )([a-z])/g, (_, before, letter) => before + letter.toUpperCase());
   visit.rang[kind] = true;
-  if (kind === "missed") return { say: fill(pick(VARIANTS.missed, visit)), mood: "worried" };
+  if (kind === "missed") {
+    visit.moves.missed = true; // a missed meal: nobody gets slowed down today
+    return { say: fill(pick(goalOf(visit) === "both" ? VARIANTS.both : VARIANTS.missed, visit)), mood: "worried" };
+  }
 
   if (hungryFor(visit, minutes)) visit.rang.missed = true; // this call covers the empty hours too
   visit.dinner ??= chooseDinner(visit, minutes);
   const d = visit.dinner;
+  if (d?.lean && !slowing(visit, selfName(visit), minutes)) unlean(d);
   if (!d) return { say: `${name}, your table's got me stumped. Tell me what you can eat.`, mood: "worried" };
-  const lines = !kindsOfDay(visit, minutes).includes("missed lunch") ? VARIANTS.dinner
+  const lines = d.lean ? VARIANTS.lean
+    : !kindsOfDay(visit, minutes).includes("missed lunch") ? VARIANTS.dinner
     : minutes < minutesOf(visit.profile?.dinnerAt ?? "16:00") ? VARIANTS.early : VARIANTS.hungry;
   return { say: labelled(fill(pick(lines, visit), d.plate, d.pull), visit.profile), mood: "fired" };
 }

@@ -760,6 +760,7 @@ async function boot() {
     el.overlay.hidden = false;
     setup(el.host, {
       profile: state?.profile ?? null,
+      goal: state?.goal ?? null,
       speak: (text) => { unlock(); show(text); },
       onClose: closeTable,
       onWipe: wipe,

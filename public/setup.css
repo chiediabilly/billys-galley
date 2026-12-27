@@ -98,6 +98,17 @@
 .su-add { width: 100%; min-height: 48px; margin-top: 12px; border-radius: 10px; background: transparent; box-shadow: inset 0 0 0 2px var(--su-rule); font-weight: 700; }
 .su-pulled { animation: su-pull 300ms cubic-bezier(.32, .72, 0, 1) both; }
 
+/* what he is here for */
+.su-goals { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.su-wants { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 56px; padding: 6px 10px; border-radius: 14px; line-height: 1.2; }
+.su-wants small { font-size: .8125rem; }
+.su-chip.su-wants[aria-pressed="true"]::before { content: none; }
+.su-stools .su-stool { flex-wrap: wrap; }
+.su-stool > .su-input { flex: 1 1 0; width: auto; }
+.su-goal-row { flex-basis: 100%; padding-left: 42px; }
+.su-goal-row small { display: block; margin-top: 4px; font-size: .8125rem; color: #56615c; }
+.su-goal { font-size: 1.0625rem; font-family: var(--su-round); }
+
 /* plates */
 .su-plates { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 12px 8px; }
 .su-plate { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; background: none; font-size: .8125rem; line-height: 1.2; }
