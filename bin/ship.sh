@@ -7,6 +7,7 @@ sprite="${1:-billy-galley}" org="${2:-personal}" version="$(git rev-parse --shor
 bun test
 pack="$(mktemp)"
 git archive HEAD | gzip > "$pack"
+chmod 644 "$pack" # the Sprite keeps the file mode
 fly sprites file push -o "$org" "$pack" "$sprite:/tmp/app-$version.tgz"
 fly sprites exec -o "$org" -s "$sprite" -- bash -c "
   set -eu
