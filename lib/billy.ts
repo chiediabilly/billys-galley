@@ -38,20 +38,26 @@ export const inTrouble = (text: string) =>
   /starv(e|ing|ed) myself|(want|trying|need) to eat (less|nothing)|not (letting myself|allowed to) eat|(stop|quit) eating|mak(e|ing) myself (throw up|sick)|purg(e|ing)\b|skipping (meals|food) on purpose|(don'?t|do not) deserve (to eat|food)/i.test(text);
 
 // What is safe to put on the table: filtered here, never left to the model.
+const FISH = "salmon tuna cod sardine anchovy sushi";
+const SHELLFISH = "shrimp prawn crab lobster mussel clam oyster scallop sushi paella";
+const WHEAT = "bread pasta spaghetti noodle pizza burger burrito dog sandwich grilled toast pancake waffle lasagna ramen dumpling carbonara mac";
 const HIDES_IN: Record<string, string> = {
-  dairy: "milk cheese butter cream yogurt mac pizza lasagna parmesan alfredo quesadilla risotto carbonara",
-  gluten: "wheat bread pasta spaghetti noodle pizza burger sandwich pancake waffle lasagna ramen dumpling carbonara mac toast",
-  wheat: "gluten bread pasta spaghetti noodle pizza burger sandwich pancake waffle lasagna ramen dumpling carbonara mac toast",
+  dairy: "milk cheese butter cream yogurt mac pizza pancake waffle lasagna parmesan alfredo quesadilla risotto carbonara",
+  lactose: "milk cheese butter cream yogurt mac pizza pancake waffle lasagna parmesan alfredo quesadilla risotto carbonara",
+  gluten: `wheat ${WHEAT}`,
+  wheat: `gluten ${WHEAT}`,
   egg: "omelet omelette frittata pancake waffle carbonara mayo quiche meatball ramen",
-  fish: "salmon tuna cod sardine anchovy sushi",
-  shellfish: "shrimp prawn crab lobster mussel clam oyster scallop sushi paella",
+  fish: FISH,
+  shellfish: SHELLFISH,
+  seafood: `fish shellfish ${FISH} ${SHELLFISH}`,
   peanut: "nut satay thai",
   nut: "peanut almond cashew walnut pistachio pesto satay thai",
-  soy: "tofu ramen teriyaki miso edamame sushi",
+  soy: "tofu ramen stir teriyaki miso edamame sushi",
   sesame: "hummus tahini sushi",
-  meat: "beef pork chicken turkey lamb burger sausage bacon ham meatball steak ribs",
-  beef: "burger meatball steak meatloaf taco chili",
-  pork: "bacon ham sausage ribs carnitas",
+  meat: "beef pork chicken turkey lamb burger dog sausage bacon ham meatball steak ribs",
+  beef: "burger dog burrito meatball steak meatloaf taco chili",
+  pork: "bacon ham dog sausage ribs carnitas",
+  spicy: "curry chili salsa jalapeno kimchi buffalo",
 };
 
 const singular = (word: string) => word.replace(/(ie)?s$/, "").replace(/ie$/, "");
@@ -62,7 +68,7 @@ export function isSafe(plate: string, profile: Profile | null): boolean {
   const have = new Set(words(plate));
   const nevers = [...profile.allergies, ...profile.nevers, ...profile.table.flatMap((p) => p.nevers)];
   return !nevers.some((never) => {
-    const bad = words(never).filter((w) => !["and", "or", "no", "free"].includes(w));
+    const bad = words(never).filter((w) => !["and", "or", "no", "free", "food", "tree"].includes(w));
     const hidden = bad.flatMap((w) => words(HIDES_IN[w] ?? ""));
     return [...bad, ...hidden].some((w) => have.has(w));
   });
@@ -72,7 +78,8 @@ const HOUSE_PLATES = ["burgers", "chicken and rice", "tomato pasta", "tacos", "b
 const STAND_INS = ["rice and roasted vegetables", "baked potatoes and beans", "fruit and rice"];
 const PULLS: Record<string, string> = {
   burger: "the patties", pizza: "the dough", chicken: "the chicken", taco: "the tortillas",
-  pasta: "the sauce", soup: "the soup tub", rice: "the cooked rice", fish: "the fish",
+  pasta: "the sauce", soup: "the soup tub", rice: "the cooked rice", fish: "the fish", salmon: "the salmon",
+  spaghetti: "the meatballs", burrito: "the tortillas", dog: "the buns", curry: "the curry tub", ramen: "the broth",
 };
 
 export function makeDinner(plate: string, visit: Visit, crossed: string | null = null): Dinner {
