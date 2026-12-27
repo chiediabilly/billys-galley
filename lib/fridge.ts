@@ -32,7 +32,8 @@ export function atFridge(said: string): { seen: string } | null {
 }
 
 export const emptyFridge = (said: string) =>
-  /^(?:(?:um|uh|oh|well)[\s,]+)*(?:(?:there['’]?s|there is|i(?:['’]ve)? (?:see|got|have)|got) )?(?:(?:absolutely|literally|basically) )?(?:nothing|nada|not much|it['’]?s empty|empty)(?: (?:in there|in it|here|at all|to eat))?[.!]*$/i.test(said.trim());
+  /^(?:(?:um|uh|oh|well|and|but)[\s,]+)*(?:(?:there['’]?s|there is|(?:i|we)(?: have|['’]ve)? (?:see|got|have)|got) )?(?:(?:absolutely|literally|basically|pretty much) )?(?:nothing|nada|zip|not much|no food|it['’]?s empty|it is empty|empty)(?: (?:in there|in it|here|at all|to eat|left))*[.!]*$/i.test(said.trim()) ||
+  /^(?:(?:um|uh|oh|well|and|but)[\s,]+)*(?:there['’]?s not|there (?:is|are)n['’]?t|(?:i|we) (?:don['’]?t|do not) (?:see|have|got)|(?:i|we) haven['’]?t got) (?:anything|a thing|any food|much)(?: (?:in there|in it|here|at all|to eat|left))*[.!]*$/i.test(said.trim());
 
 export const givesUp = (said: string) => /^(?:never ?mind|forget it)[.!]*$/i.test(said.trim());
 
@@ -48,7 +49,7 @@ export function thingsSeen(said: string): string[] | null {
       .replace(/^(?:(?:um|uh|oh|well|ok|okay|and|also|then|i see|i got|i have|i(?:'|’)ve got|got|there'?s|there is|there are|we have|we got)\s+)+/i, "")
       .replace(/^(?:(?:a|an|the|some|that|this|these|those|my|one)\s+)+/i, "")
       .trim())
-    .filter((s) => /[a-z]/i.test(s));
+    .filter((s) => /[a-z]/i.test(s) && !emptyFridge(s)); // «nothing» is not on the menu
   return things.length ? things : null;
 }
 
