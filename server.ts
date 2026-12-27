@@ -5,7 +5,7 @@ import {
   LINES, VARIANTS, brokenRule, cannedAnswer, excerpt, foodName, inTrouble, labelled, noZero, onlyPortion, parseAnswer, pick, prompt, roundFood, voiceLine, words,
   type Answer, type Rule,
 } from "./lib/billy";
-import { SPOKEN_ROOM, TAMPA, asksAboutChest, dropBanned, factFor, isLow, leaks, namedFood, oneNumber, soften, withNumber } from "./lib/character";
+import { SPOKEN_ROOM, TAMPA, asksAboutChest, dropBanned, factFor, isLow, leaks, namedFood, oneNumber, plainFood, soften, withNumber } from "./lib/character";
 import {
   MAX_BYTES, MAX_SECONDS, USD_PER_SECOND, USD_PER_TOKEN_IN, USD_PER_TOKEN_OUT, openCaps, voiceCost,
 } from "./lib/caps";
@@ -211,7 +211,8 @@ export function createApp(options: Options = {}) {
     if (!gateway) return cannedAnswer(text, visit);
     const story = !low && !fact && visit.tampaDay !== visit.day && visit.tampa < TAMPA.length;
     const system = prompt(visit, clockOf(visit), fact, low, story, table);
-    const food = namedFood(text);
+    const plain = plainFood(text);
+    const food = plain ?? namedFood(text);
     let first: Answer | null = null;
     let missed: string | null = null; // a food they named, that he only talked about
     let reminder = "";
@@ -241,7 +242,8 @@ export function createApp(options: Options = {}) {
         if (first) return repair(first, missed, visit);
         throw error;
       }
-      const talkedOnly = answer.act === "chat" && food !== null && words(food).some((w) => words(answer.say).includes(w));
+      const talkedOnly = answer.act === "chat" && food !== null
+        && (plain !== null || words(food).some((w) => words(answer.say).includes(w)));
       if (attempt) return repair(answer, missed ?? (talkedOnly ? food : null), visit);
       if (!talkedOnly && !leaks(answer.say)) return answer;
       first = answer;
