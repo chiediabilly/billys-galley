@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { PACE, quicken } from "../public/voice.js";
+import { DEEP, PACE, quicken } from "../public/voice.js";
 import { voiceLine } from "../lib/billy";
 
 const RATE = 44100;
@@ -12,6 +12,11 @@ test("sooner, and not a semitone higher", () => {
   expect(out.length / RATE).toBeLessThan(3 / PACE + 0.06);
   expect(Math.abs(crossings(out) - 110)).toBeLessThan(2);
   expect(out.every((x: number) => Math.abs(x) <= 0.75)).toBe(true);
+});
+test("deeper, and the pace stays", () => {
+  const out = quicken(tone(110, 3), RATE, PACE / DEEP);
+  expect(Math.abs(out.length / RATE / DEEP - 3 / PACE)).toBeLessThan(0.07);
+  expect(Math.abs(crossings(out) * DEEP - 110 * DEEP)).toBeLessThan(2);
 });
 test("a scrap of sound is left alone", () => expect(quicken(tone(110, 0.05), RATE)).toHaveLength(2205));
 test("always gravelly, never rushed when he goes quiet", () => {

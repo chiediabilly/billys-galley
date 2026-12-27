@@ -1,5 +1,7 @@
 // Billy talks fast. His voice model has no speed control, so the pace is made here, with the pitch left alone.
 export const PACE = 1.14;
+// Played this much slower he is a bigger man, deeper by a semitone and a half. The pace above makes up for it.
+export const DEEP = 0.92;
 
 /** The same voice, sooner: short pieces laid closer together, each slid to where the waves line up. */
 export function quicken(input, rate, pace = PACE) {
