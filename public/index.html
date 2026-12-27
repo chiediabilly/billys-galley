@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#08201f">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Billy's Galley</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="billy.css">
+<link rel="stylesheet" href="setup.css">
+<script type="module" src="app.js"></script>
+</head>
+<body ontouchstart="">
+<div class="gc-room">
+  <header class="gc-top">
+    <h1 class="gc-sign">Billy's Galley</h1>
+    <div class="gc-tools">
+      <button type="button" class="gc-chip" id="gc-table" hidden>My table</button>
+      <button type="button" class="gc-chip" id="gc-wipe">Wipe</button>
+    </div>
+    <div class="gc-clockbar">
+      <time class="gc-clock" id="gc-clock" aria-label="Galley clock"></time>
+      <button type="button" class="gc-chip" id="gc-lunch">Jump to lunch he forgot</button>
+      <button type="button" class="gc-chip" id="gc-four">Jump to 16:00</button>
+    </div>
+  </header>
+
+  <section class="gc-stage">
+    <div class="gc-port gc-port-l" aria-hidden="true"><i></i></div>
+    <div class="gc-port gc-port-r" aria-hidden="true"><i></i></div>
+    <div class="gc-billy" id="gc-billy"><div class="gc-standin" aria-hidden="true">Billy</div></div>
+    <button type="button" class="gc-bubble" id="gc-bubble" title="Hear it again">
+      <span class="gc-say" id="gc-say" aria-live="polite"></span>
+      <span class="gc-heard" id="gc-heard"></span>
+    </button>
+    <div class="gc-steam" aria-hidden="true"><i></i><i></i><i></i></div>
+  </section>
+
+  <main class="gc-scroll" id="gc-scroll">
+    <div class="gc-rail" id="gc-rail"></div>
+    <div class="gc-paper" id="gc-check"></div>
+  </main>
+
+  <footer class="gc-dock">
+    <button type="button" class="gc-hold" id="gc-hold"><span class="gc-dot" aria-hidden="true"></span><span id="gc-hold-text">Hold and talk</span></button>
+    <form class="gc-form" id="gc-form" autocomplete="off">
+      <input id="gc-input" name="text" type="text" maxlength="200" enterkeyhint="send" aria-label="Type what you're about to eat" placeholder="Or type: two eggs and toast">
+      <button type="submit" class="gc-send" id="gc-send">Send</button>
+    </form>
+  </footer>
+</div>
+
+<div class="gc-setup" id="gc-setup" hidden>
+  <button type="button" class="gc-chip gc-setup-back" id="gc-setup-back" hidden>Back to the counter</button>
+  <div id="gc-setup-host"></div>
+</div>
+</body>
+</html>
