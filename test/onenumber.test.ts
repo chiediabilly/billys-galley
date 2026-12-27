@@ -66,6 +66,6 @@ describe("one number", () => {
   });
 
   test("the brain is asked to be short", () => {
-    expect(prompt(blankVisit(), "12:00")).toContain("two short sentences at most, under 100 characters");
+    expect(prompt(blankVisit(), "12:00")).toContain("two short sentences at most, under 120 characters");
   });
 });

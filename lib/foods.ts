@@ -1,0 +1,165 @@
+// The arithmetic. The model only says what was eaten and how much; every number comes from the table here.
+import { words } from "./words";
+
+export type Size = "small" | "normal" | "large";
+export type How = { food: string; amount: number | null; unit: string | null; size: Size | null; parts?: How[] };
+export type Entry = {
+  name: string; also?: string[];
+  per100: { kcal: number; protein: number; carbs: number; fat: number };
+  portions: Record<string, number>; // grams in one of them
+};
+export type Count = { kcal: number; protein: number; carbs: number; fat: number; counted: string };
+
+const MOST_PARTS = 6;
+const MOST_GRAMS = 5000;
+const SIZES: Record<Size, number> = { small: 0.7, normal: 1, large: 1.4 };
+const WEIGHTS: Record<string, number> = { g: 1, kg: 1000, oz: 28.35, lb: 453.6, ml: 1, l: 1000 };
+const UNITS: Record<string, string> = {
+  gram: "g", gr: "g", kilo: "kg", kilogram: "kg", ounce: "oz", pound: "lb", milliliter: "ml", millilitre: "ml", liter: "l", litre: "l",
+  tablespoon: "tbsp", teaspoon: "tsp", spoon: "tbsp", spoonful: "tbsp", scoop: "serving", portion: "serving", helping: "serving",
+  mug: "cup", pc: "piece", whole: "piece", item: "piece", fette: "slice", fetta: "slice",
+};
+
+// Italian names, and what the table may call them. The first that is there wins.
+const ITALIAN: [string, string[]][] = [
+  ["prosciutto crudo", ["prosciutto", "ham prosciutto"]], ["prosciutto cotto", ["ham"]], ["salame", ["salami"]],
+  ["mortadella", ["mortadella", "bologna"]], ["bresaola", ["bresaola", "beef dried"]], ["coppa", ["coppa", "salami"]],
+  ["piadina", ["piadina", "flatbread", "tortilla"]], ["gelato", ["gelato", "ice cream"]], ["focaccia", ["focaccia", "bread focaccia"]],
+  ["grissini", ["grissini", "breadsticks"]], ["ragu", ["ragu", "meat sauce", "spaghetti sauce with meat"]],
+  ["parmigiano reggiano", ["parmesan cheese", "cheese parmesan"]], ["parmigiano", ["parmesan cheese", "cheese parmesan"]],
+  ["grana", ["parmesan cheese", "cheese parmesan"]], ["pane", ["bread"]], ["latte", ["latte", "milk"]], ["uova", ["egg"]], ["uovo", ["egg"]],
+];
+// Words that dress a food up without making it another one.
+const DRESSING = words("a an the of some my fresh sliced smoked grilled roasted toasted cooked plain regular homemade italian cold hot little piece thick thin big small large whole leftover");
+
+const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const key = (list: string[]) => [...list].sort().join(" ");
+const unitOf = (unit: string | null) => {
+  if (!unit) return null;
+  const one = words(unit)[0] ?? "";
+  return Object.hasOwn(UNITS, one) ? UNITS[one]! : one || null;
+};
+
+export function openFoods(table: Entry[]) {
+  const byName = new Map<string, Entry>(); // the first of a name wins: generic entries come first
+  const named = table.map((entry) => ({ entry, names: [entry.name, ...(entry.also ?? [])].map((n) => words(plain(n))) }));
+  for (const { entry, names } of named) for (const n of names) if (n.length && !byName.has(key(n))) byName.set(key(n), entry);
+
+  const exact = (said: string[]) => byName.get(key(said));
+
+  function lookup(said: string[]): Entry | null {
+    if (!said.length) return null;
+    const bare = said.filter((w) => !DRESSING.includes(w));
+    const hit = exact(said) ?? (bare.length ? exact(bare) : undefined);
+    if (hit) return hit;
+    for (const [italian, names] of ITALIAN) {
+      const own = words(italian);
+      if (!own.every((w) => bare.includes(w)) || bare.some((w) => !own.includes(w))) continue;
+      for (const n of names) {
+        const found = exact(words(n));
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+  const find = (food: string) => lookup(words(plain(food)));
+
+  // Grams in one of this unit; null when the table gives no way to tell.
+  function weigh(entry: Entry, unit: string | null, counted: boolean, food: string): [string, number] | null {
+    const p = entry.portions;
+    const has = (u: string) => (Object.hasOwn(p, u) ? ([u, p[u]!] as [string, number]) : null);
+    const first = (...list: string[]) => list.reduce<[string, number] | null>((found, u) => found ?? has(u), null);
+    // «two eggs»: the unit is the food itself.
+    const self = unit !== null && words(plain(food)).includes(unit);
+    if (unit === null || self) return counted || self ? first("piece", "slice", "serving") : first("serving", "piece", "slice", "cup", "bowl");
+    const own = has(unit);
+    if (own) return own;
+    const cup = p.cup;
+    if (unit === "piece") return first("slice", "serving");
+    if (unit === "slice") return first("piece");
+    if (unit === "serving") return first("piece", "bowl", "plate", "cup", "slice");
+    if (unit === "glass" && cup) return ["glass", cup];
+    if (unit === "bowl") return cup ? ["bowl", cup * 1.5] : p.serving ? ["bowl", p.serving] : null;
+    if (unit === "plate") return p.serving ? ["plate", p.serving] : cup ? ["plate", cup * 2] : null;
+    if (unit === "cup") return has("glass") ? ["cup", p.glass!] : null;
+    if (unit === "tbsp") return cup ? ["tbsp", cup / 16] : null;
+    if (unit === "tsp") return p.tbsp ? ["tsp", p.tbsp / 3] : cup ? ["tsp", cup / 48] : null;
+    if (unit === "handful") return ["handful", 30];
+    return null;
+  }
+
+  const fmt = (n: number) => String(Math.round(n * 100) / 100);
+  const plural = (unit: string, n: number) => (n === 1 || /^(tbsp|tsp|oz|lb|kg|g|ml|l)$/.test(unit) ? unit : `${unit}${/(s|ss)$/.test(unit) ? "es" : "s"}`);
+
+  // One thing with no parts: its grams, and how that was worked out.
+  function one(how: How): { entry: Entry; grams: number; measure: string } | null {
+    const entry = find(how.food);
+    if (!entry) return null;
+    let unit = unitOf(how.unit);
+    const amount = how.amount ?? 1;
+    if (unit && Object.hasOwn(WEIGHTS, unit)) {
+      const grams = amount * WEIGHTS[unit]!;
+      const measure = unit === "g" ? "" : `${fmt(amount)} ${unit}`;
+      return grams > 0 && grams <= MOST_GRAMS ? { entry, grams, measure } : null;
+    }
+    const weighed = weigh(entry, unit, how.amount !== null, how.food);
+    if (!weighed) return null;
+    const [found, each] = weighed;
+    // What they called it, unless they only named the food.
+    unit = unit && !words(plain(how.food)).includes(unit) ? unit : found;
+    const size = how.size && how.size !== "normal" ? `${how.size} ` : "";
+    const grams = amount * each * SIZES[how.size ?? "normal"];
+    return grams > 0 && grams <= MOST_GRAMS ? { entry, grams, measure: `${fmt(amount)} ${size}${plural(unit, amount)}` } : null;
+  }
+
+  function count(how: How): Count | null {
+    let pieces = how.parts?.length ? how.parts.slice(0, MOST_PARTS).map((p) => ({ name: p.food, got: one(p) })) : null;
+    let times = 1;
+    if (pieces?.every((p) => p.got)) times = (how.amount ?? 1) * SIZES[how.size ?? "normal"];
+    else pieces = null; // never the known half of a dish: the dish itself, or nothing
+    const list = pieces ? pieces.map((p) => ({ name: p.name, ...p.got! })) : [];
+    if (!pieces) {
+      const got = one(how);
+      if (!got) return null;
+      list.push({ name: how.food, ...got });
+    }
+    const sum = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
+    let grams = 0;
+    for (const item of list) {
+      const g = item.grams * times;
+      grams += g;
+      for (const k of ["kcal", "protein", "carbs", "fat"] as const) sum[k] += (item.entry.per100[k] * g) / 100;
+    }
+    if (!(grams <= MOST_GRAMS)) return null;
+    const measures = pieces ? list.map((i) => `${i.name} ${i.measure || `${Math.round(i.grams)} g`}`).join(", ") : list[0]!.measure;
+    const whole = pieces && how.amount && how.amount !== 1 ? `${fmt(how.amount)} × (${measures})` : measures;
+    return { ...sum, counted: [whole, `about ${Math.round(grams)} g`].filter(Boolean).join(", ") };
+  }
+
+  return { find, count };
+}
+export type Foods = ReturnType<typeof openFoods>;
+
+// What the model said about one food, with anything odd left out. A figure of its own is never read.
+export function readHow(o: any, what: string, deep = true): How {
+  const text = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+  const amount = typeof o?.amount === "number" && o.amount > 0 && o.amount <= MOST_GRAMS ? o.amount : null;
+  const size = ["small", "normal", "large"].includes(o?.size) ? (o.size as Size) : null;
+  const how: How = { food: text(o?.food, 60) ?? what.slice(0, 60), amount, unit: text(o?.unit, 20), size };
+  if (deep && Array.isArray(o?.parts)) {
+    const parts = o.parts.slice(0, MOST_PARTS).filter((p: any) => text(p?.food, 60)).map((p: any) => readHow(p, "", false));
+    if (parts.length) how.parts = parts;
+  }
+  return how;
+}
+
+// A correction changes what it names and keeps the rest.
+export function mergeHow(old: How | undefined, next: How): How {
+  if (!old) return next;
+  const other = !!next.food && key(words(plain(next.food))) !== key(words(plain(old.food)));
+  const parts = next.parts ?? (other ? undefined : old.parts);
+  return {
+    food: next.food || old.food, amount: next.amount ?? old.amount, unit: next.unit ?? old.unit, size: next.size ?? old.size,
+    ...(parts ? { parts } : {}),
+  };
+}

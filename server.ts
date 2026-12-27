@@ -1,13 +1,15 @@
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
+import { mergeHow, openFoods, type How } from "./lib/foods";
 import { atFridge, coldPlate, emptyFridge, givesUp, mentioned, placeOf, plateCut, thingsSeen, wholePlate, withoutPlace, type Cut } from "./lib/fridge";
-import { MAX_REPLY_TOKENS, openGateway, type Usage } from "./lib/ai";
+import { openGateway } from "./lib/ai";
 import {
-  LINES, VARIANTS, brokenRule, cannedAnswer, excerpt, foodName, inTrouble, labelled, noZero, onlyPortion, parseAnswer, pick, prompt, roundFood, voiceLine, words,
+  LINES, VARIANTS, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, noZero, onlyPortion, parseAnswer, pick, prompt, roundFood, voiceLine, words,
   type Answer, type Rule,
 } from "./lib/billy";
 import { SPOKEN_ROOM, TAMPA, asksAboutChest, dropBanned, factFor, isLow, leaks, namedFood, oneNumber, plainFood, soften, withNumber } from "./lib/character";
 import {
-  MAX_BYTES, MAX_SECONDS, USD_PER_SECOND, USD_PER_TOKEN_IN, USD_PER_TOKEN_OUT, openCaps, voiceCost,
+  CREDITS_PER_SECOND, MAX_BYTES, MAX_SECONDS, MONTH_CREDITS, openCaps, voiceCredits,
 } from "./lib/caps";
 import { chooseDinner, dueCall, keepNah, makeDinner, platesFor, ring, seedMemory, unlean } from "./lib/dinner";
 import {
@@ -23,6 +25,9 @@ type Options = {
 };
 
 const PUBLIC = resolve(import.meta.dir, "public");
+// The table every number comes from. Until the real one is made, the small one the tests use.
+const TABLE = join(import.meta.dir, "data", "foods.json");
+const SMALL_TABLE = join(import.meta.dir, "test", "foods.fixture.json");
 const COOKIE = "billy";
 const CHEST_AFTER_DAYS = 7;
 const KEPT_DAYS = 400;
@@ -61,7 +66,10 @@ export function createApp(options: Options = {}) {
   const now = options.now ?? Date.now;
   const fake = env.BILLY_FAKE === "1";
   const store = openStore(options.db ?? env.BILLY_DB ?? join(import.meta.dir, "billy.db"));
-  const caps = openCaps(store, Number(env.BILLY_BUDGET ?? 7));
+  const caps = openCaps(store, Number(env.BILLY_VOICE_CREDITS ?? MONTH_CREDITS));
+  const table = env.BILLY_FOODS || (existsSync(TABLE) ? TABLE : SMALL_TABLE);
+  if (table === SMALL_TABLE && !fake) console.warn("no data/foods.json: counting from the small test table");
+  const foods = openFoods(JSON.parse(readFileSync(table, "utf8")));
   // Each side can be there without the other. The voice is an ElevenLabs voice id.
   const gateway = !fake && (env.BILLY_CLAUDE || env.BILLY_ELEVEN)
     ? openGateway({ claude: env.BILLY_CLAUDE, eleven: env.BILLY_ELEVEN }, env.BILLY_VOICE || "ZSWSO3mSuEXk4sBLKioG", options.fetch ?? fetch)
@@ -108,7 +116,7 @@ export function createApp(options: Options = {}) {
     }
     if (visit.day !== day) {
       putAway(visit);
-      if (visit.day) Object.assign(visit, { lines: [], dinner: null, jump: null, mood: "opening", rang: {}, fridge: false, undo: null, moves: {} });
+      if (visit.day) Object.assign(visit, { lines: [], dinner: null, jump: null, mood: "opening", rang: {}, fridge: false, off: 0, undo: null, moves: {} });
       visit.day = day;
       changed = true;
     }
@@ -143,7 +151,7 @@ export function createApp(options: Options = {}) {
     return {
       profile: visit.profile, clock: clockOf(visit), mood: visit.mood,
       check: { lines: visit.lines, totals }, dinner: visit.dinner,
-      canTalk: !deaf && caps.open(id, now()),
+      canTalk: !deaf && caps.open(id, now()) && caps.voiceOpen(now()),
       days: visit.days,
       ...(goalOf(visit) ? { goal: goalOf(visit) } : {}),
       fridge: visit.fridge,
@@ -175,7 +183,7 @@ export function createApp(options: Options = {}) {
     const key = `${gateway.voice}\n${spoken}`;
     const kept = store.voice(owner, key);
     if (kept) return kept;
-    if (!caps.reserve(voiceCost(spoken.length))) return null;
+    if (!caps.reserve(voiceCredits(spoken.length), now())) return null;
     try {
       const mp3 = await gateway.speak(spoken);
       store.keepVoice(owner, key, now(), mp3);
@@ -184,11 +192,6 @@ export function createApp(options: Options = {}) {
       console.error(error);
       return null;
     }
-  }
-
-  function reported(usage?: Usage): number | null {
-    const { input_tokens: i, output_tokens: o } = usage ?? {};
-    return Number.isFinite(i) && Number.isFinite(o) ? i! * USD_PER_TOKEN_IN + o! * USD_PER_TOKEN_OUT : null;
   }
 
   function refusal(plate: string, rule: Rule, visit: Visit): string {
@@ -208,12 +211,12 @@ export function createApp(options: Options = {}) {
   function repair(answer: Answer, named: string | null, visit: Visit): Answer {
     const say = !leaks(answer.say) ? answer.say : answer.act === "chat" && !named ? pick(VARIANTS.chat, visit) : LINES.gotIt;
     if (!named || answer.act !== "chat") return { ...answer, say };
-    const food = { who: "you", what: named, kcal: null, protein: 0, carbs: 0, fat: 0 };
+    const food = counted({ who: "you", what: named, how: { food: named, amount: null, unit: null, size: null } }, foods);
     return { ...answer, act: "eat", lines: [food], say };
   }
 
   async function think(text: string, visit: Visit, fact: string | null, low: boolean, table: string | null = null, seat: string | null = null): Promise<Answer> {
-    if (!gateway?.chat) return cannedAnswer(text, visit);
+    if (!gateway?.chat) return cannedAnswer(text, visit, foods);
     const story = !low && !fact && visit.tampaDay !== visit.day && visit.tampa < TAMPA.length;
     const system = prompt(visit, clockOf(visit), fact, low, story, table, seat);
     const plain = plainFood(text);
@@ -224,24 +227,17 @@ export function createApp(options: Options = {}) {
     for (let attempt = 0; ; attempt++) {
       // A retry starts clean: the same turn, with no bad reply and no scolding in it.
       const messages = [{ role: "system", content: reminder + system }, { role: "user", content: text }];
-      // Each attempt is held at its worst case: three characters a token in, the whole reply limit out.
-      const chars = messages.reduce((n, m) => n + m.content.length, 0);
-      const reserved = (chars / 3) * USD_PER_TOKEN_IN + MAX_REPLY_TOKENS * USD_PER_TOKEN_OUT;
-      if (!caps.reserve(reserved)) return first ? repair(first, missed, visit) : cannedAnswer(text, visit);
-      let reply;
+      let raw: string;
       try {
-        reply = await gateway.chat(messages);
+        raw = (await gateway.chat(messages)).text;
       } catch (error) {
-        // The brain is down: he still writes, with only the figures he has himself.
+        // The brain is down: he still writes, from the same table.
         console.error(error);
-        return first ? repair(first, missed, visit) : cannedAnswer(text, visit);
+        return first ? repair(first, missed, visit) : cannedAnswer(text, visit, foods);
       }
-      const { text: raw, usage } = reply;
-      const cost = reported(usage);
-      if (cost !== null) caps.settle(reserved, cost);
       let answer: Answer;
       try {
-        answer = parseAnswer(raw);
+        answer = parseAnswer(raw, foods);
       } catch (error) {
         if (!attempt) { reminder = `${AGAIN}\n`; continue; }
         if (first) return repair(first, missed, visit);
@@ -257,21 +253,43 @@ export function createApp(options: Options = {}) {
     }
   }
 
-  // A rough figure for food named in their own words; no number when the brain cannot give one.
-  async function figure(what: string, visit: Visit, paid: boolean) {
-    const clean = { ...visit, lines: [], dinner: null, said: [] };
+  // The figure for food named in their own words: the brain reads it, the table counts it; «?» when either cannot.
+  type Figure = { kcal: number | null; protein: number; carbs: number; fat: number; how?: How; counted?: string };
+  async function figure(what: string, visit: Visit, paid: boolean): Promise<Figure> {
+    const clean = { ...visit, lines: [], dinner: null, said: [], off: 0 };
     let answer: Answer | null = null;
     try {
-      answer = paid ? await think(`I'm eating ${what}`, clean, null, false) : cannedAnswer(what, clean);
+      answer = paid ? await think(`I'm eating ${what}`, clean, null, false) : cannedAnswer(what, clean, foods);
     } catch (error) {
       console.error(error);
     }
     const lines = answer?.act === "eat" ? answer.lines : [];
-    if (!lines.length || lines.some((l) => l.kcal === null)) return { kcal: null, protein: 0, carbs: 0, fat: 0 };
+    // The keys are always there, so an old count never stays on a line that was counted again.
+    const none = { kcal: null, protein: 0, carbs: 0, fat: 0, how: undefined, counted: undefined };
+    if (!lines.length || lines.some((l) => l.kcal === null)) return none;
     const sum = lines.reduce((a, l) => ({ kcal: a.kcal + l.kcal!, protein: a.protein + l.protein, carbs: a.carbs + l.carbs, fat: a.fat + l.fat }),
       { kcal: 0, protein: 0, carbs: 0, fat: 0 });
-    const { who, what: _, ...rounded } = roundFood({ who: "", what: "", ...sum });
-    return rounded;
+    const how = lines.length === 1 ? lines[0]!.how
+      : { food: what, amount: null, unit: null, size: null, parts: lines.flatMap((l) => l.how?.parts ?? (l.how ? [l.how] : [])) };
+    const { who: _, what: __, ...rounded } = roundFood({ who: "", what: "", ...sum, how, counted: lines.map((l) => l.counted).join("; ") });
+    return { ...none, ...rounded };
+  }
+
+  // Half of it, twice it: the number is scaled as it always was, and the count under it follows.
+  function scaled(line: Line, f: number) {
+    const next = { ...line, kcal: line.kcal! * f, protein: line.protein * f, carbs: line.carbs * f, fat: line.fat * f };
+    const how = line.how ? { ...line.how, amount: (line.how.amount ?? 1) * f } : undefined;
+    const { kcal, protein, carbs, fat } = roundFood(next);
+    return { kcal, protein, carbs, fat, how, counted: how ? foods.count(how)?.counted : undefined };
+  }
+
+  // The name after a correction: theirs if it names a food, else the old one with the new amount in it.
+  const CORRECTION_TALK = /^(they|it|that|those|these|more like|no|nah|actually|about|around)\b/i;
+  const SAID_AMOUNT = /^(\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|twelve)\b/i;
+  function renamed(old: Line, said: string, how: How | undefined): string {
+    if (said && !onlyPortion(said) && !CORRECTION_TALK.test(said)) return said;
+    return how?.amount && how.amount !== old.how?.amount && how.unit === old.how?.unit
+      ? old.what.replace(SAID_AMOUNT, String(how.amount)) : old.what;
   }
 
   // The fridge: the words are written here from what they named; the brain only guesses the figure.
@@ -349,16 +367,18 @@ export function createApp(options: Options = {}) {
         if (answer.id !== null) { say = LINES.whichOne; mood = "suspicious"; }
       } else if (f === 0) visit.lines.splice(visit.lines.indexOf(line), 1);
       else if (f === null) {
-        const next = clean(answer.lines[0]!);
-        // "it was a big bowl" changes the figure, never the name.
-        if (onlyPortion(next.what)) Object.assign(next, { what: line.what, who: line.who });
-        Object.assign(line, next, { what: next.what || line.what, was: line.kcal });
+        const next = answer.lines[0]!;
+        // What they did not change is kept, and the table counts it again.
+        const how = next.how ? mergeHow(line.how, next.how) : line.how;
+        const said = next.what ? clean(next).what : "";
+        const figures = counted({ who: line.who, what: renamed(line, said, how), how }, foods);
+        const who = said && !onlyPortion(said) ? eater(next.who) : line.who;
+        Object.assign(line, { how: undefined, counted: undefined }, roundFood({ ...figures, who }), { was: line.kcal });
         if (answer.act === "fix") numbered = [line.kcal];
       }
       else if (line.kcal === null) say = LINES.stillNoNumber;
       else {
-        const next = { ...line, kcal: line.kcal * f, protein: line.protein * f, carbs: line.carbs * f, fat: line.fat * f };
-        Object.assign(line, roundFood(next), { was: line.kcal });
+        Object.assign(line, scaled(line, f), { was: line.kcal });
         if (answer.act === "fix") numbered = [line.kcal];
       }
     }
@@ -385,14 +405,32 @@ export function createApp(options: Options = {}) {
     }
     // A figure for only part of it is never said as the whole.
     const total = numbered.length && numbered.every((k) => k !== null) ? numbered.reduce((a: number, k) => a + k!, 0) : null;
-    // With no number of the check's own to say, he says none.
+    // With no number of the check's own to say, he says none. In talk, none of the brain's ever.
     if ((answer.act === "eat" || answer.act === "fix") && total === null) say = oneNumber(say, null).say || LINES.gotIt;
+    else if (answer.model && (answer.act === "chat" || answer.act === "dinner")) say = oneNumber(say, null, true, true).say || pick(VARIANTS.chat, visit);
+    // Not in the table: «?» on the check, and one question about it.
+    if (answer.model && !low && numbered.includes(null) && !say.includes("?")) {
+      say = `${say.length + LINES.whatsInIt.length < 140 ? say : LINES.gotIt} ${LINES.whatsInIt}`;
+    }
+    // Talk that wanders: the same way back is not used twice running, and by the third he just asks.
+    if (answer.model && answer.act === "chat" && !low) say = steer(say, visit);
     // Tired or low: softly. Dinner and its label warning, and the fixed lines, are left whole.
     if (low && answer.act !== "dinner" && !Object.values(LINES).includes(say)) {
       say = soften(total === null ? say : oneNumber(say, null, true, total === 0).say, total);
       mood = "soft";
     } else if (total !== null) say = withNumber(say, total, numbered.length === 1);
     return { say, mood };
+  }
+
+  const sentencesOf = (say: string) => say.match(/(?:[^.!?]|\.(?=\d))+[.!?]*["»”']?/g)?.map((s) => s.trim()).filter(Boolean) ?? [];
+  function steer(say: string, visit: Visit): string {
+    const parts = sentencesOf(say);
+    const hook = (s: string) => words(s).join(" ");
+    // Anywhere in his last line: a bit of the story may have been tacked on after the hook.
+    const last = sentencesOf(visit.said.at(-1) ?? "").map(hook);
+    if (parts.length > 1 && last.includes(hook(parts.at(-1)!))) parts.pop();
+    const asks = parts.some((s) => /\?/.test(s) && /\b(eat|eating|ate|had|fridge|icebox|dinner|lunch|breakfast)\b/i.test(s));
+    return visit.off >= 2 && !asks ? `${parts[0] ?? ""} ${LINES.askFood}`.trim() : parts.join(" ");
   }
 
   const goalAck: Record<Goal, string> = { feed: LINES.goalFeed, slow: LINES.goalSlow, both: LINES.goalBoth, write: LINES.goalWrite };
@@ -440,7 +478,7 @@ export function createApp(options: Options = {}) {
   // The next sentence of the story, tacked on where it fits and nobody is having a bad time.
   function tampa(visit: Visit, say: string, mood: Mood, act: Answer["act"]): string {
     const next = TAMPA[visit.tampa];
-    if (!next || visit.tampaDay === visit.day || visit.low === visit.day) return say;
+    if (!next || visit.tampaDay === visit.day || visit.low === visit.day || say.endsWith(LINES.whatsInIt)) return say;
     if (act === "dinner" || mood === "worried" || mood === "soft" || Object.values(LINES).includes(say)) return say;
     const both = `${say} ${next}`;
     if (both.length > SPOKEN_ROOM) return say;
@@ -543,8 +581,7 @@ export function createApp(options: Options = {}) {
       if (typeof f !== "number" || !(f > 0 && f <= 10)) throw bad();
       if (line.kcal === null) return reply(id, visit, LINES.stillNoNumber, "suspicious");
       keepUndo(visit);
-      const next = { ...line, kcal: line.kcal * f, protein: line.protein * f, carbs: line.carbs * f, fat: line.fat * f };
-      Object.assign(line, roundFood(next), { was: line.kcal });
+      Object.assign(line, scaled(line, f), { was: line.kcal });
       return reply(id, visit, withNumber(LINES.fixed, line.kcal!), "taking");
     }
     if (!text) throw bad();
@@ -637,9 +674,9 @@ export function createApp(options: Options = {}) {
     if ("audio" in input && deaf) return typeIt(); // no ears, and no turn spent
     const paid = caps.take(id, now());
     let heard: string;
-    const held = MAX_SECONDS * USD_PER_SECOND;
+    const held = MAX_SECONDS * CREDITS_PER_SECOND;
     if ("text" in input) heard = input.text;
-    else if (!paid || (gateway && !caps.reserve(held))) return typeIt();
+    else if (!paid || (gateway && !caps.reserve(held, now()))) return typeIt();
     else if (!gateway) heard = "I'm having a bagel";
     else {
       let out;
@@ -651,7 +688,7 @@ export function createApp(options: Options = {}) {
         return typeIt();
       }
       const billed = Number.isFinite(out.seconds) && out.seconds > 0 ? out.seconds : MAX_SECONDS;
-      caps.settle(held, billed * USD_PER_SECOND);
+      caps.settle(held, billed * CREDITS_PER_SECOND, now());
       if (out.seconds > MAX_SECONDS + 0.5) throw new Refusal(413, "too long", LINES.tooBig);
       if (!out.text) throw new Refusal(400, "nothing heard", LINES.empty);
       heard = whole(out.text);
@@ -675,7 +712,7 @@ export function createApp(options: Options = {}) {
     const cold = trouble || own || cut ? null : await fridge(heard, earlier, paid);
     let answer: Answer | null = trouble ? null : own ? napkins : cut ? { ...napkins } : cold ? { ...napkins, mood: cold.mood, say: cold.say }
       : asksAboutChest(heard) ? napkins
-      : paid ? await think(heard, earlier, fact, low, placeOf(heard), seat) : cannedAnswer(heard, earlier);
+      : paid ? await think(heard, earlier, fact, low, placeOf(heard), seat) : cannedAnswer(heard, earlier, foods);
 
     // The model may not throw a whole plate away over one thing on it.
     if (!cut && answer && answer.factor === 0 && (answer.act === "fix" || (answer.act === "eat" && answer.id !== null)) && !wholePlate(heard)) {
@@ -722,6 +759,7 @@ export function createApp(options: Options = {}) {
     if (JSON.stringify(visit.lines) !== had) visit.undo = null;
     visit.mood = result.mood;
     visit.turns++;
+    visit.off = answer?.act === "chat" && answer !== napkins && !own ? visit.off + 1 : 0;
     if (low) visit.low = visit.day;
     let line = voiceLine(result.say, result.mood);
     // A turn that carried a fact carries no story.

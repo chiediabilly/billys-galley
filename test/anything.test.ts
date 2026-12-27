@@ -17,15 +17,15 @@ describe("without the real brain", () => {
   test("a food he does not know gets no number and stays out of the totals", async () => {
     const v = fresh();
     await v.say("a bagel");
-    const r = await v.say("I also had some celery for some reason");
-    expect(lines(r)[1]).toMatchObject({ what: "celery", kcal: null, protein: 0, carbs: 0, fat: 0 });
-    expect(r.body.state.check.totals).toEqual({ kcal: 350, protein: 10, carbs: 55, fat: 10 });
+    const r = await v.say("I also had some quince for some reason");
+    expect(lines(r)[1]).toMatchObject({ what: "quince", kcal: null, protein: 0, carbs: 0, fat: 0 });
+    expect(r.body.state.check.totals).toEqual({ kcal: 350, protein: 10, carbs: 70, fat: 0 });
     expect(r.body.say).toContain("Can't put a number on it right now");
     expect(r.body.say).not.toMatch(/\d/);
   });
 
   test("known food plus unknown food is not numbered as the whole", async () => {
-    for (const text of ["a bagel and celery", "chicken with my aunt's gravy", "a burger, fries and a shake", "six bagels", "salad without dressing"]) {
+    for (const text of ["a bagel and quince", "chicken with my aunt's gravy", "a burger, fries and a shake", "six zorblats", "salad without dressing"]) {
       expect(lines(await fresh().say(text))[0].kcal).toBeNull();
     }
   });
@@ -46,7 +46,7 @@ describe("without the real brain", () => {
 
   test("halving a line with no number keeps it with no number", async () => {
     const v = fresh();
-    await v.say("celery");
+    await v.say("quince");
     const r = await v.say("nah, half of that");
     expect(lines(r)).toHaveLength(1);
     expect(lines(r)[0]).toMatchObject({ kcal: null, was: null });
@@ -73,19 +73,19 @@ describe("without the real brain", () => {
     expect(r.body.say).toContain("Which one");
   });
 
-  test("past the cap an unknown food is written with no number", async () => {
-    const g = gateway({ chat: [eat()] });
-    const v = visitor(kitchen({ env: { ...g.env, BILLY_BUDGET: "0" }, fetch: g.fake }).app);
-    expect(lines(await v.say("celery"))[0].kcal).toBeNull();
-    expect(g.calls).toHaveLength(0);
+  test("out of voice for the month, an unknown food is still written with no number", async () => {
+    const g = gateway({ chat: [eat({ lines: [{ who: "you", what: "quince", food: "quince" }] })] });
+    const v = visitor(kitchen({ env: { ...g.env, BILLY_VOICE_CREDITS: "0" }, fetch: g.fake }).app);
+    expect(lines(await v.say("quince"))[0].kcal).toBeNull();
+    expect(g.calls.filter((c) => c.path.includes("speech"))).toHaveLength(0);
   });
 
   test("when the real brain is down he still writes, without inventing", async () => {
     const g = gateway({ chat: [eat()], chatFails: true });
     const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
-    const r = await v.say("some celery");
+    const r = await v.say("some quince");
     expect(r.status).toBe(200);
-    expect(lines(r)[0]).toMatchObject({ what: "celery", kcal: null });
+    expect(lines(r)[0]).toMatchObject({ what: "quince", kcal: null });
     expect(r.body.say).toContain("Can't put a number");
   });
 });
@@ -103,11 +103,11 @@ describe("tiny foods", () => {
   });
 
   test("a macro under 5 g is left off, the others stay", async () => {
-    const { v } = brain(eat({ lines: [food("toast", 150, 4, 26, 2)] }));
+    const { v } = brain(eat({ lines: [{ who: "you", what: "toast", food: "toast", amount: 57, unit: "g" }] }));
     const html = paint((await v.say("toast")).body.state);
     const line = html.slice(0, html.indexOf("gc-total"));
-    expect(line).toContain("Carbs 25g");
-    expect(line).not.toMatch(/Protein|Fat/);
+    expect(line).toContain("Carbs 30g");
+    expect(line).not.toMatch(/Fat/);
   });
 });
 
@@ -162,8 +162,8 @@ describe("the real brain", () => {
     const system = g.calls.filter((c) => c.path.endsWith("/v1/messages")).at(-1)!.body.system;
     const data = JSON.parse(system.split("\n").at(-1));
     expect(data.today).toEqual([
-      { id: 1, what: "burrito", who: "you", kcal: 700 },
-      { id: 2, what: "fries", who: "you", kcal: 400 },
+      { id: 1, what: "burrito", who: "you", counted: "about 700 g" },
+      { id: 2, what: "fries", who: "you", counted: "about 400 g" },
     ]);
     expect(system).toContain('"id"');
     expect(system).toMatch(/null/);

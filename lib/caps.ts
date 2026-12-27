@@ -1,31 +1,33 @@
-// The money guard. Turns are counted per UTC day; spend is counted for the life of the database.
+// The guard. Turns are counted per UTC day; ElevenLabs credits per calendar month.
+// Thinking costs next to nothing; the voice is what runs out, so only the voice has a budget.
 import type { Store } from "./store";
 
-export const PER_VISITOR = 25;
-export const PER_DAY = 120;
+export const PER_VISITOR = 60;
+export const PER_DAY = 1000;
 export const MAX_SECONDS = 15;
 export const MAX_BYTES = 400 * 1024; // room for 15 seconds off a browser
 // Dropping the cookie makes a new visitor, so new visitors are rationed. No address is kept.
 export const NEW_PER_HOUR = 20;
-// Voice: Eleven v4 Turbo per character, https://elevenlabs.io/pricing/api
-const USD_PER_CHAR = 0.04 / 1000;
-const LONGEST_LINE = 160;
-// Hearing: Scribe v2 per hour of audio, same page.
-export const USD_PER_SECOND = 0.20 / 3600;
-// Thinking: Haiku 5.5 up to 100K tokens in, https://platform.claude.com/docs/en/about-claude/pricing
-export const USD_PER_TOKEN_IN = 0.1e-6;
-export const USD_PER_TOKEN_OUT = 0.5e-6;
-export const voiceCost = (chars: number) => chars * USD_PER_CHAR;
-// What one spoken turn can cost at worst.
-const WORST_TURN = voiceCost(LONGEST_LINE) + MAX_SECONDS * USD_PER_SECOND + 0.0005;
+// The voice stops here each month, under the key's own 20,000.
+export const MONTH_CREDITS = 18_000;
+// Eleven v4 Turbo: the «character-cost» header read 0.2 a character, 27/12.
+export const CREDITS_PER_CHAR = 0.2;
+// Speech to text is 330 credits a minute, https://elevenlabs.io/pricing
+export const CREDITS_PER_SECOND = 330 / 60;
+const LONGEST_LINE = 200; // with its tags
+export const voiceCredits = (chars: number) => chars * CREDITS_PER_CHAR;
+// What one spoken turn can use at worst.
+const WORST_TURN = voiceCredits(LONGEST_LINE) + MAX_SECONDS * CREDITS_PER_SECOND;
 
-export function openCaps(store: Store, budget: number) {
+export function openCaps(store: Store, limit: number) {
   const { db } = store;
   const day = (now: number) => new Date(now).toISOString().slice(0, 10);
   const hour = (now: number) => new Date(now).toISOString().slice(0, 13);
-  const spent = () => (db.query("SELECT usd FROM spend").get() as { usd: number }).usd;
-  const affords = (usd: number) => spent() + usd <= budget;
-  const add = (usd: number) => db.run("UPDATE spend SET usd = usd + ?", [usd]);
+  const month = (now: number) => new Date(now).toISOString().slice(0, 7);
+  const used = (now: number) => (db.query("SELECT used FROM credits WHERE month = ?").get(month(now)) as { used: number } | null)?.used ?? 0;
+  const affords = (credits: number, now: number) => used(now) + credits <= limit;
+  const add = (credits: number, now: number) =>
+    db.run("INSERT INTO credits VALUES (?, ?) ON CONFLICT (month) DO UPDATE SET used = used + excluded.used", [month(now), credits]);
 
   // A turn counted this week, or a first turn on record: not a newcomer.
   const isKnown = (visitor: string) =>
@@ -35,11 +37,13 @@ export function openCaps(store: Store, budget: number) {
     const mine = db.query("SELECT n FROM turns WHERE day = ? AND visitor = ?").get(day(now), visitor) as { n: number } | null;
     const all = db.query("SELECT COALESCE(SUM(n), 0) AS n FROM turns WHERE day = ?").get(day(now)) as { n: number };
     const fresh = isKnown(visitor) ? 0 : (db.query("SELECT COUNT(*) AS n FROM firsts WHERE hour = ?").get(hour(now)) as { n: number }).n;
-    return (mine?.n ?? 0) < PER_VISITOR && all.n < PER_DAY && fresh < NEW_PER_HOUR && affords(WORST_TURN);
+    return (mine?.n ?? 0) < PER_VISITOR && all.n < PER_DAY && fresh < NEW_PER_HOUR;
   }
 
   return {
     open,
+    // Room left this month for him to hear and speak. Past it he still reads and writes.
+    voiceOpen: (now: number) => affords(WORST_TURN, now),
     // Counted before any call goes out, so requests in flight cannot overrun the cap.
     take(visitor: string, now: number): boolean {
       if (!open(visitor, now)) return false;
@@ -49,14 +53,14 @@ export function openCaps(store: Store, budget: number) {
       return true;
     },
     // Held before every paid call, so a call that dies without reporting is still counted.
-    reserve(usd: number): boolean {
-      if (!affords(usd)) return false;
-      add(usd);
+    reserve(credits: number, now: number): boolean {
+      if (!affords(credits, now)) return false;
+      add(credits, now);
       return true;
     },
     // Swaps the reservation for what the call reported.
-    settle(reserved: number, actual: number) {
-      add(actual - reserved);
+    settle(reserved: number, actual: number, now: number) {
+      add(actual - reserved, now);
     },
   };
 }

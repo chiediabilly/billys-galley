@@ -1,4 +1,8 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { kitchen, visitor, gateway, eat, NOON, WEBM } from "./helpers";
 
 describe("the check", () => {
@@ -195,18 +199,18 @@ describe("caps", () => {
     expect((await v.state()).check.lines).toEqual([]);
   });
 
-  test("past 25 turns a day a visitor is answered in writing, nothing bought", async () => {
+  test("past 60 turns a day a visitor is answered in writing, nothing bought", async () => {
     const g = gateway({ chat: [eat()] });
     const { app, clock } = kitchen({ env: g.env, fetch: g.fake });
     const v = visitor(app);
-    for (let i = 0; i < 25; i++) await v.say("a bagel");
+    for (let i = 0; i < 60; i++) await v.say("a bagel");
     const bought = g.calls.length;
     const typed = await v.say("a burger");
     expect(typed.status).toBe(200);
     expect(typed.body.speech).toBeNull();
     expect(typed.body.say).toBeString();
     expect(typed.body.state.canTalk).toBe(false);
-    expect(typed.body.state.check.lines).toHaveLength(26);
+    expect(typed.body.state.check.lines).toHaveLength(61);
     const spoken = await v.record();
     expect(spoken.status).toBe(200);
     expect(spoken.body.say).toContain("Type");
@@ -215,23 +219,35 @@ describe("caps", () => {
     expect((await v.state()).canTalk).toBe(true);
   });
 
-  test("120 turns a day for everyone", async () => {
-    const { app } = kitchen();
-    for (let i = 0; i < 5; i++) {
-      const v = visitor(app);
-      for (let j = 0; j < 24; j++) await v.say("a bagel");
-    }
+  test("1,000 turns a day for everyone", async () => {
+    const db = join(mkdtempSync(join(tmpdir(), "billy-")), "billy.db");
+    const { app } = kitchen({ db });
+    await visitor(app).say("a bagel");
+    new Database(db).run("UPDATE turns SET n = 999");
+    const v = visitor(app);
+    expect((await v.state()).canTalk).toBe(true);
+    await v.say("a bagel");
     expect((await visitor(app).state()).canTalk).toBe(false);
   });
 
-  test("the voice stops for good at the money limit (default $7)", async () => {
-    const g = gateway({ chat: [eat()] });
-    const { app } = kitchen({ env: { ...g.env, BILLY_BUDGET: "0.001" }, fetch: g.fake });
+  test("the voice stops at the month's credits, typing and thinking go on, and the 1st resets it", async () => {
+    const g = gateway({ chat: [eat(), eat({ say: "Another one. Noted." })] });
+    const db = join(mkdtempSync(join(tmpdir(), "billy-")), "billy.db");
+    const { app, clock } = kitchen({ env: g.env, fetch: g.fake, db });
     const v = visitor(app);
+    expect((await v.say("a bagel")).body.speech).toBeString();
+    new Database(db).run("UPDATE credits SET used = 17999");
+    const bought = () => g.calls.filter((c) => !c.path.endsWith("/v1/messages")).length;
+    const before = bought();
     const { body } = await v.say("a bagel");
     expect(body.speech).toBeNull();
     expect(body.state.canTalk).toBe(false);
-    expect(g.calls).toHaveLength(0);
+    expect(body.state.check.lines).toHaveLength(2);
+    expect((await v.record()).body.say).toContain("Type");
+    expect(bought()).toBe(before);
+    expect(g.calls.filter((c) => c.path.endsWith("/v1/messages"))).toHaveLength(2);
+    clock.ms = Date.parse("2027-01-01T12:00:00Z");
+    expect((await v.state()).canTalk).toBe(true);
   });
 });
 

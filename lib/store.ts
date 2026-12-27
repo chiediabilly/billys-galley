@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import type { How } from "./foods";
 
 export type Line = {
   id: number; at: string; who: string; what: string;
@@ -7,11 +8,13 @@ export type Line = {
   table?: string; // where they ate it, when they said
   copyOf?: string; // the line of an earlier day it was copied from
   plate?: boolean; // one cold plate from the fridge: its things can be taken off one by one
+  how?: How; // what was looked up in the food table, and how much
+  counted?: string; // said small on the line's sheet: «3 slices, about 30 g»
 };
 export type Dinner = {
   plate: string; for: number; pull: string; because: string; crossed: null | string;
   lean?: boolean; // picked while slowing somebody down
-  rough?: { kcal: number | null; protein: number; carbs: number; fat: number }; // one portion, asked for once
+  rough?: { kcal: number | null; protein: number; carbs: number; fat: number; how?: How; counted?: string }; // one portion, asked for once
 };
 export type Nah = { day: string; kinds: string[]; refused: string; wanted: string; seeded?: boolean };
 // What a grown-up wants him for. Nothing chosen is the same as «write».
@@ -45,6 +48,7 @@ export type Visit = {
   tampaDay: string;
   zone: string; // the browser's time zone, until a profile gives its own
   fridge: boolean; // he asked what's in there
+  off: number; // lines in a row that were not about food
   undo: Line[] | null; // the check as it was before the last tap
   goal?: Goal; // said before there was a table to put it on
   // Today only: what he has already tried, and what takes slowing down off the menu.
@@ -56,7 +60,7 @@ const KEEP_MS = KEEP_DAYS * 86400_000;
 export const VISITOR_DAYS = 30; // a visitor's row, counted from the last visit
 export const blankVisit = (): Visit => ({
   profile: null, day: "", jump: null, mood: "opening", lines: [], nextId: 1, dinner: null, nahs: [], rang: {},
-  past: [], first: "", visited: "", days: 0, chestOpened: false, turns: 0, said: [], low: "", tampa: 0, tampaDay: "", zone: "", fridge: false, undo: null, moves: {},
+  past: [], first: "", visited: "", days: 0, chestOpened: false, turns: 0, said: [], low: "", tampa: 0, tampaDay: "", zone: "", fridge: false, off: 0, undo: null, moves: {},
 });
 
 export function openStore(path: string) {
@@ -67,13 +71,13 @@ export function openStore(path: string) {
   if (columns.length && !columns.some((c) => c.name === "visitor")) db.run("DROP TABLE voice");
   db.run("CREATE TABLE IF NOT EXISTS visitors (id TEXT PRIMARY KEY, created INTEGER, data TEXT)");
   db.run("CREATE TABLE IF NOT EXISTS turns (day TEXT, visitor TEXT, n INTEGER, PRIMARY KEY (day, visitor))");
-  db.run("CREATE TABLE IF NOT EXISTS spend (id INTEGER PRIMARY KEY CHECK (id = 1), usd REAL)");
+  // ElevenLabs credits used, by calendar month.
+  db.run("CREATE TABLE IF NOT EXISTS credits (month TEXT PRIMARY KEY, used REAL)");
   // visitor '' marks a fixed line from the code, the only kind anybody else may hear from the file.
   db.run("CREATE TABLE IF NOT EXISTS voice (visitor TEXT, key TEXT, created INTEGER, mp3 TEXT, PRIMARY KEY (visitor, key))");
   db.run("CREATE TABLE IF NOT EXISTS firsts (visitor TEXT PRIMARY KEY, hour TEXT)");
   // Its own table, so rows from before it need no change: without an entry, the day they were made counts.
   db.run("CREATE TABLE IF NOT EXISTS seen (visitor TEXT PRIMARY KEY, at INTEGER)");
-  db.run("INSERT OR IGNORE INTO spend VALUES (1, 0)");
 
   return {
     db,

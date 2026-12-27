@@ -20,7 +20,7 @@ describe("the requests", () => {
     expect(call!.headers.get("anthropic-version")).toBe("2026-10-21");
     expect(call!.headers.get("x-api-key")).toBe("placeholder");
     expect(call!.headers.get("authorization")).toBeNull();
-    expect(call!.body).toMatchObject({ model: "claude-haiku-5-5", max_tokens: 700, thinking: { type: "disabled" } });
+    expect(call!.body).toMatchObject({ model: "claude-haiku-5-5", max_tokens: 1200, thinking: { type: "disabled" } });
     expect(call!.body.system).toBeString();
     expect(call!.body.messages).toEqual([{ role: "user", content: "a bagel" }]);
   });

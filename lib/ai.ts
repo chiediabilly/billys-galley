@@ -1,7 +1,7 @@
 // The calls out: Claude for thinking, ElevenLabs for ears and voice. Each goes through a connector that adds the key;
 // there is none here. Either side can be missing, and then its calls are null.
 const TIMEOUT_MS = 20_000;
-export const MAX_REPLY_TOKENS = 700; // room for eight lines and what he says
+export const MAX_REPLY_TOKENS = 1200; // room for eight lines, their parts and what he says
 const BRAIN = "claude-haiku-5-5";
 const EARS = "scribe_v2";
 const VOICE_MODEL = "eleven_v4_turbo";

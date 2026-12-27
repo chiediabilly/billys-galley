@@ -56,7 +56,7 @@ export function gateway(opts: { chat?: string[]; seconds?: number; heard?: strin
     if (path.endsWith("/v1/messages")) {
       if (opts.chatFails) return new Response("down", { status: opts.chatFails === true ? 500 : opts.chatFails });
       if (opts.refuses) return Response.json({ stop_reason: "refusal", content: [], usage: opts.usage });
-      return Response.json({ stop_reason: "end_turn", usage: opts.usage, content: [{ type: "text", text: chat.length > 1 ? chat.shift() : chat[0] }] });
+      return Response.json({ stop_reason: "end_turn", usage: opts.usage, content: [{ type: "text", text: measured(chat.length > 1 ? chat.shift() : chat[0]) }] });
     }
     if (opts.ttsFails) return new Response("no credit", { status: 402 });
     return new Response(new Uint8Array([73, 68, 51]));
@@ -64,10 +64,25 @@ export function gateway(opts: { chat?: string[]; seconds?: number; heard?: strin
   return { fake, calls, env: { BILLY_CLAUDE: "http://claude.test", BILLY_ELEVEN: "http://eleven.test" } };
 }
 
+// A test that writes `kcal` on a stand-in line means «count this much»: it is turned into that many grams of the
+// table's «measured» (100 kcal for 100 g), and `kcal: null` means «not in the table». The code never reads a kcal from the model; test/foods.test.ts holds that.
+function measured(raw: string | undefined) {
+  try {
+    const answer = JSON.parse(raw!);
+    answer.lines = answer.lines.map((l: any) => {
+      if (l.food !== undefined || l.kcal === undefined) return l;
+      return l.kcal === null ? { ...l, food: "unlisted" } : { ...l, food: "measured", amount: l.kcal || 0.001, unit: "g" };
+    });
+    return JSON.stringify(answer);
+  } catch {
+    return raw;
+  }
+}
+
 export const eat = (over: object = {}) =>
   JSON.stringify({
     act: "eat",
-    lines: [{ who: "you", what: "bagel", kcal: 312, protein: 11, carbs: 58, fat: 2 }],
+    lines: [{ who: "you", what: "bagel", food: "bagel", amount: 110, unit: "g" }],
     mood: "taking",
     say: "[shouting] One bagel. About three hundred. Sit down.",
     ...over,

@@ -2,6 +2,8 @@
 import { describe, expect, test } from "bun:test";
 import { PLATES } from "../public/setup.js";
 import { cannedAnswer, isSafe, VARIANTS } from "../lib/billy";
+import { openFoods } from "../lib/foods";
+import fixture from "./foods.fixture.json";
 import { makeDinner } from "../lib/dinner";
 import { blankVisit, type Profile } from "../lib/store";
 import { kitchen, visitor, gateway, eat } from "./helpers";
@@ -83,8 +85,8 @@ describe("lines with variants", () => {
     const said = new Set<string>();
     for (let day = 1; day <= 9; day++) {
       const visit = { ...blankVisit(), day: `2026-12-0${day}` };
-      const say = cannedAnswer("hello", visit).say;
-      expect(cannedAnswer("hello", visit).say).toBe(say);
+      const say = cannedAnswer("hello", visit, openFoods(fixture)).say;
+      expect(cannedAnswer("hello", visit, openFoods(fixture)).say).toBe(say);
       said.add(say);
     }
     expect(said.size).toBe(VARIANTS.chat.length);

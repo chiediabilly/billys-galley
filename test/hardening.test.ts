@@ -5,7 +5,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../server";
-import { USD_PER_TOKEN_IN, USD_PER_TOKEN_OUT } from "../lib/caps";
+import { CREDITS_PER_CHAR, CREDITS_PER_SECOND, MONTH_CREDITS, PER_DAY, PER_VISITOR } from "../lib/caps";
 import { kitchen, visitor, NOON } from "./helpers";
 
 const WORDS = ["constructor", "toString", "__proto__", "valueOf", "hasOwnProperty"];
@@ -57,7 +57,6 @@ describe("tick", () => {
   });
 });
 
-test("thinking is priced at Haiku 5.5's list price", () => {
-  expect(USD_PER_TOKEN_IN).toBeCloseTo(0.1e-6, 12);
-  expect(USD_PER_TOKEN_OUT).toBeCloseTo(0.5e-6, 12);
+test("the limits are the ones that were set", () => {
+  expect([PER_VISITOR, PER_DAY, MONTH_CREDITS, CREDITS_PER_CHAR, CREDITS_PER_SECOND]).toEqual([60, 1000, 18_000, 0.2, 5.5]);
 });

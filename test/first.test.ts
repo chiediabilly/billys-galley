@@ -221,6 +221,6 @@ describe("the Sprite's clock", () => {
     k.clock.ms = Date.now();
     expect((await v.state()).dinner.plate).toBeString();
     expect((await v.send("/api/bell")).body.kind).toBe("dinner");
-    expect((new Database(db).query("SELECT usd FROM spend").get() as { usd: number }).usd).toBe(0);
+    expect(new Database(db).query("SELECT * FROM credits").all()).toEqual([]);
   });
 });

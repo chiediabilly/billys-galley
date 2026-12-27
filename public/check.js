@@ -89,8 +89,9 @@ export function lineSheetHTML(line, people = []) {
   const off = line.kcal == null ? " disabled" : "";
   const who = people.length < 2 ? "" : `<p class="gc-label">Who ate it</p><div class="gc-row">${people.map((n) =>
     `<button type="button" data-who="${esc(n)}" aria-pressed="${n === line.who}">${esc(n)}</button>`).join("")}</div>`;
+  const how = line.counted && line.kcal != null ? `<p class="gc-counted">${esc(line.counted)}</p>` : "";
   return `<h2 id="gc-sheet-title">${esc(line.what)} <span>${amount(line.kcal)}</span></h2>
-<div class="gc-row"><button type="button" data-factor="0.5"${off}>Half</button><button type="button" data-factor="2"${off}>Double</button></div>
+${how}<div class="gc-row"><button type="button" data-factor="0.5"${off}>Half</button><button type="button" data-factor="2"${off}>Double</button></div>
 <form class="gc-words" autocomplete="off"><input name="words" type="text" maxlength="200" enterkeyhint="done" aria-label="Change the words" value="${esc(line.what)}"><button type="submit">Change</button></form>
 ${who}<button type="button" class="gc-off-check" data-do="remove">Take it off</button>
 <button type="button" data-do="close">Close</button>`;

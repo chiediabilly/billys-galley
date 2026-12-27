@@ -235,6 +235,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--gc-lamp); o
 .gc-words { display: flex; gap: 8px; }
 .gc-words input { flex: 1; min-width: 0; min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1px solid #8a999b; background: #fff; color: var(--gc-ink); font: inherit; font-size: max(16px, 1rem); }
 .gc-label { font: 700 .8rem var(--gc-diner); color: #2f6b47; }
+.gc-counted { margin: -.35rem 0 .1rem; font-size: .82rem; color: #55665f; }
 .gc-card .gc-off-check { color: #9c2a22; border-color: #9c2a22; }
 
 /* short phones: give the check some room */

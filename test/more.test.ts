@@ -90,7 +90,7 @@ describe("the number out loud", () => {
   });
   test("tiny is «next to nothing», and «?» stays unsaid", async () => {
     expect(await heard("Celery. Daring.", [["celery", 5]])).toBe("Celery. Daring. Next to nothing.");
-    expect(await heard("Gravy. Mysterious.", [["chili", 400], ["gravy", null]])).toBe("Gravy. Mysterious.");
+    expect(await heard("Gravy. Mysterious.", [["chili", 400], ["gravy", null]])).toBe("Gravy. Mysterious. What's in that one, and how much?");
   });
   test("survives a long line", () => {
     const out = withNumber("Very long sentence about lunch. ".repeat(6).trim(), 400);
@@ -275,7 +275,7 @@ describe("what real Haiku got wrong", () => {
   });
 
   test("and if it is still talk, the food goes on the check with no number", async () => {
-    for (const [heard, food] of [[tired, "crackers"], ["and a banana I guess", "banana"], ["I had some crackers.", "crackers"]]) {
+    for (const [heard, food] of [[tired, "crackers"], ["and a quince I guess", "quince"], ["I had some crackers.", "crackers"]]) {
       const r = await run(heard!, chat(`A ${food}. Sure.`));
       expect(r.asked).toHaveLength(2);
       expect(r.lines).toMatchObject([{ what: food, kcal: null }]);

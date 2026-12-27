@@ -1,0 +1,587 @@
+[
+{
+"name": "bagel",
+"also": [],
+"per100": {
+"kcal": 270,
+"protein": 9,
+"carbs": 53,
+"fat": 1.5
+},
+"portions": {
+"piece": 130
+}
+},
+{
+"name": "burger",
+"also": [
+"hamburger",
+"cheeseburger"
+],
+"per100": {
+"kcal": 275,
+"protein": 15,
+"carbs": 20,
+"fat": 15
+},
+"portions": {
+"piece": 200
+}
+},
+{
+"name": "pizza",
+"also": [],
+"per100": {
+"kcal": 270,
+"protein": 10,
+"carbs": 32,
+"fat": 10
+},
+"portions": {
+"slice": 110,
+"piece": 110
+}
+},
+{
+"name": "sandwich",
+"also": [],
+"per100": {
+"kcal": 250,
+"protein": 12,
+"carbs": 26,
+"fat": 10
+},
+"portions": {
+"piece": 160
+}
+},
+{
+"name": "salad",
+"also": [],
+"per100": {
+"kcal": 125,
+"protein": 5,
+"carbs": 8,
+"fat": 8
+},
+"portions": {
+"bowl": 200,
+"cup": 100,
+"serving": 200
+}
+},
+{
+"name": "banana",
+"also": [],
+"per100": {
+"kcal": 89,
+"protein": 1,
+"carbs": 23,
+"fat": 0.3
+},
+"portions": {
+"piece": 118
+}
+},
+{
+"name": "apple",
+"also": [],
+"per100": {
+"kcal": 52,
+"protein": 0.3,
+"carbs": 14,
+"fat": 0.2
+},
+"portions": {
+"piece": 180
+}
+},
+{
+"name": "fruit",
+"also": [],
+"per100": {
+"kcal": 65,
+"protein": 1,
+"carbs": 16,
+"fat": 0.3
+},
+"portions": {
+"serving": 150,
+"cup": 150,
+"piece": 150
+}
+},
+{
+"name": "coffee",
+"also": [
+"tea"
+],
+"per100": {
+"kcal": 20,
+"protein": 0.3,
+"carbs": 2,
+"fat": 1
+},
+"portions": {
+"cup": 240
+}
+},
+{
+"name": "egg",
+"also": [],
+"per100": {
+"kcal": 150,
+"protein": 13,
+"carbs": 1,
+"fat": 10
+},
+"portions": {
+"piece": 50
+}
+},
+{
+"name": "pasta",
+"also": [
+"noodle",
+"ramen",
+"spaghetti"
+],
+"per100": {
+"kcal": 165,
+"protein": 6,
+"carbs": 30,
+"fat": 2
+},
+"portions": {
+"serving": 300,
+"plate": 300,
+"bowl": 300,
+"cup": 140
+}
+},
+{
+"name": "rice",
+"also": [],
+"per100": {
+"kcal": 130,
+"protein": 2.5,
+"carbs": 28,
+"fat": 0.3
+},
+"portions": {
+"serving": 230,
+"cup": 160,
+"bowl": 230,
+"plate": 300,
+"tbsp": 12
+}
+},
+{
+"name": "chicken",
+"also": [],
+"per100": {
+"kcal": 165,
+"protein": 20,
+"carbs": 0,
+"fat": 8
+},
+"portions": {
+"serving": 180,
+"piece": 120
+}
+},
+{
+"name": "cake",
+"also": [],
+"per100": {
+"kcal": 390,
+"protein": 5,
+"carbs": 52,
+"fat": 18
+},
+"portions": {
+"slice": 90,
+"piece": 90
+}
+},
+{
+"name": "cookie",
+"also": [],
+"per100": {
+"kcal": 480,
+"protein": 5,
+"carbs": 65,
+"fat": 24
+},
+"portions": {
+"piece": 70
+}
+},
+{
+"name": "donut",
+"also": [],
+"per100": {
+"kcal": 420,
+"protein": 5,
+"carbs": 50,
+"fat": 23
+},
+"portions": {
+"piece": 85
+}
+},
+{
+"name": "bread",
+"also": [
+"toast"
+],
+"per100": {
+"kcal": 265,
+"protein": 9,
+"carbs": 49,
+"fat": 3
+},
+"portions": {
+"slice": 30,
+"piece": 30,
+"serving": 57
+}
+},
+{
+"name": "salami",
+"also": [],
+"per100": {
+"kcal": 380,
+"protein": 22,
+"carbs": 2,
+"fat": 31
+},
+"portions": {
+"slice": 10,
+"piece": 10,
+"serving": 30
+}
+},
+{
+"name": "prosciutto",
+"also": [
+"ham prosciutto"
+],
+"per100": {
+"kcal": 250,
+"protein": 25,
+"carbs": 0,
+"fat": 16
+},
+"portions": {
+"slice": 12,
+"piece": 12,
+"serving": 50
+}
+},
+{
+"name": "ham",
+"also": [],
+"per100": {
+"kcal": 145,
+"protein": 21,
+"carbs": 1.5,
+"fat": 6
+},
+"portions": {
+"slice": 25,
+"piece": 25,
+"serving": 60
+}
+},
+{
+"name": "mortadella",
+"also": [],
+"per100": {
+"kcal": 310,
+"protein": 16,
+"carbs": 3,
+"fat": 26
+},
+"portions": {
+"slice": 15,
+"piece": 15,
+"serving": 45
+}
+},
+{
+"name": "bresaola",
+"also": [],
+"per100": {
+"kcal": 175,
+"protein": 33,
+"carbs": 0,
+"fat": 4
+},
+"portions": {
+"slice": 8,
+"piece": 8,
+"serving": 50
+}
+},
+{
+"name": "coppa",
+"also": [],
+"per100": {
+"kcal": 400,
+"protein": 22,
+"carbs": 1,
+"fat": 34
+},
+"portions": {
+"slice": 10,
+"piece": 10,
+"serving": 40
+}
+},
+{
+"name": "turkey",
+"also": [],
+"per100": {
+"kcal": 105,
+"protein": 18,
+"carbs": 3,
+"fat": 2
+},
+"portions": {
+"slice": 28,
+"piece": 28,
+"serving": 85
+}
+},
+{
+"name": "cheese",
+"also": [],
+"per100": {
+"kcal": 400,
+"protein": 25,
+"carbs": 1,
+"fat": 33
+},
+"portions": {
+"slice": 20,
+"piece": 20,
+"serving": 30
+}
+},
+{
+"name": "parmesan cheese",
+"also": [],
+"per100": {
+"kcal": 390,
+"protein": 36,
+"carbs": 3,
+"fat": 26
+},
+"portions": {
+"tbsp": 5,
+"piece": 20,
+"serving": 20
+}
+},
+{
+"name": "piadina",
+"also": [
+"flatbread"
+],
+"per100": {
+"kcal": 310,
+"protein": 8,
+"carbs": 50,
+"fat": 9
+},
+"portions": {
+"piece": 120
+}
+},
+{
+"name": "ice cream",
+"also": [],
+"per100": {
+"kcal": 210,
+"protein": 3.5,
+"carbs": 24,
+"fat": 11
+},
+"portions": {
+"cup": 135,
+"serving": 100,
+"bowl": 200
+}
+},
+{
+"name": "focaccia",
+"also": [],
+"per100": {
+"kcal": 300,
+"protein": 8,
+"carbs": 45,
+"fat": 10
+},
+"portions": {
+"piece": 90,
+"slice": 90
+}
+},
+{
+"name": "breadsticks",
+"also": [],
+"per100": {
+"kcal": 410,
+"protein": 12,
+"carbs": 68,
+"fat": 10
+},
+"portions": {
+"piece": 6,
+"serving": 30
+}
+},
+{
+"name": "meat sauce",
+"also": [],
+"per100": {
+"kcal": 120,
+"protein": 8,
+"carbs": 6,
+"fat": 7
+},
+"portions": {
+"serving": 120,
+"cup": 240,
+"tbsp": 15
+}
+},
+{
+"name": "butter",
+"also": [],
+"per100": {
+"kcal": 720,
+"protein": 1,
+"carbs": 0,
+"fat": 81
+},
+"portions": {
+"tbsp": 14,
+"tsp": 5,
+"serving": 10
+}
+},
+{
+"name": "olive oil",
+"also": [],
+"per100": {
+"kcal": 885,
+"protein": 0,
+"carbs": 0,
+"fat": 100
+},
+"portions": {
+"tbsp": 14,
+"tsp": 5,
+"serving": 14
+}
+},
+{
+"name": "celery",
+"also": [],
+"per100": {
+"kcal": 14,
+"protein": 0.7,
+"carbs": 3,
+"fat": 0.2
+},
+"portions": {
+"piece": 40,
+"cup": 100,
+"serving": 100
+}
+},
+{
+"name": "milk",
+"also": [],
+"per100": {
+"kcal": 61,
+"protein": 3,
+"carbs": 5,
+"fat": 3
+},
+"portions": {
+"cup": 244
+}
+},
+{
+"name": "french fries",
+"also": [
+"fries",
+"chips"
+],
+"per100": {
+"kcal": 312,
+"protein": 3.5,
+"carbs": 41,
+"fat": 15
+},
+"portions": {
+"serving": 120
+}
+},
+{
+"name": "cereal",
+"also": [],
+"per100": {
+"kcal": 380,
+"protein": 8,
+"carbs": 84,
+"fat": 2
+},
+"portions": {
+"bowl": 50,
+"cup": 40,
+"serving": 50
+}
+},
+{
+"name": "yogurt",
+"also": [],
+"per100": {
+"kcal": 61,
+"protein": 3.5,
+"carbs": 5,
+"fat": 3
+},
+"portions": {
+"cup": 245,
+"serving": 170
+}
+},
+{
+"name": "burrito",
+"also": [],
+"per100": {
+"kcal": 210,
+"protein": 9,
+"carbs": 26,
+"fat": 8
+},
+"portions": {
+"piece": 300
+}
+},
+{
+"name": "measured",
+"also": [],
+"per100": {
+"kcal": 100,
+"protein": 5,
+"carbs": 10,
+"fat": 4
+},
+"portions": {}
+}
+]
