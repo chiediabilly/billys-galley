@@ -1,5 +1,6 @@
 // Setup: Billy takes your order in five steps.
-// openSetup(el, {profile, onDone(profile), speak(text)}) -> {close()}
+// openSetup(el, {profile, onDone(profile), speak(text), onClose(), onWipe()}) -> {close()}
+// openAllergies(el, {onDone(allergies), onClose(), speak(text)}) -> {close()}
 
 const DRAFT_KEY = "su-draft";
 const STEPS = 5;
@@ -39,7 +40,7 @@ function draftFrom(p) {
   const table = p?.table || [];
   return {
     step: 0,
-    name: p?.name || "",
+    name: p?.name && p.name !== "pal" ? p.name : "", // «pal» is the stand-in from the allergy sheet, not a name
     me: table[0]?.nevers || [],
     stools: table.slice(1).map((s) => ({ name: s.name, kind: s.kind, nevers: s.nevers || [] })),
     plates: [...(p?.plates || [])],
@@ -149,7 +150,7 @@ function readDraft() {
   try { return JSON.parse(sessionStorage.getItem(DRAFT_KEY)); } catch { return null; }
 }
 
-export function openSetup(el, { profile = null, onDone = () => {}, speak = () => {} } = {}) {
+export function openSetup(el, { profile = null, onDone = () => {}, speak = () => {}, onClose = null, onWipe = null } = {}) {
   loadStyles();
   const d = (!profile && readDraft()) || draftFrom(profile);
   let finished = false;
@@ -192,7 +193,8 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
     if (act) billy?.act(gesture);
   };
 
-  const back = h("button", { type: "button", class: "su-btn su-back", "aria-label": "Back", onclick: () => go(d.step - 1) }, "‹");
+  const leave = () => { close(); onClose(); };
+  const back = h("button", { type: "button", class: "su-btn su-back", "aria-label": "Back", onclick: () => (d.step ? go(d.step - 1) : leave()) }, "‹");
   const skip = h("button", { type: "button", class: "su-btn su-skip", onclick: () => finish(profile || demoProfile()) },
     profile ? "Never mind" : "Just feed me");
   const rail = h("ol", { class: "su-rail", "aria-hidden": "true" },
@@ -203,7 +205,26 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
   const pane = h("div", { class: "su-pane" });
   const cook = h("div", { class: "su-billy" });
   const stage = h("div", { class: "su-stage" }, h("div", { class: "su-bubble" }, react, ask), cook);
-  const scroll = h("div", { class: "su-scroll" }, pane);
+  // Wipe lives here, out of the daily view, and always asks first.
+  const wiper = onWipe && h("button", { type: "button", class: "su-btn su-wipe", onclick: () => confirmWipe() }, "Wipe everything");
+  const scroll = h("div", { class: "su-scroll" }, pane, wiper);
+  function confirmWipe() {
+    const done = () => { veil.remove(); wiper.focus(); };
+    const keepIt = h("button", { type: "button", class: "su-btn su-next su-keep", onclick: done }, "Keep it");
+    const veil = h("div", { class: "su-veil" }, h("div", { class: "su-sheet", role: "alertdialog", "aria-modal": "true", "aria-label": "Wipe everything?" },
+      h("h2", { class: "su-ask" }, "Wipe everything?"),
+      h("p", {}, "Your check, your table and everything he remembers about you. There is no getting it back."),
+      h("button", { type: "button", class: "su-btn su-burn", onclick: () => {
+        try { sessionStorage.removeItem(DRAFT_KEY); } catch { /* private mode */ }
+        veil.remove();
+        close();
+        onWipe();
+      } }, "Wipe it"),
+      keepIt));
+    veil.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); done(); } });
+    form.append(veil);
+    keepIt.focus();
+  }
   const next = h("button", { type: "submit", class: "su-btn su-next" });
   const form = h("form", { class: "su-root", role: "dialog", "aria-modal": "true", "aria-labelledby": "su-ask", novalidate: true },
     h("header", { class: "su-top" }, back, h("p", { class: "su-sign" }, "Billy's Galley"), skip),
@@ -218,7 +239,9 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
     else finish(buildProfile(d), reaction(STEPS - 1, d));
   });
   form.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && d.step > 0) go(d.step - 1);
+    if (e.key !== "Escape") return;
+    if (d.step > 0) go(d.step - 1);
+    else if (onClose) leave();
   });
   form.addEventListener("touchstart", () => {}, { passive: true }); // lets :active show on iPhone
 
@@ -369,7 +392,7 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
     void pane.offsetWidth; // restart the entrance
     pane.style.animation = "";
     scroll.scrollTop = 0;
-    back.disabled = d.step === 0;
+    back.disabled = d.step === 0 && !onClose;
     next.textContent = d.step === STEPS - 1 ? "Send it to the kitchen" : "Next";
     count.textContent = `${d.step + 1} of ${STEPS}`;
     [...rail.children].forEach((li, i) => {
@@ -415,5 +438,43 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
     billy.act("wave");
     flap(`${react.textContent} ${ask.textContent}`);
   }).catch(() => {});
+  return { close };
+}
+
+/** The one question asked before a first dinner: a short sheet, and «none» is one tap. */
+export function openAllergies(el, { onDone = () => {}, onClose = () => {}, speak = () => {} } = {}) {
+  loadStyles();
+  const picked = [];
+  let extra = "";
+  const all = () => unique([...picked, ...words(extra)]);
+  const close = () => veil.remove();
+  const go = h("button", { type: "submit", class: "su-btn su-next" }, "None. Feed us.");
+  const relabel = () => { go.textContent = all().length ? "Got it. Call dinner." : "None. Feed us."; };
+  const chips = ALLERGIES.map((a) => {
+    const b = h("button", { type: "button", class: "su-btn su-chip su-allergy", "aria-pressed": "false" }, a);
+    b.addEventListener("click", () => {
+      const at = picked.indexOf(a);
+      if (at < 0) picked.push(a); else picked.splice(at, 1);
+      b.setAttribute("aria-pressed", String(at < 0));
+      relabel();
+    });
+    return b;
+  });
+  const input = h("input", { class: "su-input", type: "text", maxlength: "40", autocomplete: "off", enterkeyhint: "done" });
+  input.addEventListener("input", () => { extra = input.value; relabel(); });
+  const sheet = h("form", { class: "su-sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "su-allergic", novalidate: true },
+    h("h2", { class: "su-ask", id: "su-allergic", tabindex: "-1" }, "Anybody allergic?"),
+    h("p", {}, "I ask before I call dinner. Once."),
+    h("div", { class: "su-chips" }, ...chips),
+    h("label", { class: "su-field" }, h("span", { class: "su-label" }, "Another allergy"), input),
+    go,
+    h("button", { type: "button", class: "su-btn su-later", onclick: () => { close(); onClose(); } }, "Not now"));
+  const veil = h("div", { class: "su-veil" }, sheet);
+  sheet.addEventListener("submit", (e) => { e.preventDefault(); const list = all(); close(); onDone(list); });
+  sheet.addEventListener("keydown", (e) => { if (e.key === "Escape") { close(); onClose(); } });
+  sheet.addEventListener("touchstart", () => {}, { passive: true });
+  el.append(veil);
+  sheet.querySelector("h2").focus({ preventScroll: true });
+  speak("Anybody allergic? I ask before I call dinner.");
   return { close };
 }

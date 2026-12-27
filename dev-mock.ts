@@ -7,7 +7,14 @@ const fresh = () => ({
   profile: null as any, clock: clockNow(), mood: "opening",
   check: { lines: [] as any[], totals: { kcal: 0, protein: 0, carbs: 0, fat: 0 } },
   dinner: null as any, canTalk: true,
+  days: 1, yesterday: null as any, chest: null as any,
 });
+// MOCK_CHEST=1: the chest comes with the next state, once.
+let chestDue = process.env.MOCK_CHEST === "1";
+const OLD_CHECKS = Array.from({ length: 7 }, (_, i) => ({
+  date: `2026-12-${20 + i}`,
+  lines: [{ id: i, at: "12:30", what: ["Cereal over the sink", "Half a burrito", "Grilled cheese"][i % 3], kcal: [250, 350, 400][i % 3] }],
+}));
 let state = fresh();
 let waiting: any = null;
 
@@ -63,7 +70,11 @@ function ring(at: string) {
 export async function handle(req: Request): Promise<Response> {
   const { pathname } = new URL(req.url);
   const route = `${req.method} ${pathname}`;
-  if (route === "GET /api/state") return Response.json(state);
+  if (route === "GET /api/state") {
+    const chest = chestDue ? { days: OLD_CHECKS } : null;
+    return Response.json({ ...state, chest });
+  }
+  if (route === "POST /api/chest/seen") { chestDue = false; return Response.json(state); }
   if (route === "POST /api/reset") { state = fresh(); waiting = null; return Response.json(state); }
   if (route === "POST /api/profile") { state.profile = (await req.json()).profile; return Response.json(state); }
   if (route === "POST /api/bell") return Response.json(ring((await req.json()).at ?? clockNow()));

@@ -1,10 +1,12 @@
 // The counter: hold and talk, or type. Ties Billy (billy.js) and setup (setup.js) to the server.
 // Both of those may be missing; the counter works without them.
-import { checkModel, checkHTML, dinnerHTML } from "./check.js";
+import { checkModel, checkHTML, dinnerHTML, chestHTML, SAMPLE } from "./check.js";
 
 export const MAX_MS = 14500; // the server refuses more than 15 s
 const MIN_MS = 350;
 const SLIDE_PX = 80;
+const SAMPLE_MS = 3600;
+const AWAY_MS = 30000;
 
 export function pickMime(supported) {
   return ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find(supported) ?? "";
@@ -37,13 +39,26 @@ export function rollValue(from, to, t) {
 }
 export const BUG_TITLE = "BILLY: when did you eat?";
 
+/** Never been here: nobody at the table, nothing on the check, never saw him work. */
+export const firstVisit = (state, met) => !met && !state?.profile && !state?.check?.lines?.length;
+/** A table with only the allergies known: what the one short sheet saves. */
+export function quickProfile(allergies, tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC") {
+  return {
+    name: "pal", table: [{ name: "pal", kind: "me", nevers: [] }], plates: [], allergies, nevers: [],
+    loud: "loud", checkAfterHours: 4, dinnerAt: "16:00", tz,
+  };
+}
+/** His pencil: 1 is new, 0 a stub. Shorter every visit day, a stub by the seventh. */
+export const pencilFor = (days) => 1 - Math.min(6, Math.max(1, days || 1) - 1) / 6;
+
 async function boot() {
   const $ = (id) => document.getElementById(id);
   const el = {
     clock: $("gc-clock"), billy: $("gc-billy"), bubble: $("gc-bubble"), say: $("gc-say"), heard: $("gc-heard"),
     paper: $("gc-check"), rail: $("gc-rail"), scroll: $("gc-scroll"), hold: $("gc-hold"), holdText: $("gc-hold-text"),
     form: $("gc-form"), input: $("gc-input"), send: $("gc-send"), lunch: $("gc-lunch"), four: $("gc-four"),
-    table: $("gc-table"), wipe: $("gc-wipe"), overlay: $("gc-setup"), host: $("gc-setup-host"), back: $("gc-setup-back"),
+    table: $("gc-table"), overlay: $("gc-setup"), host: $("gc-setup-host"), skip: $("gc-skip"), brass: $("gc-brass"),
+    chest: $("gc-chest"),
     stage: $("gc-stage"), ding: $("gc-ding"), bug: $("gc-bug"), sign: document.querySelector(".gc-sign"),
   };
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -52,13 +67,20 @@ async function boot() {
 
   /* ---------- Billy ---------- */
   let billy = { setMood() {}, setMouth() {}, act() {} };
+  let moves = [];
   const billyReady = import("./billy.js")
-    .then(({ createBilly }) => {
+    .then(({ createBilly, ACTS }) => {
       el.billy.replaceChildren();
       billy = createBilly(el.billy);
+      moves = ACTS ?? [];
       if (state) billy.setMood(state.mood);
     })
     .catch(() => {});
+  /** A new move if this Billy has it; otherwise the old one, or nothing. */
+  const play = (name, instead) => {
+    const move = moves.includes(name) ? name : instead;
+    if (move) billy.act(move);
+  };
 
   /* ---------- sound: iPhone plays nothing until a finger has unlocked it ---------- */
   let ctx = null;
@@ -177,7 +199,10 @@ async function boot() {
   function setMood(mood) {
     billy.setMood(mood);
     if (mood === "fired" && shownMood !== "fired")
+    {
       move(el.stage, [0, -9, 8, -6, 4, -2, 0].map((x) => ({ transform: `translateX(${x}px)` })), 340);
+      setTimeout(() => { if (shownMood === "fired" && !take && !busy) play("fan"); }, 2600);
+    }
     shownMood = mood;
   }
   /** The paper feeds out of the slot in printer jerks, then swings to rest. */
@@ -204,16 +229,33 @@ async function boot() {
 
   /* ---------- paint ---------- */
   let painted = false;
+  const MET = "gc-met", MACROS = "gc-macros";
+  const keep = {
+    get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+    set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
+  };
+  let open = keep.get(MACROS) === "1";
+  el.paper.classList.toggle("gc-open", open);
+  el.paper.addEventListener("click", (e) => {
+    const more = e.target.closest(".gc-more");
+    if (!more) return;
+    open = !open;
+    keep.set(MACROS, open ? "1" : null);
+    el.paper.classList.toggle("gc-open", open);
+    more.setAttribute("aria-expanded", String(open));
+  });
   function apply(next, mood) {
+    stopSample();
     const prev = state;
     state = next;
     const model = checkModel(next, prev);
-    el.paper.innerHTML = checkHTML(model);
+    el.paper.innerHTML = checkHTML(model, { open });
     const dinnerChanged = JSON.stringify(prev?.dinner) !== JSON.stringify(next.dinner);
     if (dinnerChanged) el.rail.innerHTML = dinnerHTML(next.dinner, painted ? (prev?.dinner ?? undefined) : null);
     el.clock.textContent = clockLabel(next.clock);
     el.input.placeholder = hintFor(next);
     el.table.hidden = !setup;
+    billy.setPencil?.(pencilFor(next.days));
     setMood(mood || next.mood);
     paintHold();
 
@@ -228,15 +270,75 @@ async function boot() {
     }
     if (changed) {
       if (changed.fresh) feed();
-      billy.act("write");
+      if (changed.redone) play("patch", "write");
+      else billy.act("write");
       const li = line(changed.id);
       if (li) el.scroll.scrollTo({ top: li.offsetTop + el.paper.offsetTop - 60, behavior: "smooth" });
     } else if (painted && dinnerChanged && next.dinner) {
-      billy.act("serve");
+      if (next.dinner.crossed && prev?.dinner) play("patch", "serve");
+      else billy.act("serve");
       el.scroll.scrollTo({ top: 0, behavior: "smooth" });
     }
     painted = true;
+    openChest(next.chest);
   }
+
+  /* ---------- first laugh: he is already at work, then slides you a blank one ---------- */
+  let sample = 0;
+  function stopSample() {
+    if (!sample) return false;
+    clearTimeout(sample);
+    sample = 0;
+    el.paper.classList.remove("gc-sample");
+    return true;
+  }
+  function startSample() {
+    el.paper.innerHTML = checkHTML(SAMPLE);
+    el.paper.classList.add("gc-sample");
+    show("Waterfront table. About 250.");
+    billy.act("write");
+    sample = setTimeout(endSample, SAMPLE_MS);
+  }
+  function endSample() {
+    if (!sample) return;
+    // The sample leaves as a copy, so the real check is there for a finger straight away.
+    const gone = el.paper.cloneNode(true);
+    stopSample();
+    el.paper.innerHTML = checkHTML(checkModel(state, state), { open });
+    keep.set(MET, "1");
+    if (!calm.matches && el.paper.animate) {
+      gone.removeAttribute("id");
+      gone.classList.add("gc-gone");
+      gone.setAttribute("aria-hidden", "true");
+      gone.style.top = `${el.paper.offsetTop}px`;
+      el.scroll.append(gone);
+      gone.animate([{ transform: "none" }, { transform: "translateX(-115%) rotate(-7deg)" }],
+        { duration: 300, easing: "cubic-bezier(.77, 0, .175, 1)", fill: "forwards" }).onfinish = () => gone.remove();
+      move(el.paper, [{ transform: "translateX(110%) rotate(3deg)" }, { transform: "none" }], 340);
+    }
+    show("What're you having?");
+    play("tear", "point");
+    if (window.matchMedia("(pointer: fine)").matches) el.input.focus({ preventScroll: true });
+  }
+  // Any touch or key means the customer is ready: no waiting for the show to end.
+  document.addEventListener("pointerdown", endSample, true);
+  document.addEventListener("keydown", endSample, true);
+
+  /* ---------- the chest ---------- */
+  let opened = false;
+  function openChest(chest) {
+    if (opened || !chest?.days?.length) return;
+    opened = true;
+    el.chest.innerHTML = chestHTML(chest);
+    el.chest.hidden = false;
+    const shut = el.chest.querySelector(".gc-shut");
+    shut.addEventListener("click", () => { el.chest.hidden = true; el.chest.replaceChildren(); });
+    shut.focus({ preventScroll: true });
+    el.chest.scrollTop = 0;
+    // He keeps sending it until he hears it was seen. A server without that route answers 404: fine.
+    fetch("/api/chest/seen", { method: "POST" }).catch(() => {});
+  }
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !el.chest.hidden) el.chest.querySelector(".gc-shut").click(); });
 
   /* ---------- server ---------- */
   async function api(path, options) {
@@ -256,7 +358,7 @@ async function boot() {
   function setBusy(on) {
     busy = on;
     document.body.classList.toggle("gc-busy", on);
-    for (const b of [el.send, el.lunch, el.four, el.wipe, el.table]) b.disabled = on;
+    for (const b of [el.send, el.lunch, el.four, el.table]) b.disabled = on;
     paintHold();
   }
   /** One request at a time: a double tap never writes a line twice. */
@@ -265,6 +367,7 @@ async function boot() {
     setBusy(true);
     hush();
     setMood("taking");
+    play("think");
     try {
       await run();
       return true;
@@ -281,10 +384,12 @@ async function boot() {
     const out = await api("/api/talk", options);
     apply(out.state, out.mood);
     show(out.say, out.speech, out.heard);
+    // A dinner named before he ever asked: ask now, and the server drops it if it is not safe.
+    if (out.state.dinner && !out.state.profile) setTimeout(() => askAllergies(), 900);
   }
   function bellArrived(bell) {
     apply(bell.state, bell.mood);
-    billy.act("ring");
+    play("hat", "ring");
     show(bell.say, bell.speech);
   }
 
@@ -362,14 +467,28 @@ async function boot() {
       form.append("audio", blob, blob.type.includes("mp4") ? "take.mp4" : "take.webm");
       order(() => talk({ method: "POST", body: form }, "Hang on, I'm listening back..."));
     };
+    const broke = () => {
+      release();
+      clearTimeout(mine.timer);
+      if (take === mine) take = null;
+      rest();
+      setMood(state?.mood || "opening");
+      paintHold();
+      show("Mic choked. Try again, or type it.");
+    };
+    recorder.onerror = () => { recorder.onstop = null; broke(); };
+    try { recorder.start(); } catch { return broke(); }
     mine.recorder = recorder;
     mine.started = Date.now();
     mine.timer = setTimeout(() => lift(), MAX_MS);
-    recorder.start();
     setMood("taking");
+    play("lean");
     navigator.vibrate?.(10);
     paintHold();
   }
+
+  /** Every lean gets its rest: sent, dropped or gone wrong. */
+  const rest = () => { if (moves.includes("lean")) billy.act("rest"); };
 
   function lift(forced) {
     const mine = take;
@@ -379,7 +498,8 @@ async function boot() {
     take = null;
     clearTimeout(mine.timer);
     mine.verdict = forced || holdVerdict(Date.now() - mine.started, mine.slid);
-    mine.recorder.stop();
+    try { mine.recorder.stop(); } catch {}
+    rest();
     setMood(state?.mood || "opening");
     paintHold();
   }
@@ -409,48 +529,58 @@ async function boot() {
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && take) lift("cancel"); });
   document.addEventListener("visibilitychange", () => { if (document.hidden) { lift("cancel"); hush(); } });
 
-  /* ---------- the judge's clock ---------- */
+  /* ---------- the judge's clock, out of the daily view ---------- */
+  const judge = new URLSearchParams(location.search).has("judge");
+  const showBrass = (on) => { el.brass.hidden = !on; el.skip.setAttribute("aria-expanded", String(on)); };
+  showBrass(judge);
+  el.skip.addEventListener("click", () => showBrass(el.brass.hidden));
+  const ring = (at) => order(async () => bellArrived(await post("/api/bell", { at })));
   const jump = (at) => () => {
     unlock();
-    order(async () => bellArrived(await post("/api/bell", { at })));
+    // Dinner is never called for a table he has not asked about.
+    if (at === "16:00" && state && !state.profile) return askAllergies(() => ring(at));
+    ring(at);
   };
   el.lunch.addEventListener("click", jump("13:30"));
   el.four.addEventListener("click", jump("16:00"));
 
-  /* ---------- wipe: two taps ---------- */
-  let armed = 0;
-  const disarm = () => { clearTimeout(armed); armed = 0; el.wipe.textContent = "Wipe"; el.wipe.classList.remove("gc-armed"); };
-  el.wipe.addEventListener("click", () => {
-    if (!armed) {
-      el.wipe.textContent = "Tap to wipe";
-      el.wipe.classList.add("gc-armed");
-      armed = setTimeout(disarm, 3000);
-      return;
-    }
-    disarm();
+  /* ---------- my table: setup, the allergy sheet, wipe ---------- */
+  let setup = null;
+  let allergySheet = null;
+  const closeTable = () => {
+    el.overlay.hidden = true;
+    el.overlay.classList.remove("gc-over");
+    el.host.replaceChildren();
+    flicker();
+  };
+  const wipe = () => {
+    closeTable();
     order(async () => {
       const next = await post("/api/reset");
       state = null;
       painted = false;
+      seenBell = "";
+      opened = false;
       el.rail.innerHTML = "";
+      el.input.value = "";
+      store.set("");
+      keep.set(MET, null);
       apply(next);
-      show("Clean counter. What are you eating?");
-      if (!next.profile) openTable();
+      play("tear");
+      startSample();
     });
-  });
-
-  /* ---------- setup ---------- */
-  let setup = null;
-  const closeTable = () => { el.overlay.hidden = true; el.host.replaceChildren(); flicker(); };
+  };
   function openTable() {
     if (!setup) return;
+    endSample();
     hush();
     el.host.replaceChildren();
     el.overlay.hidden = false;
-    el.back.hidden = !state?.profile;
     setup(el.host, {
       profile: state?.profile ?? null,
       speak: (text) => { unlock(); show(text); },
+      onClose: closeTable,
+      onWipe: wipe,
       onDone: async (profile) => {
         unlock();
         closeTable();
@@ -462,9 +592,25 @@ async function boot() {
       },
     });
   }
+  function askAllergies(then) {
+    // Without setup.js there is no sheet, and so no dinner call for a stranger.
+    if (!allergySheet || !el.overlay.hidden) return;
+    hush();
+    el.host.replaceChildren();
+    el.overlay.classList.add("gc-over");
+    el.overlay.hidden = false;
+    allergySheet(el.host, {
+      speak: (text) => { unlock(); show(text); },
+      onClose: closeTable,
+      onDone: async (allergies) => {
+        unlock();
+        closeTable();
+        const saved = await order(async () => apply(await post("/api/profile", { profile: quickProfile(allergies) })));
+        if (saved) then?.();
+      },
+    });
+  }
   el.table.addEventListener("click", openTable);
-  el.back.addEventListener("click", closeTable);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !el.back.hidden) closeTable(); });
 
   /* ---------- he bugs you ---------- */
   const title = document.title;
@@ -490,6 +636,17 @@ async function boot() {
   document.addEventListener("pointerdown", quiet);
   document.addEventListener("keydown", quiet);
 
+  /* ---------- left alone ---------- */
+  let idle = [];
+  function settle() {
+    idle.forEach(clearTimeout);
+    const alone = (name) => () => { if (!document.hidden && !busy && !take && el.overlay.hidden && el.chest.hidden) play(name); };
+    idle = [setTimeout(alone("oops"), 60000), setTimeout(alone("sing"), 150000)];
+  }
+  document.addEventListener("pointerdown", settle);
+  document.addEventListener("keydown", settle);
+  settle();
+
   /* ---------- open the shop ---------- */
   let seenBell = "";
   async function listenForBell() {
@@ -504,23 +661,27 @@ async function boot() {
     } catch {}
   }
   async function start() {
-    await Promise.all([billyReady, import("./setup.js").then((m) => (setup = m.openSetup)).catch(() => {})]);
+    await Promise.all([billyReady, import("./setup.js").then((m) => { setup = m.openSetup; allergySheet = m.openAllergies; }).catch(() => {})]);
     try {
       apply(await api("/api/state"));
     } catch (err) {
       el.say.textContent = err.say;
       return setTimeout(start, 4000);
     }
-    show("What are you eating? Don't say nothing.");
     paintBug();
-    if (!state.profile) openTable();
-    else { flicker(); listenForBell(); }
+    flicker();
+    if (firstVisit(state, keep.get(MET))) startSample();
+    else show(state.profile ? "What are you eating? Don't say nothing." : "What're you having?");
+    if (state.profile) listenForBell();
   }
   paintHold();
   await start();
   setInterval(listenForBell, 60000);
+  let left = 0;
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) return;
+    if (document.hidden) { left = Date.now(); return; }
+    // The door just went. If a guy asks, he ain't here.
+    if (left && Date.now() - left > AWAY_MS) play("duck");
     quiet();
     listenForBell();
   });

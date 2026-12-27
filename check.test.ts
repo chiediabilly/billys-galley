@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { checkModel, checkHTML, dinnerHTML, esc } from "./public/check.js";
-import { pickMime, level, hintFor, holdVerdict, clockLabel } from "./public/app.js";
+import { checkModel, checkHTML, dinnerHTML, chestHTML, SAMPLE, esc } from "./public/check.js";
+import { pickMime, level, hintFor, holdVerdict, clockLabel, firstVisit, quickProfile, pencilFor } from "./public/app.js";
 
 const line = (o = {}) => ({ id: 1, at: "08:10", who: "Sam", what: "Two eggs", kcal: 150, was: null, protein: 15, carbs: 0, fat: 10, ...o });
 const state = (lines: any[] = [], o: any = {}) => ({
@@ -79,5 +79,44 @@ describe("the counter", () => {
     expect(clockLabel("16:00")).toBe("4:00 PM");
     expect(clockLabel("00:05")).toBe("12:05 AM");
     expect(clockLabel(undefined)).toBe("");
+  });
+});
+
+describe("the check and the door", () => {
+  test("protein, carbs and fat wait behind a button on the total; the number does not", () => {
+    const shut = checkHTML(checkModel(state([line()]), null));
+    expect(shut).toContain('aria-expanded="false"');
+    expect(shut).toContain("about 150");
+    expect(checkHTML(checkModel(state([line()]), null), { open: true })).toContain('aria-expanded="true"');
+  });
+  test("the sample is cereal over the sink, about 250, with nothing to open", () => {
+    const html = checkHTML(SAMPLE);
+    expect(html).toContain("Cereal over the sink");
+    expect(html).toContain("about 250");
+    expect(html).not.toContain("<button");
+  });
+  test("the sample is for a stranger only", () => {
+    expect(firstVisit({ ...state(), profile: null }, null)).toBe(true);
+    expect(firstVisit({ ...state(), profile: null }, "1")).toBe(false);
+    expect(firstVisit({ ...state([line()]), profile: null }, null)).toBe(false);
+    expect(firstVisit(state(), null)).toBe(false);
+  });
+  test("the short sheet saves a table of one with its allergies", () => {
+    expect(quickProfile(["peanuts"], "Europe/Rome")).toMatchObject({
+      name: "pal", table: [{ name: "pal", kind: "me" }], allergies: ["peanuts"], tz: "Europe/Rome",
+    });
+  });
+  test("the chest shows every old check, and nothing in it is markup", () => {
+    const html = chestHTML({ days: [{ date: "2026-12-22", lines: [line({ what: "<b>x" })] }, { date: "2026-12-23", lines: [] }] });
+    expect(html).toContain("Tue, Dec 22");
+    expect(html).toContain("Wed, Dec 23");
+    expect(html).not.toContain("<b>x");
+    expect(chestHTML(null)).toBe("");
+  });
+  test("the pencil gets shorter, a stub by the seventh visit", () => {
+    expect(pencilFor(undefined)).toBe(1);
+    expect(pencilFor(3)).toBeLessThan(pencilFor(2));
+    expect(pencilFor(7)).toBe(0);
+    expect(pencilFor(30)).toBe(0);
   });
 });

@@ -20,7 +20,7 @@ export function checkModel(state, prev) {
 }
 
 const macros = (o) => [["Protein", o.protein], ["Carbs", o.carbs], ["Fat", o.fat]];
-const spans = (list) => list.map(([name, g]) => `<span>${name} ${esc(g)}g</span>`).join("");
+const spans = (list) => list.map(([name, g]) => `<span class="gc-g">${name} ${esc(g)}g</span>`).join("");
 // A line leaves a macro of nothing off; the foot shows all three, or none when there is nothing at all.
 const grams = (o) => spans(macros(o).filter(([, g]) => g > 0));
 const footGrams = (o) => (macros(o).some(([, g]) => g > 0) ? spans(macros(o)) : "");
@@ -37,7 +37,7 @@ function rowHTML(r) {
 </li>`;
 }
 
-export function checkHTML(model) {
+export function checkHTML(model, { open = false } = {}) {
   const head = `<header class="gc-head"><h2>Guest check</h2><span>calories are rough</span></header>`;
   const foot = `<p class="gc-due">Amount due: somebody set the table</p>`;
   if (!model.rows.length)
@@ -47,9 +47,38 @@ export function checkHTML(model) {
   const unknown = model.rows.filter((r) => r.kcal == null).length;
   const sum = unknown === model.rows.length ? "?" : amount(t.kcal);
   const soFar = unknown && sum !== "?" ? "So far, without the\u00a0?" : "So far";
+  // Protein, carbs and fat wait behind a tap on the total; the rough number is always up.
+  const grams = footGrams(t);
+  const row = `<span class="gc-item"><span>${soFar}</span><b>${sum}</b></span>`;
+  const total = grams
+    ? `<button type="button" class="gc-total gc-more" aria-expanded="${open}">${row}<span class="gc-sub">${grams}</span><span class="gc-hint">Protein, carbs, fat</span></button>`
+    : `<div class="gc-total">${row}</div>`;
   return `${head}<ol class="gc-lines">${model.rows.map(rowHTML).join("")}</ol>
-<div class="gc-total"><div class="gc-item"><span>${soFar}</span><b>${sum}</b></div>
-<div class="gc-sub">${footGrams(t)}</div></div>${foot}`;
+${total}${foot}`;
+}
+
+/** The check he is already writing when a stranger walks in. Nobody's: it never reaches the server. */
+export const SAMPLE = {
+  rows: [{ id: "sample", at: "", who: "", what: "Cereal over the sink", kcal: 250, was: null, protein: 0, carbs: 0, fat: 0 }],
+  totals: { kcal: 250, protein: 0, carbs: 0, fat: 0 },
+};
+
+const day = (date) => {
+  const d = new Date(`${date}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? String(date ?? "")
+    : new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(d);
+};
+
+/** Everything he kept: one little check a day. */
+export function chestHTML(chest) {
+  const days = chest?.days ?? [];
+  if (!days.length) return "";
+  const card = (d, i) => `<li class="gc-old" style="--i:${Math.min(i, 6)}"><h3>${esc(day(d.date))}</h3><ul>${(d.lines ?? [])
+    .map((l) => `<li><span>${esc(l.what)}</span><b>${amount(l.kcal)}</b></li>`).join("")}</ul></li>`;
+  return `<div class="gc-trunk" aria-hidden="true"><i></i><b></b></div>
+<h2 id="gc-chest-title">He kept them.</h2><p>Every check you ever had.</p>
+<ol class="gc-fan">${days.map(card).join("")}</ol>
+<button type="button" class="gc-shut">Shut the chest</button>`;
 }
 
 export function dinnerHTML(dinner, prev) {

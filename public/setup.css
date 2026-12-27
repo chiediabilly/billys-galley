@@ -1,4 +1,4 @@
-.su-root {
+.su-root, .su-veil {
   --su-room: #071a1c; --su-wall: #0d2a2c; --su-cream: #f6ecd2; --su-ink: #23302e;
   --su-rule: #5f8f6e; --su-red: #ff4d4d; --su-vinyl: #b3262d; --su-lamp: #ffc56b;
   --su-chrome: linear-gradient(180deg, #f4f7f7, #9fadae 45%, #e3e9e9 55%, #7d8c8e);
@@ -157,6 +157,24 @@
 @keyframes su-stamp { from { opacity: 0; transform: translate(-50%, -50%) rotate(-9deg) scale(1.3); } }
 @keyframes su-fade { from { opacity: 0; } }
 
+/* wipe, and the two short sheets */
+.su-wipe, .su-later { display: block; min-height: 44px; margin: 12px auto 0; padding: 0 16px; background: transparent; color: var(--su-cream); font-size: .9375rem; text-decoration: underline; text-underline-offset: 3px; }
+.su-veil { position: fixed; inset: 0; z-index: 110; display: flex; flex-direction: column; justify-content: flex-end; margin: 0;
+  padding: env(safe-area-inset-top) 0 0; background: rgb(3 14 15 / .7); color: var(--su-cream); font: 400 1.0625rem/1.35 var(--su-round); animation: su-fade 200ms ease both; }
+.su-veil *, .su-veil *::before, .su-veil *::after { box-sizing: border-box; }
+.su-veil :is(p, h2) { margin: 0; padding: 0; }
+.su-veil :focus-visible { outline: 3px solid var(--su-lamp); outline-offset: 2px; }
+.su-sheet { width: min(100%, 34rem); max-height: 100%; overflow-y: auto; overscroll-behavior: contain; margin: 0 auto; padding: 20px 16px calc(12px + env(safe-area-inset-bottom));
+  text-align: center; background: var(--su-wall); border-radius: 22px 22px 0 0; border-top: 4px solid #9fadae; animation: su-rise 340ms cubic-bezier(.32, .72, 0, 1) both; }
+.su-sheet > p { margin: 6px 0 14px; }
+.su-sheet .su-chips { justify-content: center; }
+.su-sheet .su-chip { color: var(--su-ink); }
+.su-sheet .su-chip[aria-pressed="true"] { color: #fff; }
+.su-sheet .su-field { text-align: left; margin-bottom: 14px; }
+.su-burn { width: 100%; min-height: 48px; margin-bottom: 10px; border-radius: 14px; background: transparent; color: #ff8a8a; box-shadow: inset 0 0 0 2px var(--su-red); font-weight: 700; }
+.su-keep { background: var(--su-cream); color: var(--su-ink); box-shadow: none; }
+@keyframes su-rise { from { transform: translateY(100%); } }
+
 @media (max-height: 700px) { .su-stage { flex-basis: 196px; } .su-ask { font-size: 1.375rem; } }
 /* the phone keyboard is up: he steps back so the field stays in sight */
 .su-typing .su-stage { flex: 0 0 170px; }
@@ -165,5 +183,6 @@
   .su-sign, .su-now, [data-loud="newyork"] .su-knob, .su-plate[aria-pressed="true"] .su-china { animation: none; }
   .su-pane[data-from="right"], .su-pane[data-from="left"], .su-pulled, .su-stamp { animation: su-fade 200ms ease both; }
   .su-cap, .su-btn { transition: none; }
+  .su-sheet { animation: su-fade 200ms ease both; }
   .su-btn:active { transform: none; opacity: .7; }
 }
