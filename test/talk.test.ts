@@ -10,6 +10,7 @@ describe("the check", () => {
       profile: null, clock: "12:00", mood: "opening",
       check: { lines: [], totals: { kcal: 0, protein: 0, carbs: 0, fat: 0 } },
       dinner: null, canTalk: true,
+      days: 1, yesterday: null, chest: null,
     });
   });
 
@@ -51,11 +52,11 @@ describe("the check", () => {
     expect((await b.state()).check.lines).toHaveLength(1);
   });
 
-  test("rows are gone after 7 days", async () => {
+  test("rows are gone 30 days after the last visit", async () => {
     const { app, clock } = kitchen();
     const v = visitor(app);
     await v.post("/api/profile", { profile: { name: "Sam" } });
-    clock.ms = NOON + 8 * 86400_000;
+    clock.ms = NOON + 31 * 86400_000;
     expect((await v.state()).profile).toBeNull();
   });
 
@@ -128,10 +129,11 @@ describe("the gateway", () => {
   test("the voice comes from BILLY_VOICE and the same line is bought once", async () => {
     const g = gateway({ chat: [eat()] });
     const v = visitor(kitchen({ env: { ...g.env, BILLY_VOICE: "george" }, fetch: g.fake }).app);
+    await v.say("a bagel"); // the first of the day carries a line of the story
     await v.say("a bagel");
     const second = await v.say("a bagel");
     const tts = g.calls.filter((c) => c.path.endsWith("/audio/speech"));
-    expect(tts).toHaveLength(1);
+    expect(tts).toHaveLength(2);
     expect(tts[0]!.body.voice).toBe("george");
     expect(second.body.speech).toBeString();
   });
