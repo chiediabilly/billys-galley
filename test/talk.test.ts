@@ -1,0 +1,240 @@
+import { describe, expect, test } from "bun:test";
+import { kitchen, visitor, gateway, eat, NOON, WEBM } from "./helpers";
+
+describe("the check", () => {
+  test("a new visitor gets an empty state and a private cookie", async () => {
+    const v = visitor(kitchen().app);
+    const r = await v.send("/api/state");
+    expect(r.set).toContain("HttpOnly");
+    expect(r.body).toEqual({
+      profile: null, clock: "12:00", mood: "opening",
+      check: { lines: [], totals: { kcal: 0, protein: 0, carbs: 0, fat: 0 } },
+      dinner: null, canTalk: true,
+    });
+  });
+
+  test("saying a food writes a rounded line and totals", async () => {
+    const v = visitor(kitchen().app);
+    const { body } = await v.say("I'm about to eat a bagel");
+    expect(body.heard).toBe("I'm about to eat a bagel");
+    expect(body.speech).toBeNull();
+    const [line] = body.state.check.lines;
+    expect(line.what).toContain("bagel");
+    expect(line.kcal % 50).toBe(0);
+    for (const k of ["protein", "carbs", "fat"]) expect(line[k] % 5).toBe(0);
+    expect(line.was).toBeNull();
+    expect(body.state.check.totals.kcal).toBe(line.kcal);
+  });
+
+  test("«nah, half of that» halves the last line and keeps the old number", async () => {
+    const v = visitor(kitchen().app);
+    const first = (await v.say("a burger")).body.state.check.lines[0];
+    const { body } = await v.say("Nah, half of that");
+    expect(body.state.check.lines).toHaveLength(1);
+    const line = body.state.check.lines[0];
+    expect(line.was).toBe(first.kcal);
+    expect(line.kcal).toBe(Math.round(first.kcal / 2 / 50) * 50);
+  });
+
+  test("«I didn't eat that» takes the line off", async () => {
+    const v = visitor(kitchen().app);
+    await v.say("a burger");
+    expect((await v.say("nah I didn't eat that")).body.state.check.lines).toEqual([]);
+  });
+
+  test("each visitor has their own counter, and reset wipes only that one", async () => {
+    const { app } = kitchen();
+    const a = visitor(app), b = visitor(app);
+    await a.say("a burger");
+    await b.say("a bagel");
+    expect((await a.send("/api/reset", { method: "POST" })).body.check.lines).toEqual([]);
+    expect((await b.state()).check.lines).toHaveLength(1);
+  });
+
+  test("rows are gone after 7 days", async () => {
+    const { app, clock } = kitchen();
+    const v = visitor(app);
+    await v.post("/api/profile", { profile: { name: "Sam" } });
+    clock.ms = NOON + 8 * 86400_000;
+    expect((await v.state()).profile).toBeNull();
+  });
+
+  test("a new day starts a clean check", async () => {
+    const { app, clock } = kitchen();
+    const v = visitor(app);
+    await v.say("a burger");
+    clock.ms = NOON + 86400_000;
+    expect((await v.state()).check.lines).toEqual([]);
+  });
+
+  test("someone starving themselves gets fed, not logged or helped", async () => {
+    const g = gateway({ chat: [eat()] });
+    const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
+    const { body } = await v.say("I've been starving myself");
+    expect(body.mood).toBe("soft");
+    expect(body.say).toContain("somebody you trust");
+    expect(body.state.check.lines).toEqual([]);
+    expect(g.calls.some((c) => c.path.endsWith("/chat/completions"))).toBe(false);
+  });
+
+  test("plain hunger is not treated as trouble", async () => {
+    const v = visitor(kitchen().app);
+    const { body } = await v.say("I'm starving, having a burger");
+    expect(body.state.check.lines).toHaveLength(1);
+  });
+
+  test("empty text is refused with a line from Billy", async () => {
+    const v = visitor(kitchen().app);
+    const r = await v.say("   ");
+    expect(r.status).toBe(400);
+    expect(r.body.error).toBeString();
+    expect(r.body.say).toBeString();
+  });
+});
+
+describe("the gateway", () => {
+  test("a recording is heard, answered and spoken, with the tag off the screen", async () => {
+    const g = gateway({ chat: [eat()] });
+    const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
+    const { body } = await v.record();
+    expect(g.calls.map((c) => c.path)).toEqual(["/v1/audio/transcriptions", "/v1/chat/completions", "/v1/audio/speech"]);
+    const [stt, llm, tts] = g.calls.map((c) => c.body);
+    expect(stt.model).toBe("elevenlabs/scribe-v2");
+    expect(stt.input_audio.format).toBe("m4a");
+    expect(llm.model).toBe("anthropic/claude-haiku-5.5");
+    expect(tts).toMatchObject({ model: "elevenlabs/eleven-v4-turbo", voice: "bill", response_format: "mp3" });
+    expect(tts.input).toMatch(/^\[[a-z ]+\] [^\[\]]+$/);
+    expect(tts.input.length).toBeLessThan(160);
+    expect(body.say).not.toContain("[");
+    expect(body.speech).toBe(Buffer.from("ID3").toString("base64"));
+    expect(body.state.check.lines[0]).toMatchObject({ what: "bagel", kcal: 300, protein: 10, carbs: 60, fat: 0 });
+  });
+
+  test("a WebM recording is sent as WebM", async () => {
+    const g = gateway({ chat: [eat()] });
+    const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
+    await v.record(1000, WEBM);
+    expect(g.calls[0]!.body.input_audio.format).toBe("webm");
+  });
+
+  test("a long answer is cut under 160 characters", async () => {
+    const g = gateway({ chat: [eat({ say: "Sit down and eat. ".repeat(30) })] });
+    const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
+    const { body } = await v.say("a bagel");
+    expect(g.calls.at(-1)!.body.input.length).toBeLessThan(160);
+    expect(body.say.length).toBeGreaterThan(20);
+  });
+
+  test("the voice comes from BILLY_VOICE and the same line is bought once", async () => {
+    const g = gateway({ chat: [eat()] });
+    const v = visitor(kitchen({ env: { ...g.env, BILLY_VOICE: "george" }, fetch: g.fake }).app);
+    await v.say("a bagel");
+    const second = await v.say("a bagel");
+    const tts = g.calls.filter((c) => c.path.endsWith("/audio/speech"));
+    expect(tts).toHaveLength(1);
+    expect(tts[0]!.body.voice).toBe("george");
+    expect(second.body.speech).toBeString();
+  });
+
+  test("bad JSON is asked for again, once", async () => {
+    const g = gateway({ chat: ["sure thing!", "```json\n" + eat() + "\n```"] });
+    const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
+    const { body } = await v.say("a bagel");
+    expect(body.state.check.lines).toHaveLength(1);
+    expect(g.calls.filter((c) => c.path.endsWith("/chat/completions"))).toHaveLength(2);
+  });
+
+  test("two bad answers give an error in Billy's voice", async () => {
+    const g = gateway({ chat: ['{"act":"dance"}'] });
+    const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
+    const r = await v.say("a bagel");
+    expect(r.status).toBe(502);
+    expect(r.body.say).toBeString();
+    expect(g.calls.filter((c) => c.path.endsWith("/chat/completions"))).toHaveLength(2);
+  });
+
+  test("if the voice fails he still writes", async () => {
+    const g = gateway({ chat: [eat()], ttsFails: true });
+    const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
+    const r = await v.say("a bagel");
+    expect(r.status).toBe(200);
+    expect(r.body.speech).toBeNull();
+    expect(r.body.state.check.lines).toHaveLength(1);
+  });
+
+  test("a fix from the model changes the last line", async () => {
+    const g = gateway({ chat: [eat(), eat({ act: "fix", lines: [], factor: 0.5 })] });
+    const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
+    await v.say("a bagel");
+    const { body } = await v.say("nah, half of that");
+    expect(body.state.check.lines).toHaveLength(1);
+    expect(body.state.check.lines[0]).toMatchObject({ kcal: 150, was: 300 });
+  });
+});
+
+describe("caps", () => {
+  test("over 2 MB is refused before anything is bought", async () => {
+    const g = gateway({ chat: [eat()] });
+    const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
+    const r = await v.record(2 * 1024 * 1024 + 1);
+    expect(r.status).toBe(413);
+    expect(r.body.say).toBeString();
+    expect(g.calls).toHaveLength(0);
+  });
+
+  test("over 15 seconds is refused", async () => {
+    const g = gateway({ chat: [eat()], seconds: 22 });
+    const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
+    const r = await v.record();
+    expect(r.status).toBe(413);
+    expect(g.calls).toHaveLength(1);
+    expect((await v.state()).check.lines).toEqual([]);
+  });
+
+  test("past 25 turns a day a visitor is answered in writing, nothing bought", async () => {
+    const g = gateway({ chat: [eat()] });
+    const { app, clock } = kitchen({ env: g.env, fetch: g.fake });
+    const v = visitor(app);
+    for (let i = 0; i < 25; i++) await v.say("a bagel");
+    const bought = g.calls.length;
+    const typed = await v.say("a burger");
+    expect(typed.status).toBe(200);
+    expect(typed.body.speech).toBeNull();
+    expect(typed.body.say).toBeString();
+    expect(typed.body.state.canTalk).toBe(false);
+    expect(typed.body.state.check.lines).toHaveLength(26);
+    const spoken = await v.record();
+    expect(spoken.status).toBe(200);
+    expect(spoken.body.say).toContain("Type");
+    expect(g.calls.length).toBe(bought);
+    clock.ms = NOON + 86400_000;
+    expect((await v.state()).canTalk).toBe(true);
+  });
+
+  test("120 turns a day for everyone", async () => {
+    const { app } = kitchen();
+    for (let i = 0; i < 5; i++) {
+      const v = visitor(app);
+      for (let j = 0; j < 24; j++) await v.say("a bagel");
+    }
+    expect((await visitor(app).state()).canTalk).toBe(false);
+  });
+
+  test("the voice stops for good at the money limit (default $7)", async () => {
+    const g = gateway({ chat: [eat()] });
+    const { app } = kitchen({ env: { ...g.env, BILLY_BUDGET: "0.001" }, fetch: g.fake });
+    const v = visitor(app);
+    const { body } = await v.say("a bagel");
+    expect(body.speech).toBeNull();
+    expect(body.state.canTalk).toBe(false);
+    expect(g.calls).toHaveLength(0);
+  });
+});
+
+describe("static files", () => {
+  test("nothing outside public is served", async () => {
+    const v = visitor(kitchen().app);
+    for (const p of ["/server.ts", "/..%2fserver.ts", "/%2e%2e/package.json", "/nope.js"])
+      expect((await v.send(p)).status).toBe(404);
+  });
+});
