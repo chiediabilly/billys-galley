@@ -271,6 +271,10 @@ describe("who ate it", () => {
   test("before setup it is always «you»; somebody else keeps their name", async () => {
     const who = ["customer", "Customer", "the customer", "You", "me", "Dana"];
     const { v } = brain(eat({ lines: who.map((w) => ({ ...food("chili", 100), who: w })) }));
-    expect(lines(await v.say("chili")).map((l: any) => l.who)).toEqual(["you", "you", "you", "you", "you", "Dana"]);
+    expect(lines(await v.say("chili, Dana had one too")).map((l: any) => l.who)).toEqual(["you", "you", "you", "you", "you", "Dana"]);
+  });
+  test("a name nobody said is the model's guess, so the food is the customer's", async () => {
+    const { v } = brain(eat({ lines: ["Casey", "my wife"].map((w) => ({ ...food("chili", 100), who: w })) }));
+    expect(lines(await v.say("chili for me and the wife")).map((l: any) => l.who)).toEqual(["you", "my wife"]);
   });
 });

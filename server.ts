@@ -324,7 +324,9 @@ export function createApp(options: Options = {}) {
     const self = visit.profile?.name || "you";
     // At a placemat, food that is nobody else's by name is theirs.
     const eater = (who: string) => {
-      const unnamed = /^(the )?(customer|user|speaker|you|me|i)$/i.test(who);
+      // A name nobody said and nobody at the table has is the model's own guess: it was the customer.
+      const invented = /^[A-Z]/.test(who) && !people(visit.profile).includes(who) && !words(heard).some((w) => words(who).includes(w));
+      const unnamed = invented || /^(the )?(customer|user|speaker|you|me|i)$/i.test(who);
       if (seat && (unnamed || (who === self && !words(heard).some((w) => words(self).includes(w))))) return seat;
       return unnamed ? self : who;
     };
