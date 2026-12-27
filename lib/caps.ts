@@ -10,12 +10,12 @@ export const NEW_PER_HOUR = 20;
 const USD_PER_CHAR = 0.04 / 1000;
 const LONGEST_LINE = 160;
 export const USD_PER_SECOND = 0.22 / 3600; // hearing
-// Thinking: a deliberately high estimate per token, used unless the gateway reports the cost.
-export const USD_PER_TOKEN_IN = 1e-6;
-export const USD_PER_TOKEN_OUT = 5e-6;
+// Thinking: Haiku 5.5 list price per token, used unless the gateway reports the cost.
+export const USD_PER_TOKEN_IN = 0.1e-6;
+export const USD_PER_TOKEN_OUT = 0.5e-6;
 export const voiceCost = (chars: number) => chars * USD_PER_CHAR;
 // What one spoken turn can cost at worst.
-const WORST_TURN = voiceCost(LONGEST_LINE) + MAX_SECONDS * USD_PER_SECOND + 0.003;
+const WORST_TURN = voiceCost(LONGEST_LINE) + MAX_SECONDS * USD_PER_SECOND + 0.0005;
 
 export function openCaps(store: Store, budget: number) {
   const { db } = store;

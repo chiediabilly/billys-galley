@@ -62,6 +62,9 @@ const HIDES_IN: Record<string, string> = {
   spicy: "curry chili salsa jalapeno kimchi buffalo",
 };
 
+// Own entries only: a typed word can be "constructor".
+const hidesIn = (word: string) => (Object.hasOwn(HIDES_IN, word) ? HIDES_IN[word]! : "");
+
 // One form for one and many, applied alike to plates, allergies and list words.
 const singular = (word: string) =>
   word.replace(/ies?$/, "y").replace(/([^s])s$/, "$1").replace(/(ch|sh|x|o)e$/, "$1");
@@ -82,7 +85,7 @@ export function brokenRule(plate: string, profile: Profile | null): Rule | null 
   ];
   return rules.find(({ word }) => {
     const bad = meant(word);
-    const hidden = bad.flatMap((w) => words(HIDES_IN[w] ?? ""));
+    const hidden = bad.flatMap((w) => words(hidesIn(w)));
     return [...bad, ...hidden].some((w) => have.has(w));
   }) ?? null;
 }
@@ -91,7 +94,7 @@ export const isSafe = (plate: string, profile: Profile | null) => !brokenRule(pl
 
 // Allergies the lists know nothing about: only their name can be matched.
 export const unknownAllergies = (profile: Profile | null) =>
-  (profile?.allergies ?? []).filter((a) => meant(a).some((w) => !(w in HIDES_IN)));
+  (profile?.allergies ?? []).filter((a) => meant(a).some((w) => !hidesIn(w)));
 
 // His spoken line, with the label warning where it cannot be cut off.
 export function labelled(say: string, profile: Profile | null): string {

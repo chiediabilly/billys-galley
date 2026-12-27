@@ -52,12 +52,17 @@ describe("reserve, then reconcile", () => {
   test("reported token use replaces the worst case", async () => {
     const c = counted({ usage: { prompt_tokens: 100, completion_tokens: 20 } });
     await c.v.say("a bagel");
-    expect(c.beyondVoice()).toBeCloseTo(100e-6 + 20 * 5e-6, 7);
+    expect(c.beyondVoice()).toBeCloseTo(100 * 0.1e-6 + 20 * 0.5e-6, 8);
+  });
+  test("a reported cost wins over the token count", async () => {
+    const c = counted({ usage: { cost: 0.0007, prompt_tokens: 100, completion_tokens: 20 } });
+    await c.v.say("a bagel");
+    expect(c.beyondVoice()).toBeCloseTo(0.0007, 8);
   });
   test("a failed thinking call keeps its reservation", async () => {
     const c = counted({ chatFails: true });
     expect((await c.v.say("a bagel")).status).toBe(502);
-    expect(c.usd()).toBeGreaterThan(0.002);
+    expect(c.usd()).toBeGreaterThan(0.0002);
   });
   test("each attempt is reserved", async () => {
     const once = counted(), twice = counted({ chat: ["nope", eat()] });
@@ -69,7 +74,7 @@ describe("reserve, then reconcile", () => {
     const c = counted({ ttsFails: true });
     await c.v.say("a bagel");
     expect(c.voice()).toBeGreaterThan(0);
-    expect(c.usd()).toBeGreaterThan(c.voice() + 0.002);
+    expect(c.usd()).toBeGreaterThan(c.voice() + 0.0002);
   });
 });
 

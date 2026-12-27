@@ -242,12 +242,17 @@ export function createApp(options: Options = {}) {
     store.purge(now());
     let dinner = 0;
     for (const id of store.ids()) {
-      const visit = load(id);
-      if (visit.dinner || dueCall(visit, minutesNow(visit)) !== "dinner") continue;
-      visit.dinner = chooseDinner(visit, minutesNow(visit));
-      if (!visit.dinner) continue;
-      store.save(id, visit);
-      dinner++;
+      try {
+        const visit = load(id);
+        if (visit.dinner || dueCall(visit, minutesNow(visit)) !== "dinner") continue;
+        visit.dinner = chooseDinner(visit, minutesNow(visit));
+        if (!visit.dinner) continue;
+        store.save(id, visit);
+        dinner++;
+      } catch (error) {
+        // The error's kind only: its message can quote the record.
+        console.error(`tick: skipped one visitor (${(error as Error).name})`);
+      }
     }
     return { dinner };
   }
