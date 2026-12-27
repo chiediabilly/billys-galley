@@ -30,6 +30,13 @@ export function clockLabel(hhmm) {
   return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 }
 
+/** A figure on its way from one amount to another. Always a round 50, never "412". */
+export function rollValue(from, to, t) {
+  if (t >= 1) return to;
+  return Math.round((from + (to - from) * (1 - (1 - t) ** 3)) / 50) * 50;
+}
+export const BUG_TITLE = "BILLY: when did you eat?";
+
 async function boot() {
   const $ = (id) => document.getElementById(id);
   const el = {
@@ -37,7 +44,9 @@ async function boot() {
     paper: $("gc-check"), rail: $("gc-rail"), scroll: $("gc-scroll"), hold: $("gc-hold"), holdText: $("gc-hold-text"),
     form: $("gc-form"), input: $("gc-input"), send: $("gc-send"), lunch: $("gc-lunch"), four: $("gc-four"),
     table: $("gc-table"), wipe: $("gc-wipe"), overlay: $("gc-setup"), host: $("gc-setup-host"), back: $("gc-setup-back"),
+    stage: $("gc-stage"), ding: $("gc-ding"), bug: $("gc-bug"), sign: document.querySelector(".gc-sign"),
   };
+  const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
   let state = null;
   let busy = false;
 
@@ -89,10 +98,18 @@ async function boot() {
     }, 110);
   }
   async function speak(text, speech) {
-    if (!speech || !ctx) return mime(text);
+    el.ding.hidden = true;
+    if (!speech) return mime(text);
+    if (ctx && ctx.state !== "running")
+      await Promise.race([ctx.resume().catch(() => {}), new Promise((done) => setTimeout(done, 250))]);
+    // The browser will not play until a finger says so: the words are up, the bell plays them.
+    if (!ctx || ctx.state !== "running") {
+      el.ding.hidden = false;
+      return mime(text);
+    }
     try {
       const bytes = Uint8Array.from(atob(speech), (c) => c.charCodeAt(0));
-      const buffer = await new Promise((ok, no) => ctx.decodeAudioData(bytes.buffer, ok, no));
+      const buffer = await new Promise((ok, no) => ctx.decodeAudioData(bytes.buffer, ok, no)?.catch(() => {}));
       hush();
       const src = ctx.createBufferSource();
       const analyser = ctx.createAnalyser();
@@ -102,14 +119,14 @@ async function boot() {
       src.connect(analyser);
       analyser.connect(ctx.destination);
       const p = (playing = { src });
-      const move = () => {
+      const listen = () => {
         analyser.getByteTimeDomainData(frame);
         billy.setMouth(level(frame));
-        p.raf = requestAnimationFrame(move);
+        p.raf = requestAnimationFrame(listen);
       };
       src.onended = () => playing === p && hush();
       src.start();
-      move();
+      listen();
     } catch {
       mime(text);
     }
@@ -123,10 +140,66 @@ async function boot() {
     lastSpeech = speech || null;
     speak(say, speech);
   }
-  el.bubble.addEventListener("click", () => {
+  const again = () => {
     unlock();
     if (el.say.textContent) speak(el.say.textContent, lastSpeech);
-  });
+  };
+  el.bubble.addEventListener("click", again);
+  el.ding.addEventListener("click", again);
+
+  /** Two strikes on the counter bell, made here so there is no file to load. */
+  function ding() {
+    if (!ctx || ctx.state !== "running") return;
+    for (const start of [0, 0.22]) {
+      for (const [hz, loud] of [[1760, 0.16], [2637, 0.07]]) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const t = ctx.currentTime + start;
+        osc.frequency.value = hz;
+        gain.gain.setValueAtTime(loud, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.6);
+      }
+    }
+  }
+
+  /* ---------- flash ---------- */
+  const move = (node, frames, ms) => { if (!calm.matches) node.animate?.(frames, { duration: ms, easing: "cubic-bezier(.23, 1, .32, 1)" }); };
+  const flicker = () => {
+    el.sign.classList.remove("gc-lit");
+    void el.sign.offsetWidth;
+    el.sign.classList.add("gc-lit");
+  };
+  let shownMood = null;
+  function setMood(mood) {
+    billy.setMood(mood);
+    if (mood === "fired" && shownMood !== "fired")
+      move(el.stage, [0, -9, 8, -6, 4, -2, 0].map((x) => ({ transform: `translateX(${x}px)` })), 340);
+    shownMood = mood;
+  }
+  /** The paper feeds out of the slot in printer jerks, then swings to rest. */
+  const feed = () => move(el.paper, [
+    { transform: "translateY(-46px)", offset: 0 }, { transform: "translateY(-30px)", offset: 0.1 },
+    { transform: "translateY(-30px)", offset: 0.16 }, { transform: "translateY(-13px)", offset: 0.26 },
+    { transform: "translateY(-13px)", offset: 0.32 }, { transform: "translateY(0) rotate(0deg)", offset: 0.44 },
+    { transform: "rotate(1.4deg)", offset: 0.6 }, { transform: "rotate(-.8deg)", offset: 0.76 },
+    { transform: "rotate(.3deg)", offset: 0.89 }, { transform: "rotate(0deg)", offset: 1 },
+  ], 900);
+  function roll(node, from, to) {
+    if (!node || calm.matches || from === to || document.hidden) return;
+    const began = performance.now();
+    const tick = (now) => {
+      if (!node.isConnected) return;
+      const t = Math.min(1, (now - began) / 520);
+      node.textContent = `about ${rollValue(from, to, t)}`;
+      if (t < 1) requestAnimationFrame(tick);
+    };
+    node.textContent = `about ${from}`;
+    requestAnimationFrame(tick);
+  }
 
   /* ---------- paint ---------- */
   let painted = false;
@@ -140,13 +213,22 @@ async function boot() {
     el.clock.textContent = clockLabel(next.clock);
     el.input.placeholder = hintFor(next);
     el.table.hidden = !setup;
-    billy.setMood(mood || next.mood);
+    setMood(mood || next.mood);
     paintHold();
 
     const changed = model.rows.find((r) => r.fresh || r.redone);
+    const line = (id) => el.paper.querySelector(`[data-id="${CSS.escape(String(id))}"]`);
+    if (painted) {
+      for (const r of model.rows.filter((r) => r.fresh || r.redone)) {
+        const was = prev?.check.lines.find((l) => l.id === r.id);
+        roll(line(r.id)?.querySelector(".gc-num b"), was?.kcal ?? 0, r.kcal);
+      }
+      if (prev) roll(el.paper.querySelector(".gc-total b"), prev.check.totals.kcal, next.check.totals.kcal);
+    }
     if (changed) {
+      if (changed.fresh) feed();
       billy.act("write");
-      const li = el.paper.querySelector(`[data-id="${CSS.escape(String(changed.id))}"]`);
+      const li = line(changed.id);
       if (li) el.scroll.scrollTo({ top: li.offsetTop + el.paper.offsetTop - 60, behavior: "smooth" });
     } else if (painted && dinnerChanged && next.dinner) {
       billy.act("serve");
@@ -181,12 +263,12 @@ async function boot() {
     if (busy) return false;
     setBusy(true);
     hush();
-    billy.setMood("taking");
+    setMood("taking");
     try {
       await run();
       return true;
     } catch (err) {
-      billy.setMood(state?.mood || "worried");
+      setMood(state?.mood || "worried");
       show(err.say || "Something's on fire back here. Try that again.");
       return false;
     } finally {
@@ -283,7 +365,7 @@ async function boot() {
     mine.started = Date.now();
     mine.timer = setTimeout(() => lift(), MAX_MS);
     recorder.start();
-    billy.setMood("taking");
+    setMood("taking");
     navigator.vibrate?.(10);
     paintHold();
   }
@@ -297,7 +379,7 @@ async function boot() {
     clearTimeout(mine.timer);
     mine.verdict = forced || holdVerdict(Date.now() - mine.started, mine.slid);
     mine.recorder.stop();
-    billy.setMood(state?.mood || "opening");
+    setMood(state?.mood || "opening");
     paintHold();
   }
 
@@ -358,7 +440,7 @@ async function boot() {
 
   /* ---------- setup ---------- */
   let setup = null;
-  const closeTable = () => { el.overlay.hidden = true; el.host.replaceChildren(); };
+  const closeTable = () => { el.overlay.hidden = true; el.host.replaceChildren(); flicker(); };
   function openTable() {
     if (!setup) return;
     hush();
@@ -383,15 +465,41 @@ async function boot() {
   el.back.addEventListener("click", closeTable);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !el.back.hidden) closeTable(); });
 
+  /* ---------- he bugs you ---------- */
+  const title = document.title;
+  const quiet = () => { document.title = title; };
+  const canNotify = () => "Notification" in window;
+  const paintBug = () => { el.bug.hidden = !canNotify() || Notification.permission !== "default"; };
+  el.bug.addEventListener("click", async () => {
+    unlock();
+    let answer = "denied";
+    try { answer = await Notification.requestPermission(); } catch {}
+    paintBug();
+    show(answer === "granted" ? "Good. Leave me open. I'll holler." : "Suit yourself. I'll holler from the tab.");
+  });
+  function bug(say) {
+    ding();
+    document.title = BUG_TITLE;
+    if (!canNotify() || Notification.permission !== "granted" || (!document.hidden && document.hasFocus())) return;
+    try {
+      const note = new Notification("Billy", { body: say, tag: "billy-bell" });
+      note.onclick = () => { window.focus(); note.close(); };
+    } catch {} // some phones only allow these from a service worker
+  }
+  document.addEventListener("pointerdown", quiet);
+  document.addEventListener("keydown", quiet);
+
   /* ---------- open the shop ---------- */
   let seenBell = "";
   async function listenForBell() {
-    if (busy || take || document.hidden || !el.overlay.hidden) return;
+    if (busy || take || !el.overlay.hidden) return;
     try {
       const bell = await api("/api/bell");
-      if (!bell || busy || take || bell.say === seenBell) return;
-      seenBell = bell.say;
+      const key = bell && `${new Date().toDateString()} ${bell.say}`;
+      if (!bell || busy || take || key === seenBell) return;
+      seenBell = key;
       bellArrived(bell);
+      bug(bell.say);
     } catch {}
   }
   async function start() {
@@ -403,13 +511,18 @@ async function boot() {
       return setTimeout(start, 4000);
     }
     show("What are you eating? Don't say nothing.");
+    paintBug();
     if (!state.profile) openTable();
-    else listenForBell();
+    else { flicker(); listenForBell(); }
   }
   paintHold();
   await start();
   setInterval(listenForBell, 60000);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) listenForBell(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    quiet();
+    listenForBell();
+  });
 }
 
 if (typeof document !== "undefined") boot();

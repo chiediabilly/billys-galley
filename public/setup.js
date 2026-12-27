@@ -108,6 +108,26 @@ function reaction(i, d) {
   return d.loud === "newyork" ? "NEW YORK! Now you're talkin'!" : "Loud. The regular.";
 }
 
+// How he takes the answer to step i: a face, and something to do with his hands.
+export function manner(i, d) {
+  if (i === 0) return d.name.trim() ? ["soft", "wave"] : ["suspicious", "point"];
+  if (i === 1) {
+    if (!d.stools.length) return ["soft", "point"];
+    return d.stools.length > 2 ? ["worried", "slam"] : ["taking", "write"];
+  }
+  if (i === 2) {
+    const n = d.plates.length;
+    if (n < 3) return ["suspicious", "point"];
+    return n > 8 ? ["soft", "serve"] : ["taking", "write"];
+  }
+  if (i === 3) {
+    if (unique([...d.allergies, ...words(d.extraAllergy)]).length) return ["worried", "write"];
+    return unique([...d.nevers, ...words(d.extraNever)]).length ? ["suspicious", "write"] : ["opening", "wave"];
+  }
+  if (d.loud === "easy") return ["soft", "wave"];
+  return d.loud === "newyork" ? ["fired", "slam"] : ["opening", "ring"];
+}
+
 function h(tag, attrs = {}, ...kids) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -138,7 +158,39 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
     if (profile) return;
     try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(d)); } catch { /* private mode */ }
   };
-  const say = (text) => { try { Promise.resolve(speak(text)).catch(() => {}); } catch { /* voice is a bonus */ } };
+  // Billy stands here too; the steps work without him.
+  let billy = null;
+  let face = "opening";
+  let talking = 0;
+  const flap = (text) => {
+    clearInterval(talking);
+    const end = Date.now() + Math.min(3500, 40 * text.length);
+    talking = setInterval(() => {
+      const on = Date.now() < end && form.isConnected;
+      billy?.setMouth(on ? Math.random() * 0.8 : 0);
+      if (!on) clearInterval(talking);
+    }, 110);
+  };
+  const say = (text) => {
+    flap(text);
+    try { Promise.resolve(speak(text)).catch(() => {}); } catch { /* voice is a bonus */ }
+  };
+  const stageShake = () => {
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+      stage.animate?.([0, -9, 8, -6, 4, -2, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 340 });
+  };
+  const mood = (next) => {
+    if (next === "fired" && face !== "fired") stageShake();
+    face = next;
+    billy?.setMood(next);
+  };
+  /** The words and the face for what was just answered. */
+  const answer = (i, act = true) => {
+    react.textContent = reaction(i, d);
+    const [m, gesture] = manner(i, d);
+    mood(m);
+    if (act) billy?.act(gesture);
+  };
 
   const back = h("button", { type: "button", class: "su-btn su-back", "aria-label": "Back", onclick: () => go(d.step - 1) }, "‹");
   const skip = h("button", { type: "button", class: "su-btn su-skip", onclick: () => finish(profile || demoProfile()) },
@@ -149,11 +201,14 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
   const react = h("p", { class: "su-react", "aria-live": "polite" });
   const ask = h("h2", { class: "su-ask", tabindex: "-1", id: "su-ask" });
   const pane = h("div", { class: "su-pane" });
-  const scroll = h("div", { class: "su-scroll" }, h("div", { class: "su-bubble" }, react, ask), pane);
+  const cook = h("div", { class: "su-billy" });
+  const stage = h("div", { class: "su-stage" }, h("div", { class: "su-bubble" }, react, ask), cook);
+  const scroll = h("div", { class: "su-scroll" }, pane);
   const next = h("button", { type: "submit", class: "su-btn su-next" });
   const form = h("form", { class: "su-root", role: "dialog", "aria-modal": "true", "aria-labelledby": "su-ask", novalidate: true },
     h("header", { class: "su-top" }, back, h("p", { class: "su-sign" }, "Billy's Galley"), skip),
     h("div", { class: "su-rail-wrap" }, rail, count),
+    stage,
     scroll,
     h("footer", { class: "su-foot" }, next));
 
@@ -174,7 +229,7 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
       const at = list.indexOf(value);
       if (at < 0) list.push(value); else list.splice(at, 1);
       b.setAttribute("aria-pressed", String(at < 0));
-      react.textContent = reaction(d.step, d);
+      answer(d.step);
       save();
     });
     return b;
@@ -187,14 +242,14 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
   }
 
   const views = [
-    () => [field("Your name", d.name, (v) => { d.name = v; }, { autocapitalize: "words", placeholder: "Say it or type it" })],
+    () => [field("Your name", d.name, (v) => { d.name = v; mood(v.trim() ? "soft" : "opening"); }, { autocapitalize: "words", placeholder: "Say it or type it" })],
 
     function table() {
       const list = h("ul", { class: "su-stools" });
       const add = h("button", { type: "button", class: "su-btn su-add" }, "Pull up a stool");
       const sync = () => {
         add.hidden = d.stools.length >= MAX_STOOLS;
-        react.textContent = reaction(1, d);
+        answer(1);
         save();
       };
       const row = (s) => {
@@ -239,10 +294,10 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
     () => [
       h("h3", { class: "su-h" }, "Allergies"),
       h("div", { class: "su-chips" }, ...ALLERGIES.map((a) => toggle(d.allergies, a, "su-chip su-allergy", a))),
-      field("Another allergy", d.extraAllergy, (v) => { d.extraAllergy = v; react.textContent = reaction(3, d); }),
+      field("Another allergy", d.extraAllergy, (v) => { d.extraAllergy = v; answer(3, false); }),
       h("h3", { class: "su-h" }, "Just won't eat"),
       h("div", { class: "su-chips" }, ...NEVERS.map((n) => toggle(d.nevers, n, "su-chip", n))),
-      field("Anything else", d.extraNever, (v) => { d.extraNever = v; react.textContent = reaction(3, d); }),
+      field("Anything else", d.extraNever, (v) => { d.extraNever = v; answer(3, false); }),
     ],
 
     function volume() {
@@ -253,12 +308,13 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
       const box = h("div", { class: "su-volume" }, knob, ...marks);
       function set(i, quiet) {
         const at = Math.max(0, Math.min(2, i));
+        const changed = d.loud !== LOUD[at][0];
         d.loud = LOUD[at][0];
         box.dataset.loud = d.loud;
         knob.setAttribute("aria-valuenow", String(at));
         knob.setAttribute("aria-valuetext", LOUD[at][1]);
         marks.forEach((m, n) => m.setAttribute("aria-pressed", String(n === at)));
-        if (!quiet) { react.textContent = reaction(4, d); save(); }
+        if (!quiet) { answer(4, changed); save(); }
       }
       const index = () => LOUD.findIndex(([v]) => v === d.loud);
       // Drag around the knob, or tap it to click to the next notch.
@@ -287,6 +343,7 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
         h("button", { type: "button", class: "su-btn su-chip su-hours", "aria-pressed": String(d.checkAfterHours === n), onclick: (e) => {
           d.checkAfterHours = n;
           for (const b of hours.children) b.setAttribute("aria-pressed", String(b === e.currentTarget));
+          billy?.act("write");
           save();
         } }, `${n} hours`)));
       return [
@@ -319,6 +376,8 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
       li.classList.toggle("su-done", i < d.step);
       li.classList.toggle("su-now", i === d.step);
     });
+    if (forward && !first) { const [m, gesture] = manner(from, d); mood(m); billy?.act(gesture); }
+    else mood("opening");
     say(`${react.textContent} ${ask.textContent}`.trim());
     if (!first) ask.focus({ preventScroll: true });
   }
@@ -333,6 +392,8 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
     try { sessionStorage.removeItem(DRAFT_KEY); } catch { /* private mode */ }
     if (!line) { close(); onDone(result); return; }
     react.textContent = line;
+    mood(manner(STEPS - 1, d)[0]);
+    billy?.act("serve");
     say(line);
     form.append(h("p", { class: "su-stamp", role: "status" }, "Order in!"));
     form.classList.add("su-leaving");
@@ -341,5 +402,18 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
 
   el.append(form);
   go(d.step, true);
+  // Tied to the keyboard, not to focus: a tap elsewhere must not move the button under the finger.
+  const view = window.visualViewport;
+  const sized = () => {
+    if (!form.isConnected) return view.removeEventListener("resize", sized);
+    form.classList.toggle("su-typing", view.height < document.documentElement.clientHeight * 0.75);
+  };
+  view?.addEventListener("resize", sized);
+  import("./billy.js").then(({ createBilly }) => {
+    billy = createBilly(cook);
+    billy.setMood(face);
+    billy.act("wave");
+    flap(`${react.textContent} ${ask.textContent}`);
+  }).catch(() => {});
   return { close };
 }
