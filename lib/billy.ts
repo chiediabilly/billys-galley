@@ -34,6 +34,7 @@ export const LINES = {
   gotIt: "Got it down. It's on your check.",
   stillNoNumber: "Noted. That one's still got no number. It's shy.",
   chest: "Napkins. It's napkins. What're you havin'?",
+  tooMuch: "That's more than I can hold, and I ain't droppin' any of it. Trim it: 12 people, 60 no-gos, 12 things at once.",
   whatsInThere: "Refrigerator Room. What's in there? Name me three things.",
   takenOff: "Off the check. Never happened.",
   moved: "Moved it. Right name, right plate.",
@@ -142,20 +143,34 @@ export function foldPortions(lines: Food[]): Food[] {
 
 export type Rule = { word: string; who: string | null; kind: "allergy" | "never" };
 
-// The first allergy or never at the table that this plate runs into.
-export function brokenRule(plate: string, profile: Profile | null): Rule | null {
-  if (!profile) return null;
-  const have = new Set(words(plate));
+// The profile's rules as words to look up, worked out once: a profile is read fresh for every request.
+type Compiled = { rules: Rule[]; byWord: Map<string, number> };
+const compiled = new WeakMap<Profile, Compiled>();
+
+function compile(profile: Profile): Compiled {
+  let done = compiled.get(profile);
+  if (done) return done;
   const rules: Rule[] = [
     ...profile.allergies.map((word) => ({ word, who: null, kind: "allergy" as const })),
     ...profile.nevers.map((word) => ({ word, who: null, kind: "never" as const })),
     ...profile.table.flatMap((p) => p.nevers.map((word) => ({ word, who: p.name, kind: "never" as const }))),
   ];
-  return rules.find(({ word }) => {
+  const byWord = new Map<string, number>(); // the word, and the first rule it breaks
+  rules.forEach(({ word }, i) => {
     const bad = meant(word);
-    const hidden = bad.flatMap((w) => words(hidesIn(w)));
-    return [...bad, ...hidden].some((w) => have.has(w));
-  }) ?? null;
+    for (const w of [...bad, ...bad.flatMap((x) => words(hidesIn(x)))]) if (!byWord.has(w)) byWord.set(w, i);
+  });
+  compiled.set(profile, (done = { rules, byWord }));
+  return done;
+}
+
+// The first allergy or never at the table that this plate runs into.
+export function brokenRule(plate: string, profile: Profile | null): Rule | null {
+  if (!profile) return null;
+  const { rules, byWord } = compile(profile);
+  let first = Infinity;
+  for (const w of words(plate)) first = Math.min(first, byWord.get(w) ?? Infinity);
+  return rules[first] ?? null;
 }
 
 // A long name shortened to be shown, keeping the word that breaks a rule. Never used before a check.

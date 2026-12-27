@@ -26,6 +26,8 @@ const KEPT_DAYS = 400;
 // Longer than anything sayable: what is checked for allergies is never cut short.
 const HEARD = 1000;
 const RULE_CHARS = 300;
+// Past these it is refused, never cut: a dropped allergy is worse than an error, and more would stall the kitchen.
+const MOST = { people: 12, rules: 60, ruleChars: 3000, plates: 40, things: 12 };
 
 // Yesterday again, said by itself: anything more is food, and goes to the kitchen.
 const USUAL = /^(?:(?:oh|um|uh|hey|billy|just|gimme|give me|i'?ll (?:have|take)|i'?m (?:having|eating)|i had)[\s,]+)*(?:(?:the )?same(?: thing)? (?:as )?(?:i (?:had|ate) )?yesterday|yesterday'?s again|(?:the|my) usual)(?:[\s,]+(?:please|billy|again|today))*[.!]*$/i;
@@ -33,6 +35,13 @@ const USUAL = /^(?:(?:oh|um|uh|hey|billy|just|gimme|give me|i'?ll (?:have|take)|
 class Refusal extends Error {
   constructor(public status: number, public code: string, public say: string) { super(code); }
 }
+
+const tooMuch = () => new Refusal(400, "too much", LINES.tooMuch);
+// Words from the customer, whole or not at all.
+const whole = (words: string) => {
+  if (words.length > HEARD) throw tooMuch();
+  return words;
+};
 
 // A time zone Intl knows, or nothing.
 function knownZone(name: string | null): string {
@@ -260,12 +269,14 @@ export function createApp(options: Options = {}) {
     if (emptyFridge(seen)) return { say: LINES.emptyFridge, mood: "worried", waiting: false };
     const things = thingsSeen(seen);
     if (!things) return null;
+    if (things.length > MOST.things) throw tooMuch();
     const { on, out } = coldPlate(things, visit.profile);
     const left = out.length ? ` Left off: ${out.map((t) => excerpt(t, visit.profile)).join(", ")}.` : "";
     if (!on.length) return { say: `Nothin' there goes on a plate at this table.${left} Name me somethin' else.`, mood: "worried", waiting: true };
     const what = on.join(", ");
     const number = await figure(what, visit, paid);
-    let say = `${what[0]!.toUpperCase()}${what.slice(1)}. That's a plate. Go.${left}`;
+    // What was left off goes first: a long line is cut from its end.
+    let say = `${left} ${what[0]!.toUpperCase()}${what.slice(1)}. That's a plate. Go.`.trim();
     if (number.kcal !== null) say = withNumber(say, number.kcal);
     return { say: labelled(say, visit.profile), mood: "taking", line: { what, table: "Refrigerator Room", ...number }, waiting: false };
   }
@@ -362,7 +373,7 @@ export function createApp(options: Options = {}) {
       return { audio };
     }
     const body = (await req.json().catch(() => null)) as { text?: unknown } | null;
-    const text = typeof body?.text === "string" ? body.text.trim().slice(0, HEARD) : "";
+    const text = typeof body?.text === "string" ? whole(body.text.trim()) : "";
     if (!text) throw new Refusal(400, "nothing said", LINES.empty);
     return { text };
   }
@@ -424,7 +435,7 @@ export function createApp(options: Options = {}) {
     const find = () => visit.lines.find((l) => l.id === body?.id);
     let line = find();
     if (!body || !line) return reply(id, visit, LINES.whichOne, "suspicious");
-    const text = typeof body.text === "string" ? body.text.trim().slice(0, HEARD) : "";
+    const text = typeof body.text === "string" ? whole(body.text.trim()) : "";
     if (body.remove === true) {
       keepUndo(visit);
       visit.lines = visit.lines.filter((l) => l !== line);
@@ -482,7 +493,7 @@ export function createApp(options: Options = {}) {
       caps.settle(held, billed * USD_PER_SECOND);
       if (out.seconds > MAX_SECONDS + 0.5) throw new Refusal(413, "too long", LINES.tooBig);
       if (!out.text) throw new Refusal(400, "nothing heard", LINES.empty);
-      heard = out.text.slice(0, HEARD);
+      heard = whole(out.text);
     }
 
     if (USUAL.test(heard)) return usual(id, heard);
@@ -568,10 +579,19 @@ export function createApp(options: Options = {}) {
     const bad = () => new Refusal(400, "bad profile", LINES.badProfile);
     if (!input || typeof input !== "object" || Array.isArray(input)) throw bad();
     const p = input as Record<string, any>;
+    // Counted before anything is read or cut.
+    const given = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.trim()) : []);
+    const table: any[] = Array.isArray(p.table) ? p.table : [];
+    if (table.length > MOST.people) throw tooMuch();
+    const rules = [p.allergies, p.nevers, ...table.map((x) => x?.nevers)].flatMap(given);
+    const plates = given(p.plates);
+    if (rules.length > MOST.rules || plates.length > MOST.plates) throw tooMuch();
+    if ([...rules, ...plates].some((x) => x.length > RULE_CHARS)) throw tooMuch();
+    if (rules.reduce((n, x) => n + x.length, 0) > MOST.ruleChars) throw tooMuch();
     const text = (v: unknown, max = 60) => (typeof v === "string" ? v.replace(/[\x00-\x1f\[\]]/g, " ").trim().slice(0, max) : "");
-    const list = (v: unknown) => (Array.isArray(v) ? v.map((x) => text(x, RULE_CHARS)).filter(Boolean).slice(0, 100) : []);
+    const list = (v: unknown) => given(v).map((x) => text(x, RULE_CHARS)).filter(Boolean);
     const name = text(p.name, 30) || "pal";
-    const people: Person[] = (Array.isArray(p.table) ? p.table : []).slice(0, 10).map((x: any) => ({
+    const people: Person[] = table.map((x: any) => ({
       name: text(x?.name, 30) || "somebody",
       kind: x?.kind === "me" || x?.kind === "kid" ? x.kind : "adult",
       nevers: list(x?.nevers),
