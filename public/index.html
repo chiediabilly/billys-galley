@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="billy.css">
 <link rel="stylesheet" href="setup.css">
+<link rel="stylesheet" href="sign.css">
 <script type="module" src="app.js"></script>
 </head>
 <body ontouchstart="">
@@ -50,6 +51,7 @@
 
   <main class="gc-scroll" id="gc-scroll">
         <div class="gc-rail" id="gc-rail"></div>
+    <div class="gc-mats" id="gc-mats" role="group" aria-label="Whose placemat"></div>
     <div class="gc-slot" aria-hidden="true"></div>
     <div class="gc-paper" id="gc-check"></div>
     <button type="button" class="gc-carbon" id="gc-carbon" hidden>Same as yesterday</button>
@@ -59,6 +61,7 @@
 
   <footer class="gc-dock">
     <div class="gc-mic">
+      <button type="button" class="gc-free" id="gc-free" role="switch" aria-checked="false"><i aria-hidden="true"></i>Hands free</button>
       <button type="button" class="gc-hold" id="gc-hold"><span class="gc-dot" aria-hidden="true"></span><span id="gc-hold-text">Hold and talk</span></button>
       <button type="button" class="gc-fridge" id="gc-fridge" aria-label="I'm at the fridge"><span aria-hidden="true">I'm at the<br>fridge</span></button>
     </div>

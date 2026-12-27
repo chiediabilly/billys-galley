@@ -85,6 +85,13 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--gc-lamp); o
 .gc-steam i:nth-child(2) { left: 10px; animation-delay: 1.3s; }
 .gc-steam i:nth-child(3) { left: -9px; animation-delay: 2.6s; }
 
+/* a placemat tab per person, over the check */
+.gc-mats { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+.gc-mats:empty { display: none; }
+.gc-mats button { min-height: 40px; max-width: 100%; padding: 6px 14px; border-radius: 10px 10px 4px 4px; border: 1px solid rgba(201, 211, 212, .45);
+  background: var(--gc-room-2); font-size: .9rem; overflow-wrap: anywhere; }
+.gc-mats button[aria-pressed="true"] { background: var(--gc-cream); border-color: var(--gc-cream); color: var(--gc-ink); font-weight: 700; }
+
 /* the chrome edge of the counter */
 .gc-scroll { position: relative; flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 24px;
   border-top: 7px solid; border-image: var(--gc-chrome) 1; background: linear-gradient(#0d2b29, var(--gc-room)); }
@@ -106,6 +113,10 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--gc-lamp); o
 .gc-plate span { font-size: .95rem; font-weight: 400; }
 .gc-crossed { font-family: var(--gc-hand); color: var(--gc-pencil); font-size: 1.1rem; }
 .gc-pull { margin-top: 6px; }
+.gc-ticket { cursor: pointer; transition: transform 150ms var(--gc-ease), background-color 150ms var(--gc-ease); }
+.gc-ticket:active { background-color: #efe6cf; }
+.gc-ticket:focus-visible { outline: 3px solid var(--gc-lamp); outline-offset: 2px; }
+.gc-claim { margin-top: 8px; font-size: .8rem; color: #2f6b47; text-decoration: underline dotted; text-underline-offset: 3px; }
 .gc-because { margin-top: 4px; font: 1.02rem/1.35 var(--gc-hand); color: var(--gc-pencil); }
 
 .gc-paper { transform-origin: 50% 0; background: repeating-linear-gradient(transparent 0 27px, rgba(159, 191, 154, .45) 27px 28px), var(--gc-cream);
@@ -151,6 +162,12 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--gc-lamp); o
 .gc-mic { display: flex; gap: 8px; align-items: stretch; }
 .gc-mic .gc-hold { flex: 1; min-width: 0; }
 .gc-fridge { flex: none; min-width: 72px; padding: 6px 8px; border-radius: 16px; border: 2px solid #c9d3d4; background: var(--gc-room); font: 700 .78rem/1.2 var(--gc-diner); }
+.gc-free { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 60px; padding: 4px;
+  border: 0; border-radius: 14px; background: none; font-size: .72rem; line-height: 1.15; }
+.gc-free i { position: relative; width: 38px; height: 22px; border-radius: 999px; background: #3c5250; box-shadow: inset 0 0 0 1px #8a999b; }
+.gc-free i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform 150ms var(--gc-ease); }
+.gc-free[aria-checked="true"] i { background: #2f8f57; }
+.gc-free[aria-checked="true"] i::after { transform: translateX(16px); }
 .gc-place { font-weight: 700; color: #2f6b47; }
 .gc-dot { width: 14px; height: 14px; border-radius: 50%; background: #fff; }
 .gc-hold.gc-live { background: #e0352c; transform: scale(1.03); }
@@ -195,7 +212,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--gc-lamp); o
 /* one sheet for taps on the check */
 .gc-sheet { position: fixed; inset: 0; z-index: 25; display: flex; align-items: flex-end; justify-content: center;
   background: rgba(4, 18, 17, .6); padding: calc(16px + env(safe-area-inset-top)) 8px calc(8px + env(safe-area-inset-bottom)); }
-.gc-card { width: 100%; max-width: 30rem; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 10px;
+.gc-card { color-scheme: light; width: 100%; max-width: 30rem; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 10px;
   padding: 16px; border-radius: 22px; background: var(--gc-cream); color: var(--gc-ink); overflow-wrap: anywhere;
   box-shadow: 0 12px 32px rgba(0, 0, 0, .5); animation: gc-grow 220ms var(--gc-ease); }
 .gc-card h2 { font: 700 1.15rem/1.3 var(--gc-diner); color: #2f6b47; }

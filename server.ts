@@ -5,7 +5,7 @@ import {
   LINES, VARIANTS, brokenRule, cannedAnswer, excerpt, foodName, inTrouble, labelled, noZero, onlyPortion, parseAnswer, pick, prompt, roundFood, voiceLine, words,
   type Answer, type Rule,
 } from "./lib/billy";
-import { SPOKEN_ROOM, TAMPA, asksAboutChest, dropBanned, factFor, isLow, leaks, namedFood, oneNumber, soften, withNumber } from "./lib/character";
+import { SPOKEN_ROOM, TAMPA, asksAboutChest, dropBanned, factFor, isLow, leaks, namedFood, oneNumber, plainFood, soften, withNumber } from "./lib/character";
 import {
   MAX_BYTES, MAX_SECONDS, USD_PER_SECOND, USD_PER_TOKEN_IN, USD_PER_TOKEN_OUT, openCaps, voiceCost,
 } from "./lib/caps";
@@ -31,6 +31,9 @@ const MOST = { people: 12, rules: 60, ruleChars: 3000, plates: 40, things: 12 };
 
 // Yesterday again, said by itself: anything more is food, and goes to the kitchen.
 const USUAL = /^(?:(?:oh|um|uh|hey|billy|just|gimme|give me|i'?ll (?:have|take)|i'?m (?:having|eating)|i had)[\s,]+)*(?:(?:the )?same(?: thing)? (?:as )?(?:i (?:had|ate) )?yesterday|yesterday'?s again|(?:the|my) usual)(?:[\s,]+(?:please|billy|again|today))*[.!]*$/i;
+
+// Lines in the code with nothing to fill in: the only voice lines visitors may share.
+const FIXED = new Set([...Object.values(LINES), ...Object.values(VARIANTS).flat()].filter((s) => !/NAME|PLATE|PULL|WHAT|KCAL/.test(s)));
 
 class Refusal extends Error {
   constructor(public status: number, public code: string, public say: string) { super(code); }
@@ -155,16 +158,21 @@ export function createApp(options: Options = {}) {
     return state;
   }
 
+  // Wiped while we were busy: the old id has no row, and nothing of theirs is written back.
+  function still(id: string) {
+    if (!store.load(id)) throw new Refusal(409, "wiped", "Wiped. That one never happened.");
+  }
+
   // ---- voice ----
-  async function speech(spoken: string): Promise<string | null> {
+  async function speech(spoken: string, owner: string): Promise<string | null> {
     if (!gateway) return null;
     const key = `${gateway.voice}\n${spoken}`;
-    const kept = store.voice(key);
+    const kept = store.voice(owner, key);
     if (kept) return kept;
     if (!caps.reserve(voiceCost(spoken.length))) return null;
     try {
       const mp3 = await gateway.speak(spoken);
-      store.keepVoice(key, now(), mp3);
+      store.keepVoice(owner, key, now(), mp3);
       return mp3;
     } catch (error) {
       console.error(error);
@@ -199,11 +207,12 @@ export function createApp(options: Options = {}) {
     return { ...answer, act: "eat", lines: [food], say };
   }
 
-  async function think(text: string, visit: Visit, fact: string | null, low: boolean, table: string | null = null): Promise<Answer> {
+  async function think(text: string, visit: Visit, fact: string | null, low: boolean, table: string | null = null, seat: string | null = null): Promise<Answer> {
     if (!gateway) return cannedAnswer(text, visit);
     const story = !low && !fact && visit.tampaDay !== visit.day && visit.tampa < TAMPA.length;
-    const system = prompt(visit, clockOf(visit), fact, low, story, table);
-    const food = namedFood(text);
+    const system = prompt(visit, clockOf(visit), fact, low, story, table, seat);
+    const plain = plainFood(text);
+    const food = plain ?? namedFood(text);
     let first: Answer | null = null;
     let missed: string | null = null; // a food they named, that he only talked about
     let reminder = "";
@@ -233,7 +242,8 @@ export function createApp(options: Options = {}) {
         if (first) return repair(first, missed, visit);
         throw error;
       }
-      const talkedOnly = answer.act === "chat" && food !== null && words(food).some((w) => words(answer.say).includes(w));
+      const talkedOnly = answer.act === "chat" && food !== null
+        && (plain !== null || words(food).some((w) => words(answer.say).includes(w)));
       if (attempt) return repair(answer, missed ?? (talkedOnly ? food : null), visit);
       if (!talkedOnly && !leaks(answer.say)) return answer;
       first = answer;
@@ -282,12 +292,18 @@ export function createApp(options: Options = {}) {
   }
 
   // ---- what an answer does to the check ----
-  function apply(visit: Visit, answer: Answer, heard: string, low: boolean): { say: string; mood: Mood } {
+  function apply(visit: Visit, answer: Answer, heard: string, low: boolean, seat: string | null = null): { say: string; mood: Mood } {
     const at = clockOf(visit);
     // The customer is always «you», whatever the model calls them; anybody else keeps their name.
     const self = visit.profile?.name || "you";
+    // At a placemat, food that is nobody else's by name is theirs.
+    const eater = (who: string) => {
+      const unnamed = /^(the )?(customer|user|speaker|you|me|i)$/i.test(who);
+      if (seat && (unnamed || (who === self && !words(heard).some((w) => words(self).includes(w))))) return seat;
+      return unnamed ? self : who;
+    };
     const clean = (food: Answer["lines"][number]) => roundFood({
-      ...food, what: withoutPlace(foodName(food.what, heard)), who: /^(the )?(customer|user|speaker|you|me|i)$/i.test(food.who) ? self : food.who,
+      ...food, what: withoutPlace(foodName(food.what, heard)), who: eater(food.who),
     });
     const table = placeOf(heard);
     let { say, mood } = answer;
@@ -297,7 +313,8 @@ export function createApp(options: Options = {}) {
     let numbered: (number | null)[] = [];
     // A correction first, so "the last line" means the one already there.
     if (answer.act === "fix" || (answer.act === "eat" && answer.id !== null && answer.factor !== null)) {
-      const line: Line | undefined = answer.id === null ? visit.lines.at(-1) : visit.lines.find((l) => l.id === answer.id);
+      const line: Line | undefined = answer.id !== null ? visit.lines.find((l) => l.id === answer.id)
+        : visit.lines.findLast((l) => !seat || l.who === seat) ?? visit.lines.at(-1);
       const f = answer.factor;
       if (!line) {
         if (answer.id !== null) { say = LINES.whichOne; mood = "suspicious"; }
@@ -364,18 +381,19 @@ export function createApp(options: Options = {}) {
   const remember = (visit: Visit, say: string) => { visit.said = [...visit.said, say].slice(-6); };
 
   // ---- routes ----
-  async function readTalk(req: Request): Promise<{ text: string } | { audio: File }> {
+  async function readTalk(req: Request): Promise<({ text: string } | { audio: File }) & { who?: unknown }> {
     if (Number(req.headers.get("content-length") ?? 0) > MAX_BYTES + 100_000) throw new Refusal(413, "too big", LINES.tooBig);
     if (req.headers.get("content-type")?.includes("multipart/form-data")) {
-      const audio = (await req.formData().catch(() => null))?.get("audio");
+      const form = await req.formData().catch(() => null);
+      const audio = form?.get("audio");
       if (!(audio instanceof File) || !audio.size) throw new Refusal(400, "no audio", LINES.empty);
       if (audio.size > MAX_BYTES) throw new Refusal(413, "too big", LINES.tooBig);
-      return { audio };
+      return { audio, who: form?.get("who") };
     }
-    const body = (await req.json().catch(() => null)) as { text?: unknown } | null;
+    const body = (await req.json().catch(() => null)) as { text?: unknown; who?: unknown } | null;
     const text = typeof body?.text === "string" ? whole(body.text.trim()) : "";
     if (!text) throw new Refusal(400, "nothing said", LINES.empty);
-    return { text };
+    return { text, who: body?.who };
   }
 
   const yesterdayOf = (id: string, visit: Visit) => stateOf(id, visit).yesterday?.lines ?? [];
@@ -400,6 +418,7 @@ export function createApp(options: Options = {}) {
   async function copy(req: Request, id: string) {
     const body = (await req.json().catch(() => null)) as { ids?: unknown } | null;
     const ids = Array.isArray(body?.ids) ? body.ids : [];
+    still(id);
     const visit = load(id);
     const old = yesterdayOf(id, visit);
     if (!old.length) return reply(id, visit, LINES.noYesterday, "suspicious");
@@ -431,6 +450,7 @@ export function createApp(options: Options = {}) {
   async function edit(req: Request, id: string) {
     const body = (await req.json().catch(() => null)) as { id?: unknown; factor?: unknown; text?: unknown; who?: unknown; remove?: unknown } | null;
     const bad = () => new Refusal(400, "bad change", LINES.badRequest);
+    still(id);
     let visit = load(id);
     const find = () => visit.lines.find((l) => l.id === body?.id);
     let line = find();
@@ -465,6 +485,7 @@ export function createApp(options: Options = {}) {
     const paid = caps.take(id, now());
     const number = await figure(what, visit, paid);
     // Loaded again after the waiting.
+    still(id);
     visit = load(id);
     line = find();
     if (!line) return reply(id, visit, LINES.whichOne, "suspicious");
@@ -473,11 +494,67 @@ export function createApp(options: Options = {}) {
     const say = number.kcal === null ? LINES.stillNoNumber : withNumber(LINES.fixed, number.kcal);
     const { shown, spoken } = voiceLine(say, "taking");
     const out = reply(id, visit, shown, "taking");
-    return { ...out, speech: paid ? await speech(spoken) : null };
+    const mp3 = paid ? await speech(spoken, FIXED.has(shown) ? "" : id) : null;
+    still(id);
+    return { ...out, speech: mp3 };
+  }
+
+  // Tonight's special, for whoever is eating it: one line each, with one rough figure asked for once.
+  async function claim(req: Request, id: string) {
+    const body = (await req.json().catch(() => null)) as { who?: unknown } | null;
+    still(id);
+    let visit = load(id);
+    const table = people(visit.profile);
+    const self = visit.profile?.name || "you";
+    const who = table.length < 2 ? [self] : [...new Set(Array.isArray(body?.who) ? body.who : [])] as string[];
+    if (who.length > MOST.people || (table.length > 1 && who.some((name) => !table.includes(name))))
+      throw new Refusal(400, "bad change", LINES.badRequest);
+    // Checked again after any waiting: the dinner or the allergies may have changed.
+    const stopped = () => {
+      const plate = visit.dinner?.plate;
+      if (!plate) return reply(id, visit, LINES.noDinner, "suspicious");
+      const rule = brokenRule(plate, visit.profile);
+      if (rule) return reply(id, visit, refusal(plate, rule, visit), "worried");
+      if (!who.length) return reply(id, visit, LINES.nobodyEating, "suspicious");
+      const on = new Set(visit.lines.filter((l) => l.copyOf === `tonight:${plate}`).map((l) => l.who));
+      return who.every((name) => on.has(name)) ? reply(id, visit, LINES.alreadyOn, "suspicious") : null;
+    };
+    const first = stopped();
+    if (first) return first;
+    const plate = visit.dinner!.plate;
+    let rough = visit.dinner!.rough;
+    let paid = false;
+    if (!rough) {
+      paid = caps.take(id, now());
+      rough = await figure(plate, visit, paid);
+      still(id);
+      visit = load(id);
+      const late = stopped();
+      if (late) return late;
+      if (visit.dinner!.plate !== plate) return reply(id, visit, LINES.noDinner, "suspicious");
+      // With no turn to spend it was not really asked: ask again another time.
+      if (paid || rough.kcal !== null) visit.dinner!.rough = rough;
+    }
+    const tag = `tonight:${plate}`;
+    keepUndo(visit);
+    for (const name of who) {
+      if (visit.lines.some((l) => l.copyOf === tag && l.who === name)) continue;
+      visit.lines.push({ id: visit.nextId++, at: clockOf(visit), who: name, what: plate, was: null, copyOf: tag, ...rough });
+    }
+    const say = labelled(rough.kcal === null ? LINES.claimed : withNumber(LINES.claimed, rough.kcal), visit.profile);
+    const { shown, spoken } = voiceLine(say, "taking");
+    const out = reply(id, visit, shown, "taking");
+    const mp3 = paid ? await speech(spoken, FIXED.has(shown) ? "" : id) : null;
+    still(id);
+    return { ...out, speech: mp3 };
   }
 
   async function talk(req: Request, id: string) {
     const input = await readTalk(req);
+    still(id);
+    // Whose placemat was tapped before talking.
+    const seat = typeof input.who === "string" && input.who ? input.who : null;
+    if (seat && !people(load(id).profile).includes(seat)) throw new Refusal(400, "bad seat", LINES.badRequest);
     if ("text" in input && USUAL.test(input.text)) return usual(id, input.text);
     const paid = caps.take(id, now());
     let heard: string;
@@ -495,6 +572,7 @@ export function createApp(options: Options = {}) {
       if (!out.text) throw new Refusal(400, "nothing heard", LINES.empty);
       heard = whole(out.text);
     }
+    still(id);
 
     if (USUAL.test(heard)) return usual(id, heard);
 
@@ -508,13 +586,14 @@ export function createApp(options: Options = {}) {
     const cold = trouble ? null : await fridge(heard, earlier, paid);
     const answer: Answer | null = trouble ? null : cold ? { ...napkins, mood: cold.mood, say: cold.say }
       : asksAboutChest(heard) ? napkins
-      : paid ? await think(heard, earlier, fact, low, placeOf(heard)) : cannedAnswer(heard, earlier);
+      : paid ? await think(heard, earlier, fact, low, placeOf(heard), seat) : cannedAnswer(heard, earlier);
 
     // Loaded again after the waiting, so a turn that finished meanwhile is kept.
+    still(id);
     const visit = load(id);
     const had = JSON.stringify(visit.lines);
-    const result = cold ?? (answer ? apply(visit, answer, heard, low) : { say: LINES.starving, mood: "soft" as Mood });
-    if (cold?.line) visit.lines.push({ id: visit.nextId++, at: clockOf(visit), was: null, who: visit.profile?.name || "you", ...cold.line });
+    const result = cold ?? (answer ? apply(visit, answer, heard, low, seat) : { say: LINES.starving, mood: "soft" as Mood });
+    if (cold?.line) visit.lines.push({ id: visit.nextId++, at: clockOf(visit), was: null, who: seat ?? (visit.profile?.name || "you"), ...cold.line });
     visit.fridge = cold?.waiting ?? false;
     // Something new on the check: an undo from before it would take that away too.
     if (JSON.stringify(visit.lines) !== had) visit.undo = null;
@@ -528,13 +607,17 @@ export function createApp(options: Options = {}) {
     const shown = trouble ? LINES.starving : line.shown;
     remember(visit, shown);
     store.save(id, visit);
-    const mp3 = paid ? await speech(line.spoken) : null;
+    // Anything the brain wrote is theirs alone, and so is anything not word for word in the code.
+    const written = paid && answer !== null && answer !== napkins;
+    const mp3 = paid ? await speech(line.spoken, !written && FIXED.has(shown) ? "" : id) : null;
+    still(id);
     return { heard, say: shown, speech: mp3, mood: result.mood, state: stateOf(id, visit) };
   }
 
   async function bell(req: Request, id: string) {
     const body = (await req.json().catch(() => ({}))) as { at?: unknown } | null;
     const at = body?.at;
+    still(id);
     const visit = load(id);
     if (at !== undefined) {
       const m = typeof at === "string" ? at.match(/^([01]\d|2[0-3]):([0-5]\d)$/) : null;
@@ -551,7 +634,8 @@ export function createApp(options: Options = {}) {
     remember(visit, line.shown);
     store.save(id, visit); // marked as made before any waiting, so it is not made twice
     const paid = caps.take(id, now());
-    const mp3 = paid ? await speech(line.spoken) : null;
+    const mp3 = paid ? await speech(line.spoken, FIXED.has(line.shown) ? "" : id) : null;
+    still(id);
     return { kind, say: line.shown, speech: mp3, mood: out.mood, state: stateOf(id, visit) };
   }
 
@@ -609,12 +693,13 @@ export function createApp(options: Options = {}) {
     };
   }
 
-  async function api(req: Request, path: string, id: string): Promise<unknown> {
+  async function api(req: Request, path: string, id: string, ticket: { next?: string }): Promise<unknown> {
     const route = `${req.method} ${path}`;
     if (route === "GET /api/state") return counter(id, load(id));
     if (route === "POST /api/talk") return talk(req, id);
     if (route === "POST /api/copy") return copy(req, id);
     if (route === "POST /api/undo") return undo(id);
+    if (route === "POST /api/claim") return claim(req, id);
     if (route === "POST /api/line") return edit(req, id);
     if (route === "POST /api/chest/seen") {
       const visit = load(id);
@@ -631,11 +716,14 @@ export function createApp(options: Options = {}) {
       return due ? call(id, visit, due) : null;
     }
     if (route === "POST /api/reset") {
-      store.save(id, { ...blankVisit(), zone: store.load(id)?.zone ?? "" });
-      return stateOf(id, load(id));
+      const blank = { ...blankVisit(), zone: store.load(id)?.zone ?? "" };
+      const { day } = local(blank);
+      ticket.next = store.wipe(id);
+      return stateOf(ticket.next, { ...blank, day, visited: day, first: day, days: 1 });
     }
     if (route === "POST /api/profile") {
       const body = (await req.json().catch(() => null)) as { profile?: unknown } | null;
+      still(id);
       const visit = load(id);
       const profile = cleanProfile(body?.profile, visit.zone);
       visit.profile = profile;
@@ -670,14 +758,17 @@ export function createApp(options: Options = {}) {
 
     store.purge(now());
     const sent = req.headers.get("cookie")?.match(/(?:^|;\s*)billy=([0-9a-f-]{36})/)?.[1];
-    const known = sent && store.load(sent) ? sent : null;
+    // After a Wipe the new id has turns counted and no row yet.
+    const known = sent && (store.load(sent) || store.counted(sent)) ? sent : null;
     const id = known ?? store.create(now());
+    if (known && !store.load(known)) store.create(now(), known);
     store.touch(id, now());
     const zone = knownZone(req.headers.get("x-zone"));
     if (zone) rezone(id, zone);
     let response: Response;
+    const ticket: { next?: string } = {};
     try {
-      response = Response.json(await api(req, url.pathname, id));
+      response = Response.json(await api(req, url.pathname, id, ticket));
     } catch (error) {
       if (!(error instanceof Refusal)) console.error(error);
       const r = error instanceof Refusal ? error : new Refusal(502, "kitchen failed", LINES.broken);
@@ -685,7 +776,9 @@ export function createApp(options: Options = {}) {
     }
     // Sent every time, so the cookie lasts as long as the row does.
     const secure = url.protocol === "https:" || req.headers.get("x-forwarded-proto") === "https";
-    response.headers.set("set-cookie", `${COOKIE}=${id}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${VISITOR_DAYS * 86400}${secure ? "; Secure" : ""}`);
+    // A reply that lands after a Wipe must not hand the old id back.
+    const keep = ticket.next ?? (store.load(id) ? id : null);
+    if (keep) response.headers.set("set-cookie", `${COOKIE}=${keep}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${VISITOR_DAYS * 86400}${secure ? "; Secure" : ""}`);
     response.headers.set("cache-control", "no-store");
     return response;
   }

@@ -1,4 +1,5 @@
 // What makes him Billy, and the parts of it that code decides instead of the model.
+import { placeOf, withoutPlace } from "./fridge";
 import type { Visit } from "./store";
 
 export const SHEET = `WHO BILLY IS
@@ -103,6 +104,21 @@ export const dropBanned = (say: string) => sentences(say).filter((s) => !BANNED.
 // Talk about the reply itself instead of the food.
 export const leaks = (say: string) =>
   /\bjson\b|\bobject\b|\bformat|\bprompt\b|\bthis turn\b|\blines? (is|are|array|field|empty)\b|\b(empty|no) lines\b|\blines?\s*[:=[]|[{}]/i.test(say);
+
+const NOT_FOOD = /\b(day|night|week|morning|shift|time|question|meeting|headache|joke|fight|call|idea|feeling|one|minute|second|break|bit|lot|dinner|lunch|breakfast|supper|snack|meal|something|anything|nothing|it|them|this|that|trouble|dream|nightmare|go|fun|cramps|panic|nap|chat|talk)\b/i;
+const NAME = "([a-z][a-z' -]{1,40}?)(?=\\s*(?:$|[,.;!])|\\s+(?:i guess|for|and|with|today|too)\\b)";
+const A = "(?:(?:just|a|an|some|the|my|two|a big|a small)\\s+)*";
+const VESSEL = "(?:bowl|plate|cup|mug|box|bag|jar)";
+const WITH_A = new RegExp(`\\bwith (?:a|an|my|the) (?:\\w+ )?${VESSEL} of ${NAME}`, "i");
+const AT_A_PLACE = new RegExp(`\\b(?:having|eating|ate)\\s+${A}(?:${VESSEL} of )?${NAME}`, "i");
+
+// Food so plainly named that it is logged whatever he answers: «with a bowl of…», or eating it somewhere.
+export function plainFood(said: string): string | null {
+  if (/\?|\b(not|didn['’]?t|never)\b/i.test(said)) return null;
+  const rest = withoutPlace(said).replace(/\s+/g, " ");
+  const food = rest.match(WITH_A)?.[1] ?? (placeOf(said) ? rest.match(AT_A_PLACE)?.[1] : undefined);
+  return food && !NOT_FOOD.test(food) ? food : null;
+}
 
 // A food they plainly said they are having, in their own words; null when that is not plain.
 export function namedFood(said: string): string | null {

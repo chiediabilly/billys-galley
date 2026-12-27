@@ -1,6 +1,7 @@
 // The counter: hold and talk, or type. Ties Billy (billy.js) and setup (setup.js) to the server.
 // Both of those may be missing; the counter works without them.
-import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, lineSheetHTML, SAMPLE } from "./check.js";
+import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, lineSheetHTML, claimSheetHTML, placematsHTML, SAMPLE } from "./check.js";
+import { showSign, forgetSign, tellAllergy } from "./sign.js";
 
 export const MAX_MS = 14500; // the server refuses more than 15 s
 const MIN_MS = 350;
@@ -21,6 +22,18 @@ export function holdVerdict(ms, slid) {
   if (slid > SLIDE_PX) return "cancel";
   return ms < MIN_MS ? "short" : "send";
 }
+export const QUIET_MS = 1200;
+/** Hands-free: fed each loudness with its time, true once somebody has spoken and then stopped. */
+export function quietEar() {
+  let floor = 1;
+  let spoke = null;
+  return (loudness, ms) => {
+    floor = Math.min(floor, loudness);
+    if (loudness > Math.min(0.35, Math.max(0.08, floor * 2 + 0.02))) spoke = ms;
+    return spoke !== null && ms - spoke >= QUIET_MS;
+  };
+}
+export const isTap = (ms, slid) => ms < MIN_MS && slid <= SLIDE_PX;
 export function hintFor(state) {
   if (state?.dinner) return "Or type: nah, burgers";
   if (state?.check?.lines?.length) return "Or type: nah, half of that";
@@ -59,7 +72,7 @@ async function boot() {
     form: $("gc-form"), input: $("gc-input"), send: $("gc-send"), lunch: $("gc-lunch"), four: $("gc-four"),
     table: $("gc-table"), overlay: $("gc-setup"), host: $("gc-setup-host"), skip: $("gc-skip"), brass: $("gc-brass"),
     chest: $("gc-chest"), fridge: $("gc-fridge"),
-    carbon: $("gc-carbon"), undo: $("gc-undo"), sheet: $("gc-sheet"), card: $("gc-card"),
+    carbon: $("gc-carbon"), free: $("gc-free"), mats: $("gc-mats"), undo: $("gc-undo"), sheet: $("gc-sheet"), card: $("gc-card"),
     stage: $("gc-stage"), ding: $("gc-ding"), bug: $("gc-bug"), sign: document.querySelector(".gc-sign"),
   };
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -238,12 +251,13 @@ async function boot() {
 
   /* ---------- paint ---------- */
   let painted = false;
-  const MET = "gc-met", MACROS = "gc-macros";
+  const MET = "gc-met", MACROS = "gc-macros", SEAT = "gc-seat";
   const keep = {
     get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
     set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
   };
   let open = keep.get(MACROS) === "1";
+  let seat = keep.get(SEAT); // whose placemat is up; null is everybody
   el.paper.classList.toggle("gc-open", open);
   el.paper.addEventListener("click", (e) => {
     const more = e.target.closest(".gc-more");
@@ -257,10 +271,16 @@ async function boot() {
     stopSample();
     const prev = state;
     state = next;
-    const model = checkModel(next, prev);
+    const names = peopleNow();
+    // Something written for somebody else: everybody's check, so it is seen.
+    const elsewhere = prev && seat && next.check.lines.some((l) => l.who !== seat && !prev.check.lines.some((p) => p.id === l.id));
+    if (seat && (elsewhere || !names.includes(seat))) sit(null);
+    paintMats();
+    const model = checkModel(next, prev, seat);
     el.paper.innerHTML = checkHTML(model, { open });
     const dinnerChanged = JSON.stringify(prev?.dinner) !== JSON.stringify(next.dinner);
     if (dinnerChanged) el.rail.innerHTML = dinnerHTML(next.dinner, painted ? (prev?.dinner ?? undefined) : null);
+    if (dinnerChanged) tellAllergy(el.rail);
     el.clock.textContent = clockLabel(next.clock);
     el.input.placeholder = hintFor(next);
     el.table.hidden = !setup;
@@ -277,7 +297,7 @@ async function boot() {
         const was = prev?.check.lines.find((l) => l.id === r.id);
         roll(line(r.id)?.querySelector(".gc-num b"), was?.kcal ?? 0, r.kcal);
       }
-      if (prev) roll(el.paper.querySelector(".gc-total b"), prev.check.totals.kcal, next.check.totals.kcal);
+      if (prev) roll(el.paper.querySelector(".gc-total b"), checkModel(prev, null, seat).totals.kcal, model.totals.kcal);
     }
     if (changed) {
       if (changed.fresh) feed();
@@ -293,6 +313,22 @@ async function boot() {
     painted = true;
     openChest(next.chest);
   }
+
+  /* ---------- placemats ---------- */
+  function sit(name) {
+    seat = name || null;
+    keep.set(SEAT, seat);
+  }
+  function paintMats() {
+    el.mats.innerHTML = placematsHTML(peopleNow(), seat);
+  }
+  el.mats.addEventListener("click", (e) => {
+    const tab = e.target.closest("[data-seat]");
+    if (!tab) return;
+    sit(tab.dataset.seat);
+    paintMats();
+    el.paper.innerHTML = checkHTML(checkModel(state, state, seat), { open });
+  });
 
   /* ---------- first laugh: he is already at work, then slides you a blank one ---------- */
   let sample = 0;
@@ -315,8 +351,9 @@ async function boot() {
     // The sample leaves as a copy, so the real check is there for a finger straight away.
     const gone = el.paper.cloneNode(true);
     stopSample();
-    el.paper.innerHTML = checkHTML(checkModel(state, state), { open });
+    el.paper.innerHTML = checkHTML(checkModel(state, state, seat), { open });
     keep.set(MET, "1");
+    showSign();
     if (!calm.matches && el.paper.animate) {
       gone.removeAttribute("id");
       gone.classList.add("gc-gone");
@@ -377,6 +414,7 @@ async function boot() {
   /** One request at a time: a double tap never writes a line twice. */
   async function order(run) {
     if (busy) return false;
+    dropOpen();
     setBusy(true);
     hush();
     setMood("taking");
@@ -417,6 +455,7 @@ async function boot() {
   }
   function openSheet(html, from) {
     hush();
+    dropOpen();
     back = from ?? null;
     el.card.innerHTML = html;
     el.sheet.hidden = false;
@@ -440,15 +479,25 @@ async function boot() {
   }
   const openCopy = () => state?.yesterday?.lines?.length && openSheet(copySheetHTML(state.yesterday), el.carbon);
   el.carbon.addEventListener("click", openCopy);
+  /** Who can have eaten something: «me» goes by the name on the profile. */
+  const peopleNow = () => (state?.profile?.table ?? []).map((s) => (s.kind === "me" ? state.profile.name || s.name : s.name));
+  function openClaim(e) {
+    const ticket = e.target.closest(".gc-ticket");
+    if (!ticket || !state?.dinner || busy) return false;
+    openSheet(claimSheetHTML(state.dinner, peopleNow()), ticket);
+    return true;
+  }
+  el.rail.addEventListener("click", openClaim);
+  el.rail.addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && openClaim(e)) e.preventDefault();
+  });
   let tapped = null; // the line the sheet is about
   function openLine(e) {
     const row = e.target.closest(".gc-line");
     const line = row && state?.check.lines.find((l) => String(l.id) === row.dataset.id);
     if (!line || busy) return false;
     tapped = line.id;
-    const p = state.profile;
-    const people = (p?.table ?? []).map((s) => (s.kind === "me" ? p.name || s.name : s.name));
-    openSheet(lineSheetHTML(line, people), row);
+    openSheet(lineSheetHTML(line, peopleNow()), row);
     return true;
   }
   el.paper.addEventListener("click", openLine);
@@ -471,6 +520,8 @@ async function boot() {
     const what = e.target.closest("[data-do]")?.dataset.do;
     if (what === "remove") change("/api/line", { id: tapped, remove: true });
     if (what === "close") closeSheet();
+    if (what === "everybody") for (const box of el.card.querySelectorAll("input")) box.checked = true;
+    if (what === "claim") change("/api/claim", { who: [...el.card.querySelectorAll("input:checked")].map((i) => i.value) });
     if (what === "copy") change("/api/copy", { ids: [...el.card.querySelectorAll("input:checked")].map((i) => Number(i.value)) });
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
@@ -493,7 +544,7 @@ async function boot() {
 
   /** A line of words to him, typed or tapped. */
   const tell = (text) => order(() =>
-    talk({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) }, "Hang on..."));
+    talk({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, ...(seat ? { who: seat } : {}) }) }, "Hang on..."));
   el.fridge.addEventListener("click", () => { unlock(); tell("I'm at the fridge"); });
 
   /* ---------- hold to talk ---------- */
@@ -501,25 +552,34 @@ async function boot() {
   let take = null; // the press being held
   let micBlocked = false;
   const micOff = () => !canRecord || micBlocked || state?.canTalk === false;
+  const FREE = "gc-free";
+  let free = keep.get(FREE) === "1"; // one tap starts, he hears when you stop
+  /** A tapped recording has no finger on it: anything else the customer does drops it. */
+  function dropOpen() {
+    if (take?.open) lift("cancel");
+  }
 
   function paintHold(mode = take ? (take.recorder ? "live" : "wait") : "idle") {
     const off = micOff();
     el.hold.classList.toggle("gc-off", off);
     el.hold.classList.toggle("gc-live", mode === "live");
     el.hold.disabled = busy && !take;
+    el.free.hidden = off;
+    el.free.setAttribute("aria-checked", String(free));
     el.holdText.textContent =
       off ? "Type it below" :
       busy ? "He's on it" :
-      mode === "live" ? (take.slid > SLIDE_PX ? "Let go to drop it" : "Listening. Let go to send") :
-      mode === "wait" ? "Getting the mic" : "Hold and talk";
+      mode === "live" ? (take.open ? "Listening. Tap to send" : take.slid > SLIDE_PX ? "Let go to drop it" : "Listening. Let go to send") :
+      mode === "wait" ? "Getting the mic" : free ? "Tap and talk" : "Hold and talk";
   }
 
   async function press(y) {
     unlock();
+    if (take?.open) return lift();
     if (busy || take) return;
     if (micOff()) return el.input.focus();
     hush();
-    const mine = (take = { y, slid: 0, released: false, recorder: null });
+    const mine = (take = { y, slid: 0, released: false, recorder: null, pressed: Date.now(), open: false, ear: 0 });
     paintHold();
     session("play-and-record");
     let stream;
@@ -532,7 +592,11 @@ async function boot() {
       paintHold();
       return show("No mic? Fine. Type it, I can read.");
     }
-    const release = () => { stream.getTracks().forEach((t) => t.stop()); session("playback"); };
+    const release = () => {
+      clearInterval(mine.ear);
+      stream.getTracks().forEach((t) => t.stop());
+      session("playback");
+    };
     // Let go while the phone was still asking for permission: nothing was said.
     if (mine.released || take !== mine) {
       release();
@@ -551,6 +615,7 @@ async function boot() {
       const blob = new Blob(chunks, { type: recorder.mimeType || type });
       const form = new FormData();
       form.append("audio", blob, blob.type.includes("mp4") ? "take.mp4" : "take.webm");
+      if (seat) form.append("who", seat);
       order(() => talk({ method: "POST", body: form }, "Hang on, I'm listening back..."));
     };
     const broke = () => {
@@ -567,10 +632,26 @@ async function boot() {
     mine.recorder = recorder;
     mine.started = Date.now();
     mine.timer = setTimeout(() => lift(), MAX_MS);
+    if (free) listenForQuiet(mine, stream);
     setMood("taking");
     play("lean");
     navigator.vibrate?.(10);
     paintHold();
+  }
+
+  /** Where the phone gives no loudness to measure, the cap still ends the recording. */
+  function listenForQuiet(mine, stream) {
+    try {
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      const frame = new Uint8Array(analyser.fftSize);
+      const ear = quietEar();
+      mine.ear = setInterval(() => {
+        analyser.getByteTimeDomainData(frame);
+        if (ear(level(frame), Date.now() - mine.started) && mine.open && take === mine) lift();
+      }, 100);
+    } catch {}
   }
 
   /** Every lean gets its rest: sent, dropped or gone wrong. */
@@ -579,11 +660,17 @@ async function boot() {
   function lift(forced) {
     const mine = take;
     if (!mine) return;
+    if (!forced && free && !mine.open && isTap(Date.now() - mine.pressed, mine.slid)) {
+      mine.open = true;
+      return paintHold();
+    }
     mine.released = true;
     if (!mine.recorder) return; // press() is still waiting for the mic and will tidy up
     take = null;
     clearTimeout(mine.timer);
+    clearInterval(mine.ear);
     mine.verdict = forced || holdVerdict(Date.now() - mine.started, mine.slid);
+    if (mine.open && mine.verdict === "short") mine.verdict = "cancel"; // two quick taps
     try { mine.recorder.stop(); } catch {}
     rest();
     setMood(state?.mood || "opening");
@@ -596,7 +683,7 @@ async function boot() {
     press(e.clientY);
   });
   el.hold.addEventListener("pointermove", (e) => {
-    if (!take) return;
+    if (!take || take.open) return;
     const slid = Math.max(0, take.y - e.clientY);
     const flipped = slid > SLIDE_PX !== take.slid > SLIDE_PX;
     take.slid = slid;
@@ -605,6 +692,12 @@ async function boot() {
   // iOS only lets audio start from the end of a touch, so unlock on both ends.
   el.hold.addEventListener("pointerup", () => { unlock(); lift(); });
   el.hold.addEventListener("pointercancel", () => lift("cancel"));
+  el.free.addEventListener("click", () => {
+    dropOpen();
+    free = !free;
+    keep.set(FREE, free ? "1" : null);
+    paintHold();
+  });
   el.hold.addEventListener("contextmenu", (e) => e.preventDefault());
   el.hold.addEventListener("keydown", (e) => {
     if (e.key !== " " && e.key !== "Enter") return;
@@ -651,6 +744,8 @@ async function boot() {
       el.input.value = "";
       store.set("");
       keep.set(MET, null);
+      sit(null);
+      forgetSign();
       apply(next);
       play("tear");
       startSample();
@@ -660,6 +755,7 @@ async function boot() {
     if (!setup) return;
     endSample();
     hush();
+    dropOpen();
     el.host.replaceChildren();
     el.overlay.hidden = false;
     setup(el.host, {
