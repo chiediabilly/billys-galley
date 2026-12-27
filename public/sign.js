@@ -16,7 +16,7 @@ export const LUNCH = "About lunch, though, listen to him.";
 export const ALLERGY_LINE = "He can get it wrong. Read the label, every time.";
 // Every claim here is read off the code; test/sign.test.ts holds the numbers to it.
 export const SMALL_PRINT = [
-  "What you say or type is sent through OpenRouter to AI services: ElevenLabs hears your voice and speaks his lines, Anthropic does the thinking.",
+  "What you say or type is sent to AI services: ElevenLabs hears your voice and speaks his lines, Anthropic does the thinking.",
   "With it go your name and the names at your table, allergies and foods you never eat, today's check and his last few lines.",
   "This app does not store your recordings.",
   "No sign-up. A cookie with a random number keeps your counter yours.",

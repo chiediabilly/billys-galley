@@ -123,7 +123,7 @@ describe("an empty fridge", () => {
   test("the brain is told never to ask what they crave", async () => {
     const g = gateway({ chat: [answer({ say: "Hi." })] });
     await visitor(kitchen({ env: g.env, fetch: g.fake }).app).say("hello there");
-    expect(g.calls[0]!.body.messages[0].content).toContain("never ask what they crave");
+    expect(g.calls[0]!.body.system).toContain("never ask what they crave");
   });
 });
 
@@ -162,6 +162,6 @@ describe("no small orders", () => {
   test("the brain is told", async () => {
     const g = gateway({ chat: [answer({ say: "Hi." })] });
     await visitor(kitchen({ env: g.env, fetch: g.fake }).app).say("hello there");
-    expect(g.calls[0]!.body.messages[0].content).toContain("No small orders");
+    expect(g.calls[0]!.body.system).toContain("No small orders");
   });
 });

@@ -62,7 +62,7 @@ describe("a tap on a line", () => {
   test("new words go to the real brain once, with one number said; half costs nothing", async () => {
     const g = gateway({ chat: [eat({ say: "Bagel." }), eat({ lines: [{ who: "you", what: "toast of rye", kcal: 180, protein: 6, carbs: 30, fat: 2 }], say: "Rye, 415 calories." })] });
     const { v, id } = await bagel(kitchen({ env: g.env, fetch: g.fake }).app);
-    const chats = () => g.calls.filter((c) => c.path.endsWith("/chat/completions")).length;
+    const chats = () => g.calls.filter((c) => c.path.endsWith("/v1/messages")).length;
     await v.post("/api/line", { id, factor: 0.5 });
     expect(chats()).toBe(1);
     const out = (await v.post("/api/line", { id, text: "rye toast" })).body;

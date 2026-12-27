@@ -39,24 +39,29 @@ export function visitor(app: ReturnType<typeof createApp>) {
   return { send, post, record, say: (text: string) => post("/api/talk", { text }), state: async () => (await send("/api/state")).body };
 }
 
-export type Call = { path: string; body: any };
+export type Call = { url: string; path: string; headers: Headers; body: any };
 
-// A stand-in for the gateway: records each request, answers with what the test lines up.
-export function gateway(opts: { chat?: string[]; seconds?: number; heard?: string; ttsFails?: boolean; chatFails?: boolean; noSeconds?: boolean; usage?: object } = {}) {
+// A stand-in for both connectors: records each request, answers with what the test lines up.
+export function gateway(opts: { chat?: string[]; seconds?: number; heard?: string; ttsFails?: boolean; chatFails?: boolean | number; sttFails?: number; refuses?: boolean; noSeconds?: boolean; usage?: object } = {}) {
   const calls: Call[] = [];
   const chat = [...(opts.chat ?? [])];
   const fake = (async (url: any, init: any) => {
     const path = new URL(String(url)).pathname;
-    calls.push({ path, body: JSON.parse(init.body) });
-    if (path.endsWith("/audio/transcriptions"))
-      return Response.json({ text: opts.heard ?? "a bagel", usage: opts.noSeconds ? {} : { seconds: opts.seconds ?? 3 } });
-    if (path.endsWith("/chat/completions") && opts.chatFails) return new Response("down", { status: 500 });
-    if (path.endsWith("/chat/completions"))
-      return Response.json({ usage: opts.usage, choices: [{ message: { content: chat.length > 1 ? chat.shift() : chat[0] } }] });
+    const body = init.body instanceof FormData ? Object.fromEntries(init.body) : JSON.parse(init.body);
+    calls.push({ url: String(url), path, headers: new Headers(init.headers), body });
+    if (path.endsWith("/v1/speech-to-text")) {
+      if (opts.sttFails) return new Response("quota_exceeded", { status: opts.sttFails });
+      return Response.json({ text: opts.heard ?? "a bagel", ...(opts.noSeconds ? {} : { audio_duration_secs: opts.seconds ?? 3 }) });
+    }
+    if (path.endsWith("/v1/messages")) {
+      if (opts.chatFails) return new Response("down", { status: opts.chatFails === true ? 500 : opts.chatFails });
+      if (opts.refuses) return Response.json({ stop_reason: "refusal", content: [], usage: opts.usage });
+      return Response.json({ stop_reason: "end_turn", usage: opts.usage, content: [{ type: "text", text: chat.length > 1 ? chat.shift() : chat[0] }] });
+    }
     if (opts.ttsFails) return new Response("no credit", { status: 402 });
     return new Response(new Uint8Array([73, 68, 51]));
   }) as typeof fetch;
-  return { fake, calls, env: { BILLY_GATEWAY: "http://gw.test/v1" } };
+  return { fake, calls, env: { BILLY_CLAUDE: "http://claude.test", BILLY_ELEVEN: "http://eleven.test" } };
 }
 
 export const eat = (over: object = {}) =>

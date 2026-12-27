@@ -17,11 +17,13 @@ describe("the small print is true to the code", () => {
 
   test("it names who gets the words, and those are the models the code calls", async () => {
     const ai = await read("lib/ai.ts");
-    for (const [name, model] of [["ElevenLabs", "elevenlabs/"], ["Anthropic", "anthropic/"]]) {
+    for (const [name, model] of [["ElevenLabs", "eleven_v4_turbo"], ["Anthropic", "claude-haiku"]]) {
       expect(print).toContain(name!);
       expect(ai).toContain(model!);
     }
-    expect(print).toContain("OpenRouter");
+    // nobody else is in the code, so nobody else is named
+    expect(print).not.toContain("OpenRouter");
+    expect(ai).not.toMatch(/openrouter/i);
   });
 
   test("recordings are never written anywhere", async () => {

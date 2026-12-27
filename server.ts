@@ -59,10 +59,12 @@ export function createApp(options: Options = {}) {
   const fake = env.BILLY_FAKE === "1";
   const store = openStore(options.db ?? env.BILLY_DB ?? join(import.meta.dir, "billy.db"));
   const caps = openCaps(store, Number(env.BILLY_BUDGET ?? 7));
-  const gateway = !fake && env.BILLY_GATEWAY
-    ? openGateway(env.BILLY_GATEWAY, env.BILLY_VOICE || "bill", options.fetch ?? fetch)
+  // Each side can be there without the other. The voice is an ElevenLabs voice id.
+  const gateway = !fake && (env.BILLY_CLAUDE || env.BILLY_ELEVEN)
+    ? openGateway({ claude: env.BILLY_CLAUDE, eleven: env.BILLY_ELEVEN }, env.BILLY_VOICE || "JBFqnCBsd6RMkjVDRZzb", options.fetch ?? fetch)
     : null;
-  if (!fake && !gateway) throw new Error("Set BILLY_GATEWAY, or BILLY_FAKE=1.");
+  if (!fake && !gateway) throw new Error("Set BILLY_CLAUDE and BILLY_ELEVEN (one is enough), or BILLY_FAKE=1.");
+  const deaf = gateway !== null && !gateway.hear;
 
   // ---- time, in the visitor's zone ----
   function local(visit: Visit) {
@@ -138,7 +140,7 @@ export function createApp(options: Options = {}) {
     return {
       profile: visit.profile, clock: clockOf(visit), mood: visit.mood,
       check: { lines: visit.lines, totals }, dinner: visit.dinner,
-      canTalk: caps.open(id, now()),
+      canTalk: !deaf && caps.open(id, now()),
       days: visit.days,
       fridge: visit.fridge,
       canUndo: !!visit.undo,
@@ -165,7 +167,7 @@ export function createApp(options: Options = {}) {
 
   // ---- voice ----
   async function speech(spoken: string, owner: string): Promise<string | null> {
-    if (!gateway) return null;
+    if (!gateway?.speak) return null;
     const key = `${gateway.voice}\n${spoken}`;
     const kept = store.voice(owner, key);
     if (kept) return kept;
@@ -181,8 +183,7 @@ export function createApp(options: Options = {}) {
   }
 
   function reported(usage?: Usage): number | null {
-    if (Number.isFinite(usage?.cost)) return usage!.cost!;
-    const { prompt_tokens: i, completion_tokens: o } = usage ?? {};
+    const { input_tokens: i, output_tokens: o } = usage ?? {};
     return Number.isFinite(i) && Number.isFinite(o) ? i! * USD_PER_TOKEN_IN + o! * USD_PER_TOKEN_OUT : null;
   }
 
@@ -208,7 +209,7 @@ export function createApp(options: Options = {}) {
   }
 
   async function think(text: string, visit: Visit, fact: string | null, low: boolean, table: string | null = null, seat: string | null = null): Promise<Answer> {
-    if (!gateway) return cannedAnswer(text, visit);
+    if (!gateway?.chat) return cannedAnswer(text, visit);
     const story = !low && !fact && visit.tampaDay !== visit.day && visit.tampa < TAMPA.length;
     const system = prompt(visit, clockOf(visit), fact, low, story, table, seat);
     const plain = plainFood(text);
@@ -578,16 +579,27 @@ export function createApp(options: Options = {}) {
     const seat = typeof input.who === "string" && input.who ? input.who : null;
     if (seat && !people(load(id).profile).includes(seat)) throw new Refusal(400, "bad seat", LINES.badRequest);
     if ("text" in input && USUAL.test(input.text)) return usual(id, input.text);
+    const typeIt = () => {
+      still(id);
+      const visit = load(id);
+      return { heard: "", say: LINES.typeIt, speech: null, mood: visit.mood, state: stateOf(id, visit) };
+    };
+    if ("audio" in input && deaf) return typeIt(); // no ears, and no turn spent
     const paid = caps.take(id, now());
     let heard: string;
     const held = MAX_SECONDS * USD_PER_SECOND;
     if ("text" in input) heard = input.text;
-    else if (!paid || (gateway && !caps.reserve(held))) {
-      const visit = load(id);
-      return { heard: "", say: LINES.typeIt, speech: null, mood: visit.mood, state: stateOf(id, visit) };
-    } else if (!gateway) heard = "I'm having a bagel";
+    else if (!paid || (gateway && !caps.reserve(held))) return typeIt();
+    else if (!gateway) heard = "I'm having a bagel";
     else {
-      const out = await gateway.hear(input.audio);
+      let out;
+      try {
+        out = await gateway.hear!(input.audio);
+      } catch (error) {
+        // Refused or out of credit: typing still works. The reservation stays counted.
+        console.error(error);
+        return typeIt();
+      }
       const billed = Number.isFinite(out.seconds) && out.seconds > 0 ? out.seconds : MAX_SECONDS;
       caps.settle(held, billed * USD_PER_SECOND);
       if (out.seconds > MAX_SECONDS + 0.5) throw new Refusal(413, "too long", LINES.tooBig);
@@ -603,7 +615,7 @@ export function createApp(options: Options = {}) {
     const earlier = load(id);
     const low = trouble || isLow(heard) || earlier.low === earlier.day;
     // Only the real brain can use a fact; his ready lines carry none.
-    const fact = low || !gateway || !paid ? null : factFor(earlier);
+    const fact = low || !gateway?.chat || !paid ? null : factFor(earlier);
     const napkins: Answer = { act: "chat", lines: [], factor: null, id: null, plate: null, mood: "suspicious", say: LINES.chest };
     const asked = trouble ? null : plateCut(heard, earlier.lines, seat);
     let cut = asked ? await remake(asked, earlier, paid) : null;

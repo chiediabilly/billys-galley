@@ -7,10 +7,12 @@ export const MAX_SECONDS = 15;
 export const MAX_BYTES = 400 * 1024; // room for 15 seconds off a browser
 // Dropping the cookie makes a new visitor, so new visitors are rationed. No address is kept.
 export const NEW_PER_HOUR = 20;
+// Voice: Eleven v4 Turbo per character, https://elevenlabs.io/pricing/api
 const USD_PER_CHAR = 0.04 / 1000;
 const LONGEST_LINE = 160;
-export const USD_PER_SECOND = 0.22 / 3600; // hearing
-// Thinking: Haiku 5.5 list price per token, used unless the gateway reports the cost.
+// Hearing: Scribe v2 per hour of audio, same page.
+export const USD_PER_SECOND = 0.20 / 3600;
+// Thinking: Haiku 5.5 up to 100K tokens in, https://platform.claude.com/docs/en/about-claude/pricing
 export const USD_PER_TOKEN_IN = 0.1e-6;
 export const USD_PER_TOKEN_OUT = 0.5e-6;
 export const voiceCost = (chars: number) => chars * USD_PER_CHAR;

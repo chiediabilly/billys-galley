@@ -19,7 +19,7 @@ function setUp(hold?: string) {
   const gate = new Promise<void>((r) => (release = r));
   const waiting = new Promise<void>((r) => (reached = r));
   const fake = (async (url: any, init: any) => {
-    if (armed && hold && String(url).endsWith(hold)) { reached(); await gate; }
+    if (armed && hold && String(url).includes(hold)) { reached(); await gate; }
     return g.fake(url, init);
   }) as typeof fetch;
   const db = file();
@@ -35,7 +35,7 @@ describe("new words on a line", () => {
     expect(voices(s.db).map((v) => v.visitor)).toEqual([idOf(first.set), idOf(first.set)]);
   });
 
-  for (const path of ["/chat/completions", "/audio/speech"]) {
+  for (const path of ["/v1/messages", "/text-to-speech/"]) {
     test(`Wipe while ${path} is out: nothing written, nothing handed back`, async () => {
       const s = setUp(path);
       const first = await s.v.say("a bagel");
@@ -72,7 +72,7 @@ describe("Wipe while a body is still being read", () => {
 });
 
 test("Wipe while a recording is being heard: «same as yesterday» is refused too", async () => {
-  const s = setUp("/audio/transcriptions");
+  const s = setUp("/v1/speech-to-text");
   const id = idOf((await s.v.send("/api/state")).set);
   s.arm();
   const late = s.v.record();

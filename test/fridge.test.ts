@@ -31,7 +31,7 @@ describe("tables", () => {
     const g = gateway({ chat: [eat({ lines: [{ who: "you", what: "sink", kcal: 0, protein: 0, carbs: 0, fat: 0 }, { who: "you", what: "cereal over the sink", kcal: 250, protein: 5, carbs: 45, fat: 5 }], say: "Waterfront." })] });
     const real = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
     expect((await real.say("cereal over the sink")).body.state.check.lines.map((l: any) => [l.what, l.table])).toEqual([["cereal", "Waterfront"]]);
-    expect(g.calls[0]!.body.messages[0].content).toContain("Waterfront");
+    expect(g.calls[0]!.body.system).toContain("Waterfront");
   });
 });
 

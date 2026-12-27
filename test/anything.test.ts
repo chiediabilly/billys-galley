@@ -159,7 +159,7 @@ describe("the real brain", () => {
     const { g, v } = brain(two);
     await v.say("a burrito and fries");
     await v.say("how was your day");
-    const system = g.calls.filter((c) => c.path.endsWith("/chat/completions")).at(-1)!.body.messages[0].content;
+    const system = g.calls.filter((c) => c.path.endsWith("/v1/messages")).at(-1)!.body.system;
     const data = JSON.parse(system.split("\n").at(-1));
     expect(data.today).toEqual([
       { id: 1, what: "burrito", who: "you", kcal: 700 },
@@ -262,7 +262,7 @@ describe("a size is not a food", () => {
   test("the real brain is told, with an example", async () => {
     const { g, v } = brain(eat());
     await v.say("x");
-    const system = g.calls.find((c) => c.path.endsWith("/chat/completions"))!.body.messages[0].content;
+    const system = g.calls.find((c) => c.path.endsWith("/v1/messages"))!.body.system;
     expect(system).toContain("«chili, a big bowl» is ONE line");
   });
 });
