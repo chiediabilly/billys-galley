@@ -31,7 +31,7 @@ export const amount = (kcal) =>
 function rowHTML(r) {
   const was = !r.was ? "" : `<s class="gc-was"><span>${esc(r.was)}</span></s>`;
   const cls = ["gc-line", r.fresh && "gc-fresh", r.redone && "gc-redone"].filter(Boolean).join(" ");
-  return `<li class="${cls}" data-id="${esc(r.id)}">
+  return `<li class="${cls}" data-id="${esc(r.id)}" tabindex="0" role="button" aria-haspopup="dialog">
 <div class="gc-item"><span class="gc-what">${esc(r.what)}</span><span class="gc-num">${was}<b${r.kcal == null ? ' title="No number yet" aria-label="no number yet"' : ""}>${amount(r.kcal)}</b></span></div>
 <div class="gc-sub"><time>${esc(r.at)}</time>${r.who ? `<span>${esc(r.who)}</span>` : ""}${r.table ? `<span class="gc-place">${esc(r.table)}</span>` : ""}${grams(r)}</div>
 </li>`;
@@ -68,6 +68,18 @@ const day = (date) => {
   return Number.isNaN(d.getTime()) ? String(date ?? "")
     : new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(d);
 };
+
+/** A tapped line: half, double, other words, who ate it, off the check. */
+export function lineSheetHTML(line, people = []) {
+  const off = line.kcal == null ? " disabled" : "";
+  const who = people.length < 2 ? "" : `<p class="gc-label">Who ate it</p><div class="gc-row">${people.map((n) =>
+    `<button type="button" data-who="${esc(n)}" aria-pressed="${n === line.who}">${esc(n)}</button>`).join("")}</div>`;
+  return `<h2 id="gc-sheet-title">${esc(line.what)} <span>${amount(line.kcal)}</span></h2>
+<div class="gc-row"><button type="button" data-factor="0.5"${off}>Half</button><button type="button" data-factor="2"${off}>Double</button></div>
+<form class="gc-words" autocomplete="off"><input name="words" type="text" maxlength="200" enterkeyhint="done" aria-label="Change the words" value="${esc(line.what)}"><button type="submit">Change</button></form>
+${who}<button type="button" class="gc-off-check" data-do="remove">Take it off</button>
+<button type="button" data-do="close">Close</button>`;
+}
 
 /** Yesterday's carbon copy: every line ticked, untick what's different. */
 export function copySheetHTML(yesterday) {

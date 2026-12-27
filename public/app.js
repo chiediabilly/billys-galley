@@ -1,6 +1,6 @@
 // The counter: hold and talk, or type. Ties Billy (billy.js) and setup (setup.js) to the server.
 // Both of those may be missing; the counter works without them.
-import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, SAMPLE } from "./check.js";
+import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, lineSheetHTML, SAMPLE } from "./check.js";
 
 export const MAX_MS = 14500; // the server refuses more than 15 s
 const MIN_MS = 350;
@@ -423,7 +423,8 @@ async function boot() {
     const card = el.card.getBoundingClientRect();
     const tapped = from?.getBoundingClientRect();
     el.card.style.transformOrigin = tapped ? `50% ${Math.round(tapped.top + tapped.height / 2 - card.top)}px` : "50% 100%";
-    el.card.querySelector("button, input")?.focus({ preventScroll: true });
+    // Never the text box first: the keyboard would jump up over the other choices.
+    el.card.querySelector("button:not(:disabled)")?.focus({ preventScroll: true });
   }
   /** A tap that changes the check: the server answers with the words and the check. */
   function change(path, body, pending) {
@@ -439,10 +440,36 @@ async function boot() {
   }
   const openCopy = () => state?.yesterday?.lines?.length && openSheet(copySheetHTML(state.yesterday), el.carbon);
   el.carbon.addEventListener("click", openCopy);
+  let tapped = null; // the line the sheet is about
+  function openLine(e) {
+    const row = e.target.closest(".gc-line");
+    const line = row && state?.check.lines.find((l) => String(l.id) === row.dataset.id);
+    if (!line || busy) return false;
+    tapped = line.id;
+    const p = state.profile;
+    const people = (p?.table ?? []).map((s) => (s.kind === "me" ? p.name || s.name : s.name));
+    openSheet(lineSheetHTML(line, people), row);
+    return true;
+  }
+  el.paper.addEventListener("click", openLine);
+  el.paper.addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && openLine(e)) e.preventDefault();
+  });
+  el.sheet.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const words = new FormData(e.target).get("words").trim();
+    const old = state.check.lines.find((l) => l.id === tapped)?.what;
+    if (!words || words === old) return closeSheet();
+    change("/api/line", { id: tapped, text: words }, "Hang on...");
+  });
   el.undo.addEventListener("click", () => change("/api/undo"));
   el.sheet.addEventListener("click", (e) => {
     if (e.target === el.sheet) return closeSheet();
+    const { factor, who } = e.target.closest("button")?.dataset ?? {};
+    if (factor) change("/api/line", { id: tapped, factor: Number(factor) });
+    if (who) change("/api/line", { id: tapped, who });
     const what = e.target.closest("[data-do]")?.dataset.do;
+    if (what === "remove") change("/api/line", { id: tapped, remove: true });
     if (what === "close") closeSheet();
     if (what === "copy") change("/api/copy", { ids: [...el.card.querySelectorAll("input:checked")].map((i) => Number(i.value)) });
   });

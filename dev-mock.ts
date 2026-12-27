@@ -93,6 +93,16 @@ export async function handle(req: Request): Promise<Response> {
     for (const l of state.yesterday?.lines ?? []) if (ids.includes(l.id)) state.check.lines.push({ ...l, id: state.check.lines.length + 100 });
     return changed("Carbon copy. It's on your check.");
   }
+  if (route === "POST /api/line") {
+    const c = await req.json();
+    before = structuredClone(state.check.lines);
+    const line = state.check.lines.find((l) => l.id === c.id);
+    if (line && c.remove) state.check.lines = state.check.lines.filter((l) => l !== line);
+    else if (line && c.who) line.who = c.who;
+    else if (line && c.text) line.what = c.text;
+    else if (line && c.factor) Object.assign(line, { was: line.kcal, kcal: round(line.kcal * c.factor, 50) });
+    return changed("Fixed.");
+  }
   if (route === "POST /api/undo") {
     if (before) state.check.lines = before;
     before = null;

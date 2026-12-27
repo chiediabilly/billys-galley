@@ -412,6 +412,59 @@ export function createApp(options: Options = {}) {
     return reply(id, visit, LINES.undone, "taking");
   }
 
+  // Everybody who can have eaten something: «me» goes by the name on the profile.
+  const people = (profile: Profile | null) =>
+    (profile?.table ?? []).map((x) => (x.kind === "me" ? profile!.name || x.name : x.name));
+
+  // A tap on a line. Only new words cost anything: they are thought out again.
+  async function edit(req: Request, id: string) {
+    const body = (await req.json().catch(() => null)) as { id?: unknown; factor?: unknown; text?: unknown; who?: unknown; remove?: unknown } | null;
+    const bad = () => new Refusal(400, "bad change", LINES.badRequest);
+    let visit = load(id);
+    const find = () => visit.lines.find((l) => l.id === body?.id);
+    let line = find();
+    if (!body || !line) return reply(id, visit, LINES.whichOne, "suspicious");
+    const text = typeof body.text === "string" ? body.text.trim().slice(0, HEARD) : "";
+    if (body.remove === true) {
+      keepUndo(visit);
+      visit.lines = visit.lines.filter((l) => l !== line);
+      return reply(id, visit, LINES.takenOff, "taking");
+    }
+    if (typeof body.who === "string") {
+      if (!people(visit.profile).includes(body.who)) throw bad();
+      keepUndo(visit);
+      line.who = body.who;
+      return reply(id, visit, LINES.moved, "taking");
+    }
+    if (body.factor !== undefined) {
+      const f = body.factor;
+      if (typeof f !== "number" || !(f > 0 && f <= 10)) throw bad();
+      if (line.kcal === null) return reply(id, visit, LINES.stillNoNumber, "suspicious");
+      keepUndo(visit);
+      const next = { ...line, kcal: line.kcal * f, protein: line.protein * f, carbs: line.carbs * f, fat: line.fat * f };
+      Object.assign(line, roundFood(next), { was: line.kcal });
+      return reply(id, visit, withNumber(LINES.fixed, line.kcal!), "taking");
+    }
+    if (!text) throw bad();
+    if (inTrouble(text)) {
+      visit.low = visit.day;
+      return reply(id, visit, LINES.starving, "soft");
+    }
+    const what = onlyPortion(text) ? `${line.what}, ${text}` : withoutPlace(text) || line.what;
+    const paid = caps.take(id, now());
+    const number = await figure(what, visit, paid);
+    // Loaded again after the waiting.
+    visit = load(id);
+    line = find();
+    if (!line) return reply(id, visit, LINES.whichOne, "suspicious");
+    keepUndo(visit);
+    Object.assign(line, number, { what, was: line.kcal });
+    const say = number.kcal === null ? LINES.stillNoNumber : withNumber(LINES.fixed, number.kcal);
+    const { shown, spoken } = voiceLine(say, "taking");
+    const out = reply(id, visit, shown, "taking");
+    return { ...out, speech: paid ? await speech(spoken) : null };
+  }
+
   async function talk(req: Request, id: string) {
     const input = await readTalk(req);
     if ("text" in input && USUAL.test(input.text)) return usual(id, input.text);
@@ -542,6 +595,7 @@ export function createApp(options: Options = {}) {
     if (route === "POST /api/talk") return talk(req, id);
     if (route === "POST /api/copy") return copy(req, id);
     if (route === "POST /api/undo") return undo(id);
+    if (route === "POST /api/line") return edit(req, id);
     if (route === "POST /api/chest/seen") {
       const visit = load(id);
       if (chestDue(visit)) {

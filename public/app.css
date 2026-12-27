@@ -208,6 +208,18 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--gc-lamp); o
 .gc-tick b { flex: none; font-weight: 400; }
 @keyframes gc-grow { from { opacity: 0; transform: scale(.95); } }
 
+.gc-line { cursor: pointer; border-radius: 4px; }
+.gc-line:active { background: rgba(32, 53, 44, .1); }
+.gc-line:focus-visible { outline: 3px solid #2f6b47; outline-offset: -2px; }
+.gc-card h2 span { font-weight: 400; font-size: .95rem; color: #55665f; }
+.gc-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.gc-row button { flex: 1; min-width: 6rem; }
+.gc-row button[aria-pressed="true"] { background: #2f6b47; border-color: #2f6b47; color: #fff; }
+.gc-words { display: flex; gap: 8px; }
+.gc-words input { flex: 1; min-width: 0; min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1px solid #8a999b; background: #fff; color: var(--gc-ink); font: inherit; font-size: max(16px, 1rem); }
+.gc-label { font: 700 .8rem var(--gc-diner); color: #2f6b47; }
+.gc-card .gc-off-check { color: #9c2a22; border-color: #9c2a22; }
+
 /* short phones: give the check some room */
 @media (max-height: 700px) { .gc-stage { height: 138px; } .gc-hold { min-height: 56px; } .gc-port { display: none; } }
 
