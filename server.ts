@@ -17,6 +17,7 @@ import { chooseDinner, dueCall, keepNah, makeDinner, platesFor, ring, seedMemory
 import {
   GOALS, LEAN_NOTE, MEAL_SIZE, alreadyAte, asksSeconds, asksTotal, eitherWay, goalOf, goalSaid, isKid, picking, selfName, setGoal, slowing, total, wantsToSkip,
 } from "./lib/goals";
+import { HHMM, MOST_DEVICES, blankPhone, deliver, dueMessage, openVapid, readSub, words as messageWords, type Phone } from "./lib/push";
 import { VISITOR_DAYS, blankVisit, openStore, type Goal, type Line, type Mood, type Person, type Profile, type Visit } from "./lib/store";
 
 type Options = {
@@ -24,6 +25,7 @@ type Options = {
   db?: string;
   now?: () => number;
   fetch?: typeof fetch;
+  push?: typeof fetch; // the wire to the phones' push services
 };
 
 const PUBLIC = resolve(import.meta.dir, "public");
@@ -72,7 +74,9 @@ export function createApp(options: Options = {}) {
   const env = options.env ?? process.env;
   const now = options.now ?? Date.now;
   const fake = env.BILLY_FAKE === "1";
-  const store = openStore(options.db ?? env.BILLY_DB ?? join(import.meta.dir, "billy.db"));
+  const path = options.db ?? env.BILLY_DB ?? join(import.meta.dir, "billy.db");
+  const store = openStore(path);
+  const vapid = openVapid(path);
   const caps = openCaps(store, Number(env.BILLY_VOICE_CREDITS ?? MONTH_CREDITS), Number(env.BILLY_VISITOR_CREDITS ?? VISITOR_CREDITS), Number(env.BILLY_DAY_CREDITS ?? DAY_CREDITS));
   const table = env.BILLY_FOODS || (existsSync(TABLE) ? TABLE : SMALL_TABLE);
   if (!env.BILLY_FOODS && table === SMALL_TABLE && !fake) console.warn("no data/foods.json: counting from the small test table");
@@ -85,11 +89,11 @@ export function createApp(options: Options = {}) {
   const deaf = gateway !== null && !gateway.hear;
 
   // ---- time, in the visitor's zone ----
-  function local(visit: Visit) {
+  function local(visit: Visit, ms = now()) {
     const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
       timeZone: visit.profile?.tz || visit.zone || "UTC", year: "numeric", month: "2-digit", day: "2-digit",
       hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-    }).formatToParts(now()).map((p) => [p.type, p.value]));
+    }).formatToParts(ms).map((p) => [p.type, p.value]));
     return { day: `${parts.year}-${parts.month}-${parts.day}`, minutes: Number(parts.hour) * 60 + Number(parts.minute) };
   }
 
@@ -184,6 +188,109 @@ export function createApp(options: Options = {}) {
   // Wiped while we were busy: the old id has no row, and nothing of theirs is written back.
   function still(id: string) {
     if (!store.load(id)) throw new Refusal(409, "wiped", "Wiped. That one never happened.");
+  }
+
+  // ---- messages to the phone ----
+  const phoneOf = (id: string): Phone => ({ ...blankPhone(), ...JSON.parse(store.phone(id) ?? "{}") });
+  // Only a visitor who asked for messages has a row to change.
+  function onPhone(id: string, change: (phone: Phone) => void) {
+    store.locked(() => {
+      if (!store.phone(id)) return;
+      const phone = phoneOf(id);
+      change(phone);
+      store.keepPhone(id, JSON.stringify(phone));
+    });
+  }
+  const answered = (id: string) => onPhone(id, (p) => { p.unanswered = 0; p.pending = null; });
+  const calledNow = (id: string) => onPhone(id, (p) => { p.atAt = now(); });
+  const phoneState = (id: string) => {
+    const p = phoneOf(id);
+    return { key: vapid.publicKey, on: p.subs.length > 0, devices: p.subs.length, from: p.from, to: p.to };
+  };
+
+  // They are looking at him: the message they got becomes his call, with the three answers under it.
+  function opened(id: string) {
+    const pending = store.phone(id) ? phoneOf(id).pending : null;
+    answered(id);
+    const visit = load(id);
+    if (!pending || pending.day !== visit.day || pending.mark !== visit.nextId || isOff(visit)) return { state: stateOf(id, visit) };
+    visit.rang[pending.kind] = true;
+    if (pending.kind === "missed") visit.moves.missed = true;
+    called(visit, pending.kind, pending.say, pending.again);
+    remember(visit, pending.say);
+    return { ...reply(id, visit, pending.say, pending.kind === "missed" ? "worried" : "fired"), ask: true };
+  }
+
+  async function push(req: Request, id: string) {
+    const body = (await req.json().catch(() => null)) as { do?: unknown; sub?: unknown; endpoint?: unknown; from?: unknown; to?: unknown } | null;
+    const bad = () => new Refusal(400, "bad change", LINES.badRequest);
+    still(id);
+    if (body?.do === "seen") return opened(id);
+    if (body?.do === "on") {
+      // The phones' services want to know who is sending: this app's own address, nobody's mailbox.
+      const sub = await readSub(body.sub, `https://${new URL(req.url).host}`);
+      if (!sub) throw bad();
+      still(id);
+      store.locked(() => {
+        // One phone, one counter: an address that moves over is taken off the old one.
+        for (const other of store.phones()) {
+          if (other !== id) onPhone(other, (p) => { p.subs = p.subs.filter((s) => s.endpoint !== sub.endpoint); });
+        }
+        const phone = phoneOf(id);
+        if (!phone.subs.length) Object.assign(phone, { since: now(), unanswered: 0 });
+        phone.subs = [...phone.subs.filter((s) => s.endpoint !== sub.endpoint), sub].slice(-MOST_DEVICES);
+        store.keepPhone(id, JSON.stringify(phone));
+      });
+    } else if (body?.do === "off") {
+      onPhone(id, (p) => {
+        p.subs = typeof body.endpoint === "string" ? p.subs.filter((s) => s.endpoint !== body.endpoint) : [];
+        p.pending = null;
+      });
+    } else if (body?.do === "quiet") {
+      const { from, to } = body;
+      if (typeof from !== "string" || typeof to !== "string" || !HHMM.test(from) || !HHMM.test(to)) throw bad();
+      store.locked(() => store.keepPhone(id, JSON.stringify({ ...phoneOf(id), from, to })));
+    } else throw bad();
+    return phoneState(id);
+  }
+
+  // What is owed by message, decided and marked in one step so it is never sent twice; then sent. No brain, no voice.
+  async function send() {
+    let sent = 0;
+    for (const id of store.phones()) {
+      try {
+        const job = store.locked(() => {
+          if (!store.load(id)) return null;
+          const visit = load(id, false);
+          const phone = phoneOf(id);
+          const here = local(visit);
+          const at = (ms: number) => local(visit, ms);
+          const due = dueMessage(visit, phone, { ...here, visit: minutesNow(visit), at });
+          if (!due) return null;
+          if (phone.day !== here.day) Object.assign(phone, { day: here.day, meals: 0, dinner: false });
+          if (due.again) phone.back = `${here.day}:${visit.nudge!.open!.mark}`;
+          if (due.kind === "dinner" && !due.again) phone.dinner = true;
+          else phone.meals++;
+          const say = messageWords(due, visit, phone.said++);
+          phone.atAt = now();
+          phone.unanswered++;
+          phone.pending = { day: visit.day, kind: due.kind, say, mark: visit.nextId, again: due.again };
+          store.keepPhone(id, JSON.stringify(phone));
+          return { say, subs: phone.subs };
+        });
+        if (!job) continue;
+        const results = await Promise.all(job.subs.map((s) => deliver(s, { title: "Billy", body: job.say }, vapid, now(), options.push ?? fetch)));
+        const gone = new Set(job.subs.filter((_, i) => results[i] === "gone").map((s) => s.endpoint));
+        onPhone(id, (p) => {
+          p.subs = p.subs.filter((s) => !gone.has(s.endpoint));
+          if (!results.includes("sent")) p.unanswered = Math.max(0, p.unanswered - 1); // nobody got it to leave it unanswered
+        });
+        if (results.includes("sent")) sent++;
+      } catch (error) {
+        console.error(`push: skipped one visitor (${(error as Error).name})`);
+      }
+    }
+    return { sent };
   }
 
   // ---- voice ----
@@ -583,6 +690,8 @@ export function createApp(options: Options = {}) {
     const visit = load(id);
     const say = answerCall(what, visit, minutesNow(visit));
     if (say === null) return { say: "", speech: null, mood: visit.mood, state: stateOf(id, visit) };
+    answered(id);
+    if (what === "ate") calledNow(id); // their word: the stretch starts again
     const mood: Mood = what === "off" ? "soft" : "taking";
     remember(visit, say);
     const out = reply(id, visit, say, mood, what === "ate" ? { ask: true } : {});
@@ -780,6 +889,7 @@ export function createApp(options: Options = {}) {
   async function talk(req: Request, id: string) {
     const input = await readTalk(req);
     still(id);
+    answered(id);
     if (!("audio" in input)) return turn(input, id);
     if (hearing.has(id)) {
       const visit = load(id);
@@ -971,6 +1081,7 @@ export function createApp(options: Options = {}) {
     const line = voiceLine(out.say, out.mood);
     remember(visit, line.shown);
     called(visit, kind, line.shown, again);
+    calledNow(id); // said on the page: no message on top of it
     store.save(id, visit); // marked as made before any waiting, so it is not made twice
     const paid = caps.take(id, now());
     const mp3 = paid ? await speech(line.spoken, again || FIXED.has(line.shown) ? "" : id, id) : null;
@@ -1053,6 +1164,8 @@ export function createApp(options: Options = {}) {
     }
     if (route === "POST /api/bell") return bell(req, id);
     if (route === "POST /api/nudge") return nudge(req, id);
+    if (route === "GET /api/push") return phoneState(id);
+    if (route === "POST /api/push") return push(req, id);
     if (route === "GET /api/bell") {
       const visit = load(id);
       const due = dueNow(visit);
@@ -1131,7 +1244,7 @@ export function createApp(options: Options = {}) {
     return response;
   }
 
-  return { handle, tick };
+  return { handle, tick, send };
 }
 
 if (import.meta.main) {

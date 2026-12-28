@@ -20,6 +20,7 @@ export const SMALL_PRINT = [
   "With it go your name and the names at your table, allergies and foods you never eat, today's check and his last few lines.",
   "His numbers are rough: food tables from USDA FoodData Central (U.S.) and CREA (Italy), with our own names and portion sizes.",
   "This app does not store your recordings.",
+  "If you turn on messages, the push service of your device (Apple, Google, Mozilla or Microsoft) carries them, sealed so it cannot read them. Its address for your device is kept until you turn them off, Wipe, or your counter is erased.",
   "No sign-up. A cookie with a random number keeps your counter yours.",
   "Your checks and your table are kept until 30 days after your last visit, then erased.",
   "His spoken lines are saved for 7 days, so he need not record one twice. Anything he says that is about you is saved for you alone.",

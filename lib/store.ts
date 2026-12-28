@@ -74,6 +74,7 @@ export const blankVisit = (): Visit => ({
 
 export function openStore(path: string) {
   const db = new Database(path, { create: true });
+  db.run("PRAGMA busy_timeout = 5000"); // the clock's process writes here too
   db.run("PRAGMA secure_delete = ON"); // erased means overwritten, not only unlisted
   // Voice lines saved before they had an owner cannot be told apart: dropped, once.
   const columns = db.query("PRAGMA table_info(voice)").all() as { name: string }[];
@@ -100,11 +101,29 @@ export function openStore(path: string) {
   // Its own table, so rows from before it need no change: without an entry, the day they were made counts.
   db.run("CREATE TABLE IF NOT EXISTS seen (visitor TEXT PRIMARY KEY, at INTEGER)");
 
+  // Where to message them: their phones, quiet hours and what was already sent. Only the push code writes it.
+  db.run("CREATE TABLE IF NOT EXISTS push (visitor TEXT PRIMARY KEY, data TEXT)");
+
   return {
     db,
+    phone(id: string): string | null {
+      return (db.query("SELECT data FROM push WHERE visitor = ?").get(id) as { data: string } | null)?.data ?? null;
+    },
+    // Nothing is saved for a visitor who is no longer there.
+    keepPhone(id: string, data: string) {
+      db.run("INSERT OR REPLACE INTO push SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM visitors WHERE id = ?1)", [id, data]);
+    },
+    phones(): string[] {
+      return (db.query("SELECT visitor FROM push").all() as { visitor: string }[]).map((r) => r.visitor);
+    },
+    // Read and written as one step, against any other process on the same file.
+    locked<T>(run: () => T): T {
+      return db.transaction(run).immediate();
+    },
     purge(now: number) {
       db.run("DELETE FROM visitors WHERE COALESCE((SELECT at FROM seen WHERE visitor = id), created) <= ?", [now - VISITOR_DAYS * 86400_000]);
       db.run("DELETE FROM seen WHERE visitor NOT IN (SELECT id FROM visitors)");
+      db.run("DELETE FROM push WHERE visitor NOT IN (SELECT id FROM visitors)");
       db.run("DELETE FROM voice WHERE created <= ? OR (visitor != '' AND visitor NOT IN (SELECT id FROM visitors))", [now - KEEP_MS]);
       db.run("DELETE FROM turns WHERE day < ?", [new Date(now - KEEP_MS).toISOString().slice(0, 10)]);
       db.run("DELETE FROM visitor_credits WHERE day < ?", [new Date(now - KEEP_MS).toISOString().slice(0, 10)]);
@@ -162,6 +181,7 @@ export function openStore(path: string) {
       db.run("DELETE FROM seen WHERE visitor = ?", [id]);
       db.run("DELETE FROM voice WHERE visitor = ?", [id]);
       db.run("DELETE FROM readings WHERE visitor = ?", [id]);
+      db.run("DELETE FROM push WHERE visitor = ?", [id]);
       return next;
     }),
   };

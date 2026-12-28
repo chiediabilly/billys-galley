@@ -55,6 +55,21 @@ export function rollValue(from, to, t) {
 }
 export const BUG_TITLE = "BILLY: when did you eat?";
 
+/** What to show about messages on this device. An iPhone only takes them from the home-screen icon. */
+export function pushOffer({ supported, ios, home, permission, on }) {
+  if (ios && !home) return "home";
+  if (!supported) return "none";
+  if (permission === "denied") return "denied";
+  return on && permission === "granted" ? "on" : "offer";
+}
+export const PUSH_LINES = {
+  offer: "Yell at me when I forget",
+  home: "To get yelled at, add me to your home screen first: Share, then Add to Home Screen.",
+  phone: "Messages are blocked. Turn them back on in Settings, Notifications, Billy.",
+  computer: "Messages are blocked. Turn them back on in your browser's settings for this site.",
+  on: "He messages this device when you forget to eat.",
+};
+
 /** Never been here: nobody at the table, nothing on the check, never saw him work. */
 // Somebody who is already ordering has no use for a sample laid over their check.
 export const firstVisit = (state, met, ordering) => !met && !ordering && !state?.profile && !state?.check?.lines?.length;
@@ -77,7 +92,7 @@ async function boot() {
     table: $("gc-table"), overlay: $("gc-setup"), host: $("gc-setup-host"), skip: $("gc-skip"), brass: $("gc-brass"),
     chest: $("gc-chest"), fridge: $("gc-fridge"),
     carbon: $("gc-carbon"), free: $("gc-free"), mats: $("gc-mats"), undo: $("gc-undo"), sheet: $("gc-sheet"), card: $("gc-card"),
-    nudge: $("gc-nudge"), later: $("gc-back"), stage: $("gc-stage"), ding: $("gc-ding"), bug: $("gc-bug"), sign: document.querySelector(".gc-sign"),
+    nudge: $("gc-nudge"), later: $("gc-back"), stage: $("gc-stage"), ding: $("gc-ding"), bug: $("gc-bug"), pushLine: $("gc-pushline"), sign: document.querySelector(".gc-sign"),
   };
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
   let state = null;
@@ -819,6 +834,10 @@ async function boot() {
       keep.set(MET, null);
       sit(null);
       forgetSign();
+      await dropPush();
+      phone = phone && { ...phone, on: false, devices: 0, from: "22:00", to: "08:00" };
+      keep.set(TOLD, null);
+      paintPush();
       apply(next);
       play("tear");
       startSample();
@@ -847,6 +866,16 @@ async function boot() {
         });
       },
     });
+    addMessages();
+  }
+  /** On, off and the quiet hours, under My table. */
+  function addMessages() {
+    const scroll = el.host.querySelector(".su-scroll");
+    if (!scroll) return;
+    msgs = document.createElement("section");
+    msgs.className = "gc-msgs";
+    scroll.insertBefore(msgs, scroll.children[1] ?? null);
+    paintMessages();
   }
   function askAllergies(then) {
     // Without setup.js there is no sheet, and so no dinner call for a stranger.
@@ -871,23 +900,121 @@ async function boot() {
   /* ---------- he bugs you ---------- */
   const title = document.title;
   const quiet = () => { document.title = title; };
-  const canNotify = () => "Notification" in window;
-  const paintBug = () => { el.bug.hidden = !canNotify() || Notification.permission !== "default"; };
-  el.bug.addEventListener("click", async () => {
+  const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const home = navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
+  const PUSH = "gc-push", TOLD = "gc-push-denied";
+  let worker = null, phone = null, sub = null; // the service worker, the server's side, this device's address
+  let msgs = null; // the part under My table
+  const offer = () => pushOffer({ supported, ios, home, permission: supported ? Notification.permission : "default", on: !!(sub && phone?.on && keep.get(PUSH)) });
+  const blocked = () => (ios || /Android/.test(navigator.userAgent) ? PUSH_LINES.phone : PUSH_LINES.computer);
+  let toldNow = false;
+  function paintPush() {
+    const what = offer();
+    el.bug.hidden = what !== "offer";
+    // Where to turn it back on is said once, then left alone.
+    if (what === "denied" && !keep.get(TOLD)) { toldNow = true; keep.set(TOLD, "1"); }
+    const line = what === "home" ? PUSH_LINES.home : what === "denied" && toldNow ? blocked() : "";
+    el.pushLine.textContent = line;
+    el.pushLine.hidden = !line;
+    paintMessages();
+  }
+  async function initPush() {
+    paintPush();
+    if (!supported) return;
+    try {
+      worker = await navigator.serviceWorker.register("sw.js");
+      navigator.serviceWorker.addEventListener("message", (e) => { if (e.data?.billy === "call") seen(); });
+      phone = await api("/api/push");
+      sub = await worker.pushManager.getSubscription();
+      // An address made for another server's key is no use: drop it, so the next tap makes a good one.
+      const key = sub?.options?.applicationServerKey;
+      if (key && btoa(String.fromCharCode(...new Uint8Array(key))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") !== phone.key) {
+        await sub.unsubscribe();
+        sub = null;
+      }
+      // Sent again on every visit: the address can change, and so can the cookie.
+      if (sub && keep.get(PUSH) && Notification.permission === "granted") phone = await post("/api/push", { do: "on", sub: sub.toJSON() });
+    } catch {}
+    paintPush();
+  }
+  const bytes = (key) => Uint8Array.from(atob(key.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  async function turnOn() {
     unlock();
-    let answer = "denied";
-    try { answer = await Notification.requestPermission(); } catch {}
-    paintBug();
-    show(answer === "granted" ? "Good. Leave me open. I'll holler." : "Suit yourself. I'll holler from the tab.");
-  });
-  function bug(say) {
+    if (!worker || !phone) return show("Still tyin' my apron. Tap it again.");
+    try {
+      // Asked for first thing, on the finger: an iPhone refuses anything later.
+      sub = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(phone.key) });
+      phone = await post("/api/push", { do: "on", sub: sub.toJSON() });
+      keep.set(PUSH, "1");
+      show("Good. Forget to eat and you'll hear from me.");
+    } catch {
+      sub = null;
+      if (Notification.permission === "denied") { keep.set(TOLD, "1"); show(blocked()); } // said here, not a second time below
+      else show("Couldn't turn 'em on. Try that again.");
+    }
+    paintPush();
+  }
+  async function dropPush() {
+    const endpoint = sub?.endpoint;
+    keep.set(PUSH, null);
+    try { await sub?.unsubscribe(); } catch {}
+    sub = null;
+    return endpoint;
+  }
+  async function turnOff() {
+    const endpoint = await dropPush();
+    try { phone = await post("/api/push", { do: "off", endpoint }); } catch (err) { show(err.say); }
+    paintPush();
+  }
+  async function setQuiet(from, to) {
+    if (!from || !to) return;
+    try { phone = await post("/api/push", { do: "quiet", from, to }); } catch (err) { show(err.say); }
+  }
+  function paintMessages() {
+    if (!msgs) return;
+    const what = offer();
+    const part = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text ?? "" });
+    const button = (cls, text, run) => Object.assign(part("button", cls, text), { type: "button", onclick: run });
+    const kids = [part("h3", "gc-msgs-head", "Messages")];
+    if (what === "offer") kids.push(button("gc-chip gc-msgs-on", PUSH_LINES.offer, turnOn));
+    else if (what === "home") kids.push(part("p", "", PUSH_LINES.home));
+    else if (what === "denied") kids.push(part("p", "", blocked()));
+    else if (what === "on") {
+      const times = part("div", "gc-quiet");
+      const time = (label, value) => {
+        const wrap = part("label", "", label);
+        const input = Object.assign(document.createElement("input"), { type: "time", value, required: true });
+        wrap.append(input);
+        times.append(wrap);
+        return input;
+      };
+      const from = time("Quiet from", phone.from), to = time("until", phone.to);
+      from.onchange = to.onchange = () => setQuiet(from.value, to.value);
+      kids.push(part("p", "", PUSH_LINES.on), times, button("gc-chip gc-msgs-off", "Turn messages off", turnOff));
+    }
+    msgs.hidden = what === "none";
+    msgs.replaceChildren(...kids);
+  }
+  el.bug.addEventListener("click", turnOn);
+  /** He is being looked at: a message waiting becomes his call, mic and typing ready. */
+  async function seen() {
+    const url = new URL(location.href);
+    const tapped = url.searchParams.has("call");
+    if (tapped) { url.searchParams.delete("call"); history.replaceState(null, "", url); }
+    if (!tapped && !keep.get(PUSH)) return;
+    try {
+      const out = await post("/api/push", { do: "seen" });
+      if (!out.say || busy || take) return;
+      closeSheet();
+      apply(out.state, out.mood);
+      show(out.say);
+      askBack();
+    } catch {}
+  }
+  function bug() {
     ding();
     document.title = BUG_TITLE;
-    if (!canNotify() || Notification.permission !== "granted" || (!document.hidden && document.hasFocus())) return;
-    try {
-      const note = new Notification("Billy", { body: say, tag: "billy-bell" });
-      note.onclick = () => { window.focus(); note.close(); };
-    } catch {} // some phones only allow these from a service worker
   }
   document.addEventListener("pointerdown", quiet);
   document.addEventListener("keydown", quiet);
@@ -918,7 +1045,7 @@ async function boot() {
       if (!bell || bell.quiet || busy || take || key === seenBell) return;
       seenBell = key;
       bellArrived(bell);
-      bug(bell.say);
+      bug();
     } catch {}
   }
   async function start() {
@@ -931,12 +1058,13 @@ async function boot() {
       return setTimeout(start, 4000);
     }
     arrived();
-    paintBug();
+    initPush();
     flicker();
     if (firstVisit(state, keep.get(MET), busy)) startSample();
     else if (busy) keep.set(MET, "1");
     else if (state.nudge?.off) show("Aye, Chef.");
     else show(state.nudge?.say ?? (state.profile ? "What are you eating? Don't say nothing." : "What're you having?"));
+    await seen();
     if (state.profile || state.nudge) listenForBell();
   }
   paintHold();
@@ -948,7 +1076,7 @@ async function boot() {
     // The door just went. If a guy asks, he ain't here.
     if (left && Date.now() - left > AWAY_MS) play("duck");
     quiet();
-    listenForBell();
+    seen().then(listenForBell);
   });
 }
 
