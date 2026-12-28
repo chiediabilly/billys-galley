@@ -4,6 +4,7 @@ import { quicken, PACE, DEEP } from "./voice.js";
 import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, lineSheetHTML, claimSheetHTML, recipeSheetHTML, placematsHTML, SAMPLE } from "./check.js";
 import { showSign, forgetSign, tellAllergy } from "./sign.js";
 import { createTour } from "./judge.js";
+import { createLoud } from "./loud.js";
 
 export const MAX_MS = 14500; // the server refuses more than 15 s
 const MIN_MS = 350;
@@ -118,13 +119,14 @@ async function boot() {
   let ctx = null;
   let playing = null;
   let lastSpeech = null;
-  const session = (type) => { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch {} };
+  const loud = createLoud(); // heard even with the ring switch off
   function unlock() {
+    loud.tap();
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     if (!ctx) {
-      session("playback"); // heard even with the ring switch off
       ctx = new AC();
+      ctx.onstatechange = () => { if (ctx.state !== "running") loud.lost(); };
       const s = ctx.createBufferSource();
       s.buffer = ctx.createBuffer(1, 1, 22050);
       s.connect(ctx.destination);
@@ -136,6 +138,7 @@ async function boot() {
     if (!playing) return;
     const p = playing;
     playing = null;
+    loud.quiet();
     cancelAnimationFrame(p.raf);
     clearInterval(p.timer);
     try { p.src?.stop(); } catch {}
@@ -159,6 +162,7 @@ async function boot() {
       timed();
       return mime(text);
     }
+    loud.heard();
     if (ctx && ctx.state !== "running")
       await Promise.race([ctx.resume().catch(() => {}), new Promise((done) => setTimeout(done, 250))]);
     if (mine !== saying) return;
@@ -190,6 +194,7 @@ async function boot() {
         p.raf = requestAnimationFrame(listen);
       };
       src.onended = () => playing === p && hush();
+      loud.speaking();
       src.start();
       timed(true);
       listen();
@@ -286,6 +291,8 @@ async function boot() {
   /** Two strikes on the counter bell, made here so there is no file to load. */
   function ding() {
     if (!ctx || ctx.state !== "running") return;
+    loud.speaking();
+    setTimeout(() => playing?.src || loud.quiet(), 900); // a line that began meanwhile keeps it
     for (const start of [0, 0.22]) {
       for (const [hz, loud] of [[1760, 0.16], [2637, 0.07]]) {
         const osc = ctx.createOscillator();
@@ -754,21 +761,21 @@ async function boot() {
     silence();
     const mine = (take = { y, slid: 0, released: false, recorder: null, pressed: Date.now(), open: false, ear: 0 });
     paintHold();
-    session("play-and-record");
+    loud.mic();
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
       take = null;
       micBlocked = true;
-      session("playback");
+      loud.micDone();
       paintHold();
       return show("No mic? Fine. Type it, I can read.");
     }
     const release = () => {
       clearInterval(mine.ear);
       stream.getTracks().forEach((t) => t.stop());
-      session("playback");
+      loud.micDone();
     };
     // Let go while the phone was still asking for permission: nothing was said.
     if (mine.released || take !== mine) {
@@ -882,7 +889,7 @@ async function boot() {
   });
   el.hold.addEventListener("keyup", (e) => { if (e.key === " " || e.key === "Enter") lift(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && take) lift("cancel"); });
-  document.addEventListener("visibilitychange", () => { if (document.hidden) { lift("cancel"); silence(); } });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) { lift("cancel"); silence(); loud.gone(); } });
 
   /* ---------- the judge's clock, out of the daily view ---------- */
   const showBrass = (on) => { el.brass.hidden = !on; el.skip.setAttribute("aria-expanded", String(on)); };

@@ -23,10 +23,10 @@ button:disabled { opacity: .5; cursor: default; transform: none; }
 button:focus-visible, input:focus-visible { outline: 3px solid var(--gc-lamp); outline-offset: 2px; }
 
 .gc-room { height: 100%; max-width: 34rem; margin: 0 auto; display: flex; flex-direction: column;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
   background: radial-gradient(120% 60% at 50% 22%, rgba(255, 201, 120, .2), transparent 65%), var(--gc-room); }
 
-.gc-top { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 8px 16px 0; }
+.gc-top { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: calc(8px + env(safe-area-inset-top)) 16px 0; }
 .gc-sign { font: 700 1.45rem/1.2 var(--gc-diner); color: #ffd9d4; white-space: nowrap;
   text-shadow: 0 0 2px #fff, 0 0 8px var(--gc-neon), 0 0 18px var(--gc-neon); }
 .gc-lit { animation: gc-neon 900ms linear 1; }
@@ -324,11 +324,33 @@ body.gc-typing .gc-room { position: fixed; left: 0; right: 0; top: var(--gc-seen
 body.gc-typing :is(.gc-top, .gc-scroll, .gc-mic, .gc-port, .gc-steam) { display: none; }
 body.gc-typing .gc-stage { flex: 1 1 0; height: auto; min-height: 0; }
 body.gc-typing .gc-dock { padding-bottom: 10px; }
+body.gc-typing .gc-room { padding-top: env(safe-area-inset-top); } /* the header is away: he still clears the clock */
+
+/* On the home screen. iOS 26 blurs about 97pt at the top: it lets go of a solid sticky band, and an icon
+   added earlier still draws under the clock, so there the header reads lower. 100dvh comes out short of the
+   screen there, 100vh does not. */
+@media (display-mode: standalone) and (pointer: coarse) {
+  html, body { height: 100vh; }
+  html { overflow: hidden; background: var(--gc-room-2); }
+  .gc-top { position: sticky; top: 0; z-index: 2; background: var(--gc-room);
+    padding-top: calc(8px + env(safe-area-inset-top) + min(env(safe-area-inset-top), 32px)); }
+  .gc-stage { background: linear-gradient(var(--gc-room), transparent 56px); } /* the lamp glow comes in with no edge */
+  body.gc-typing .gc-room { padding-top: calc(env(safe-area-inset-top) + min(env(safe-area-inset-top), 32px)); }
+  .gc-setup, .gc-chest, .gc-sheet, .gc-end { bottom: auto; height: 100vh; }
+  .gc-setup { padding-top: 0; } /* My table brings its own band; a padded scroller would push it onto the tickets */
+  .gc-picture { padding-top: calc(10px + env(safe-area-inset-top) + min(env(safe-area-inset-top), 32px)); }
+  .gc-sheet { padding-top: calc(16px + env(safe-area-inset-top) + min(env(safe-area-inset-top), 32px)); }
+  .gc-chest { padding-top: 0;
+    background: linear-gradient(var(--gc-room) 100px, transparent 200px),
+      radial-gradient(90% 50% at 50% 16%, rgba(255, 201, 120, .35), transparent 70%), rgba(8, 32, 31, .97); }
+  .gc-chest::before { content: ""; display: block; position: sticky; top: 0; z-index: 1; margin: 0 -16px; background: var(--gc-room);
+    height: calc(24px + env(safe-area-inset-top) + min(env(safe-area-inset-top), 32px)); }
+}
 
 /* Mac: Billy and the button on the left, the check on the right */
 @media (min-width: 62rem) and (min-height: 560px) {
   .gc-room { max-width: 76rem; display: grid; grid-template-columns: 1fr minmax(24rem, 30rem); grid-template-rows: auto minmax(0, 1fr) auto; column-gap: 24px; padding-inline: 16px; }
-  .gc-top { grid-column: 1 / -1; grid-template-columns: auto 1fr auto; gap: 24px; padding-block: 12px; }
+  .gc-top { grid-column: 1 / -1; grid-template-columns: auto 1fr auto; gap: 24px; padding-block: calc(12px + env(safe-area-inset-top)) 12px; }
   .gc-touring .gc-top { align-items: start; }
   .gc-clockbar { grid-column: 2; grid-row: 1; justify-content: center; }
   .gc-brass { flex: 0 0 auto; }
