@@ -6,7 +6,8 @@ export type Size = "small" | "normal" | "large";
 export const KINDS = ["pasta", "rice dish", "soup", "sandwich", "meat", "fish", "vegetables", "salad", "fruit", "bread", "sweet", "snack", "drink", "cheese", "egg dish", "other"] as const;
 export type Kind = (typeof KINDS)[number];
 // `told`: the parts came from their own correction, so they beat the name of a set dish.
-export type How = { food: string; amount: number | null; unit: string | null; size: Size | null; parts?: How[]; kind?: Kind; told?: true };
+// `with`: what was put in or on it, weighed in grams; `per`: once for each one of the main thing.
+export type How = { food: string; amount: number | null; unit: string | null; size: Size | null; parts?: How[]; kind?: Kind; told?: true; with?: How[]; per?: boolean };
 export type Entry = {
   name: string; also?: string[];
   per100: { kcal: number; protein: number; carbs: number; fat: number };
@@ -24,8 +25,19 @@ const SIZES: Record<Size, number> = { small: 0.7, normal: 1, large: 1.4 };
 // Grams in a slice of something known only by its kind.
 const SLICE: Partial<Record<Kind, number>> = { bread: 40, sweet: 60, meat: 25, cheese: 20 };
 const MEASURES = new Set("piece slice scoop bite bit serving glass bowl plate cup tbsp tsp handful".split(" "));
+// What one container holds when the food does not say.
+const CONTAINERS: Record<string, number> = { bottle: 500, can: 330, pint: 473, shot: 40, jar: 350, tub: 400, pot: 400, box: 300, pack: 150, bag: 150, carton: 500, loaf: 400, bucket: 800 };
+// A name nobody has still says what sort of thing it is by its last word: never a whole plate of it.
+const LAST_WORD: [string, string[]][] = [
+  ["drink", words("juice tea coffee soda drink water cocktail wine beer smoothie latte lemonade cider punch tonic cola nectar brew")],
+  ["sauce", words("sauce dip dressing spread gravy syrup relish chutney vinaigrette aioli mayo glaze")],
+  ["fruit", words("berry fruit melon plum fig date guava lychee")],
+  ["vegetables", words("greens vegetable veggie sprout squash pepper bean radish turnip chard")],
+];
+const DRINK_NAMES = words("coffee latte espresso tea juice drink soda cola beer wine milk smoothie shake water lemonade kefir cocktail");
 const WEIGHTS: Record<string, number> = { g: 1, kg: 1000, oz: 28.35, lb: 453.6, ml: 1, l: 1000 };
 const UNITS: Record<string, string> = {
+  tin: "can", packet: "pack", package: "pack", loave: "loaf", square: "piece", slab: "piece", hunk: "piece", chunk: "piece",
   gram: "g", gr: "g", kilo: "kg", kilogram: "kg", ounce: "oz", pound: "lb", milliliter: "ml", millilitre: "ml", liter: "l", litre: "l",
   tablespoon: "tbsp", teaspoon: "tsp", spoon: "tbsp", spoonful: "tbsp", portion: "serving", helping: "serving",
   mug: "cup", pc: "piece", whole: "piece", item: "piece", fette: "slice", fetta: "slice",
@@ -46,7 +58,7 @@ const DRESSING = words("a an the of some my fresh sliced smoked grilled roasted 
 // What makes a name two foods, or says what comes beside the first one.
 const JOINED = /[,&+]|\b(?:and|plus|with|con)\b/i;
 const BESIDE = /[,&+]|\b(?:and|plus|with|con|of|in|on)\b/i;
-const AS_WELL = words("raw cooked plain whole fresh"); // extra words in a survey name that change nothing
+const AS_WELL = words("raw cooked plain whole fresh regular"); // the only extra words in a survey name that change nothing
 const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const key = (list: string[]) => [...list].sort().join(" ");
 const unitOf = (unit: string | null) => {
@@ -82,17 +94,14 @@ export function openFoods(table: Entry[], house?: House) {
   }
   const plates = new Map(Object.entries(house?.kinds ?? {}).map(([kind, h]) => [kind, own(h)]));
 
-  // The survey by its words: every word they said is in the name, and they said what the name starts with.
+  // The survey by its words: every word they said is in the name, and the name adds nothing that changes the food.
   function byWords(said: string[]): Entry | null {
-    let best: Entry | null = null;
-    let fewest = Infinity;
     for (const { entry, names, head } of named) {
       const all = names[0]!;
       if (!head.length || !head.every((w) => said.includes(w)) || !said.every((w) => all.includes(w))) continue;
-      const extra = all.filter((w) => !said.includes(w) && !AS_WELL.includes(w)).length;
-      if (extra < fewest) [best, fewest] = [entry, extra];
+      if (all.every((w) => said.includes(w) || AS_WELL.includes(w))) return entry;
     }
-    return best;
+    return null;
   }
 
   // The nearest thing of ours: a name inside theirs that holds its main word («lamb kebab» is kebab, «apple turnover» is not apple).
@@ -138,6 +147,7 @@ export function openFoods(table: Entry[], house?: House) {
     const first = (...list: string[]) => list.reduce<[string, number] | null>((found, u) => found ?? has(u), null);
     // «two eggs»: the unit is the food itself.
     const self = unit !== null && words(plain(food)).includes(unit);
+    if (unit !== null && Object.hasOwn(CONTAINERS, unit)) return [unit, has(unit)?.[1] ?? CONTAINERS[unit]!];
     if (unit === null || self) return counted || self ? first("piece", "slice", "serving") : first("serving", "piece", "slice", "cup", "bowl");
     const own = has(unit);
     if (own) return own;
@@ -158,13 +168,23 @@ export function openFoods(table: Entry[], house?: House) {
     return null;
   }
 
+  // The survey's own portions can be a chain's largest cup or slab: never what one person means unasked.
+  function capped(entry: Entry, weighed: [string, number] | null): [string, number] | null {
+    if (!weighed || entry.house || Object.hasOwn(CONTAINERS, weighed[0])) return weighed;
+    const drink = words(entry.name).some((w) => DRINK_NAMES.includes(w));
+    const most = weighed[0] === "slice" ? 150 : drink && ["piece", "serving", "glass", "cup"].includes(weighed[0]) ? 330 : weighed[0] === "piece" ? 300 : Infinity;
+    return [weighed[0], Math.min(weighed[1], most)];
+  }
+
   const fmt = (n: number) => String(Math.round(n * 100) / 100);
   const plural = (unit: string, n: number) => (n === 1 || /^(tbsp|tsp|oz|lb|kg|g|ml|l)$/.test(unit) ? unit : `${unit}${/(s|ss)$/.test(unit) ? "es" : "s"}`);
 
   // One thing with no parts: its grams, and how that was worked out. A kind stands in for a name nobody has.
   function one(how: How): { entry: Entry; grams: number; measure: string } | null {
+    const last = words(plain(how.food)).at(-1) ?? "";
+    const kind: string | undefined = !how.kind || how.kind === "other" ? LAST_WORD.find(([, list]) => list.includes(last))?.[0] ?? how.kind : how.kind;
     const known = find(how.food, !!how.kind);
-    const entry = known ?? (how.kind ? plates.get(how.kind) : undefined);
+    const entry = known ?? (kind ? plates.get(kind) : undefined);
     if (!entry) return null;
     let unit = unitOf(how.unit);
     let amount = how.amount ?? 1;
@@ -174,16 +194,19 @@ export function openFoods(table: Entry[], house?: House) {
     if (unit && Object.hasOwn(WEIGHTS, unit)) return done(amount * WEIGHTS[unit]!, unit === "g" ? "" : `${fmt(amount)} ${unit}`);
     if (!known) {
       // A slice is a slice, however little is known about what was sliced.
-      if (unit === "slice") return done(amount * (SLICE[how.kind!] ?? 30) * sized, `counted as ${fmt(amount)} ${size}${plural("slice", amount)}`);
+      if (unit === "slice") return done(amount * (SLICE[kind as Kind] ?? 30) * sized, `counted as ${fmt(amount)} ${size}${plural("slice", amount)}`);
       // Three or more of something are small ones; one or two are plates.
+      if (unit && Object.hasOwn(CONTAINERS, unit)) return done(amount * CONTAINERS[unit]! * sized, `${fmt(amount)} ${size}${plural(unit, amount)}`);
       const each = unit === "bit" || unit === "bite" ? weigh(entry, unit, true, "")![1]
         : amount >= 3 && (!unit || unit === "piece") ? entry.portions.piece! : entry.portions.serving!;
-      return done(amount * each * sized, `counted as an ordinary ${how.kind === "other" ? "plate" : how.kind}`);
+      return done(amount * each * sized, `counted as an ordinary ${kind === "other" ? "plate" : kind}`);
     }
-    let weighed = weigh(entry, unit, how.amount !== null, how.food);
+    let weighed = capped(entry, weigh(entry, unit, how.amount !== null, how.food));
     // A measure we have no weight for is a serving of it: food is never left without a number.
     if (!weighed && (entry.house || how.kind)) {
-      const each = entry.portions.serving ?? entry.portions.piece ?? Object.values(entry.portions)[0] ?? plates.get(how.kind ?? "other")?.portions.serving;
+      let each = entry.portions.serving ?? entry.portions.piece ?? Object.values(entry.portions)[0] ?? plates.get(kind ?? "other")?.portions.serving;
+      // A measure nobody knows («a sleeve», «a tray») is never one serving of something small.
+      if (each && unit && !MEASURES.has(unit)) each = Math.max(each, 100);
       weighed = each ? ["serving", each] : null;
       unit = null;
     }
@@ -214,10 +237,21 @@ export function openFoods(table: Entry[], house?: House) {
       grams += g;
       for (const k of ["kcal", "protein", "carbs", "fat"] as const) sum[k] += (item.entry.per100[k] * g) / 100;
     }
+    // What was put in or on it, weighed on its own and on the same line.
+    const main = how.unit && Object.hasOwn(WEIGHTS, unitOf(how.unit) ?? "") ? 1 : how.amount ?? 1;
+    const extras: string[] = [];
+    for (const extra of how.with ?? []) {
+      const got = one(extra);
+      if (!got) continue;
+      const g = got.grams * (extra.per ? main : Math.min(main, 1));
+      grams += g;
+      extras.push(`${extra.food} ${Math.round(g)} g`);
+      for (const k of ["kcal", "protein", "carbs", "fat"] as const) sum[k] += (got.entry.per100[k] * g) / 100;
+    }
     if (!(grams <= MOST_GRAMS)) return null;
     const measures = pieces ? list.map((i) => `${i.name} ${i.measure || `${Math.round(i.grams)} g`}`).join(", ") : list[0]!.measure;
     const whole = pieces && how.amount && how.amount !== 1 ? `${fmt(how.amount)} × (${measures})` : measures;
-    return { ...sum, counted: [whole, `about ${Math.round(grams)} g`].filter(Boolean).join(", ") };
+    return { ...sum, counted: [whole, ...extras, `about ${Math.round(grams)} g`].filter(Boolean).join(", ") };
   }
 
   // A reading fit to be kept: table names, known units and numbers, none of their words. Null if that would change it.
@@ -226,7 +260,7 @@ export function openFoods(table: Entry[], house?: House) {
     let unit = unitOf(how.unit);
     let amount = how.amount;
     if (unit && words(plain(how.food)).includes(unit)) [unit, amount] = ["piece", amount ?? 1];
-    if (unit && !Object.hasOwn(WEIGHTS, unit) && !MEASURES.has(unit) && !Object.hasOwn(entry?.portions ?? {}, unit)) unit = null;
+    if (unit && !Object.hasOwn(WEIGHTS, unit) && !MEASURES.has(unit) && !Object.hasOwn(CONTAINERS, unit) && !Object.hasOwn(entry?.portions ?? {}, unit)) unit = null;
     const parts = how.parts?.slice(0, MOST_PARTS);
     let kept: (How | null)[] | undefined;
     if (parts?.length && parts.every((p) => one(p))) kept = parts.map((p) => (find(p.food, !!p.kind) ? plainly(p) : null));
@@ -234,6 +268,7 @@ export function openFoods(table: Entry[], house?: House) {
     const out: How = {
       food: entry?.name ?? "", amount, unit, size: how.size,
       ...(kept ? { parts: kept as How[] } : {}), ...(how.kind ? { kind: how.kind } : {}), ...(how.told ? { told: true } : {}),
+      ...(how.with ? { with: how.with } : {}),
     };
     const was = count(how), is = count(out);
     return was && is && (["kcal", "protein", "carbs", "fat"] as const).every((k) => Math.abs(was[k] - is[k]) < 0.001) ? out : null;
@@ -264,8 +299,9 @@ export function mergeHow(old: How | undefined, next: How): How {
   const parts = next.parts ?? (other ? undefined : old.parts);
   const kind = next.kind ?? old.kind;
   const told = next.parts ? true : parts ? old.told : undefined;
+  const added = next.with ?? (other || next.parts ? undefined : old.with);
   return {
     food: next.food || old.food, amount: next.amount ?? old.amount, unit: next.unit ?? old.unit, size: next.size ?? old.size,
-    ...(parts ? { parts } : {}), ...(kind ? { kind } : {}), ...(told ? { told } : {}),
+    ...(parts ? { parts } : {}), ...(kind ? { kind } : {}), ...(told ? { told } : {}), ...(added ? { with: added } : {}),
   };
 }
