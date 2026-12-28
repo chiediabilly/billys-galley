@@ -91,7 +91,7 @@ export const roundFood = (f: Food): Food => {
 
 // The figures for what the table knows; «?» for what it does not.
 export function counted(food: Pick<Food, "who" | "what" | "how">, foods: Foods): Food {
-  const how = food.how && manyMeant(food.what, composed(food.what, food.how, foods), foods);
+  const how = food.how && filled(food.what, manyMeant(food.what, composed(food.what, food.how, foods), foods), foods);
   const got = how ? foods.count(how) : null;
   return { ...food, ...(how ? { how } : {}), ...(got ?? { kcal: null, protein: 0, carbs: 0, fat: 0, counted: undefined }) };
 }
@@ -159,7 +159,7 @@ const FILLER = ["and", "or", "no", "free", "food", "tree"];
 const meant = (rule: string) => words(rule).filter((w) => !FILLER.includes(w));
 
 // Sizes, amounts, containers and the talk between them: none of it is a food.
-const PORTION = words("a an the of it them that this one ones two three four five six seven eight nine ten half quarter third couple few some more bit lot whole thing things stuff all rest another other each like about maybe just only or and so really pretty very kind sort big small large huge giant little tiny medium regular full double bowl plate cup mug glass glasses piece slice serving portion helping scoop spoon spoonful handful bite slab hunk chunk can bottle box bag container pot dish gram g kg oz ounce ml liter pound lb");
+const PORTION = words("a an the of it them that this one ones two three four five six seven eight nine ten half quarter third couple few some more bit lot whole thing things stuff all rest another other each like about maybe just only or and so really pretty very kind sort big small large huge giant little tiny medium regular full double bowl plate cup mug glass glasses piece slice serving portion helping scoop spoon spoonful handful bite forkful mouthful sip nibble splash drizzle dollop crumb hundred pound lb kilo slab hunk chunk can bottle box bag container pot dish gram g kg oz ounce ml liter pound lb");
 
 const HEMMING = /\b(?:u+m+|u+h+|e+r+m*|h+m+|like|you know|i (?:just )?(?:had|ate|have)|i'?ve had|just had)\b/gi;
 // «A handful of» what?
@@ -353,7 +353,7 @@ export function prompt(visit: Visit, clock: string, fact: string | null = null, 
     "No hook when they sound low or in trouble.",
     ...(visit.off >= 2 ? ["They have been off the subject for a while: answer, shorter, and ask what they ate."] : []),
     "Answer with ONE JSON object and nothing else:",
-    '{"act":"eat"|"fix"|"dinner"|"chat","lines":[{"who":string,"what":string,"food":string,"amount":number|null,"unit":string|null,"size":"small"|"normal"|"large"|null,"kind":' + KIND_LIST + '|null,"parts":[{"food":string,"amount":number|null,"unit":string|null,"size":"small"|"normal"|"large"|null}]|null}],"id":number|null,"factor":number|null,"plate":string|null,"mood":"opening"|"taking"|"suspicious"|"fired"|"worried"|"soft","say":string}',
+    '{"act":"eat"|"fix"|"dinner"|"chat","lines":[{"who":string,"what":string,"food":string,"amount":number|null,"unit":string|null,"size":"small"|"normal"|"large"|null,"kind":' + KIND_LIST + '|null,"parts":[{"food":string,"amount":number|null,"unit":string|null,"size":"small"|"normal"|"large"|null,"kind":string|null}]|null}],"id":number|null,"factor":number|null,"plate":string|null,"mood":"opening"|"taking"|"suspicious"|"fired"|"worried"|"soft","say":string}',
     "They can say anything: several foods, a story around them, a joke, a question, somebody else's plate.",
     "You never give calories, protein, carbs or fat: the diner's food table does the counting. You only say what was eaten and how much.",
     "eat: they are about to eat or ate something; one line for EVERY food. Never log what was not eaten.",
@@ -362,8 +362,8 @@ export function prompt(visit: Visit, clock: string, fact: string | null = null, 
     "what: the food in the customer's own words, WITH the amount they said («three slices of salame»). Add nothing they did not say. who: whoever ate it, if they say it was somebody else.",
     "food: the plain English generic name to look up, singular, no amount («salame» is salami, «prosciutto cotto» is ham).",
     `kind: the sort of food it is, one of: ${KINDS.join(", ")}. Give it for everything eaten or drunk, also a food you have never heard of (then "other"). null only for what is not food.`,
-    "amount: the number they said, else null. unit: bit, bite, scoop, slice, piece, tbsp, tsp, cup, glass, bowl, plate, handful, bottle, can, pint, shot, jar, tub, pot, box, pack, bag, carton, loaf, bucket, g, ml, oz or serving, else null. size: large if they said big or thick, small if small or thin, else normal. Never guess an amount.",
-    "parts: only for a dish that is not one plain food (a filled sandwich, a homemade mix): up to six things in ONE of them, each with food, amount, unit, size. Put in only what they named or what the dish cannot be without (a sandwich has bread). Otherwise null.",
+    "amount: the number they said, else null. unit: forkful, mouthful, sip, splash, lb, kg, bit, bite, scoop, slice, piece, tbsp, tsp, cup, glass, bowl, plate, handful, bottle, can, pint, shot, jar, tub, pot, box, pack, bag, carton, loaf, bucket, g, ml, oz or serving, else null. size: large if they said big or thick, small if small or thin, else normal. Never guess an amount.",
+    "parts: only for a dish that is not one plain food (a filled sandwich, a homemade mix): up to six things in ONE of them, each with food, amount, unit, size, kind. Put in only what they named or what the dish cannot be without (a sandwich has bread). Otherwise null.",
     'fix: they correct a line on today\'s check, any line, not only the last. Set "id" to that line\'s id. "half" = factor 0.5, "take it off" or "didn\'t eat it" = factor 0, with lines empty. Any other correction («they were thick», «more like five», «100 grams», what was in it): factor null and ONE entry in lines giving only what changed (size, amount, unit, food or the full parts), the rest null, with what = the corrected line in their words.',
     'A correction and new food in one breath: act "eat", the new food in lines, plus the "id" and "factor" of the correction. One correction a turn: if they ask for two, do one and say so.',
     "If what they want corrected is not on the check, act chat and ask which one.",
@@ -469,21 +469,36 @@ const QUANTITIES: [RegExp, number, string?][] = [
   [/^(?:a\s+)?dozen\s+(?:of\s+)?/i, 12],
   [/^(?:a\s+|the\s+|one\s+)?whole\s+(?!wheat|grain|milk)/i, 1, "piece"],
   [/^(?:a\s+)?half(?!\s+and\b)(?:\s+of)?\s+(?:(?:a|an|the)\s+)?/i, 0.5],
+  [/^(?:a\s+)?quarter\s+(?:of\s+)?(?:a\s+)?(?=(?:pound|kilo)s?(?![a-z]))/i, 0.25],
   [/^(?:a\s+)?quarter(?!\s+pound)(?:\s+of)?\s+(?:(?:a|an|the)\s+)?/i, 0.25],
   [/^(?:a\s+)?third\s+of\s+(?:(?:a|an|the)\s+)?/i, 1 / 3],
   [/^(?:a\s+)?couple(?:\s+of)?\s+/i, 2],
   [/^a\s+few\s+/i, 3],
 ];
 const COUNT_WORD = new RegExp(`^(\\d+(?:\\.\\d+)?(?![\\d.])|(?:${Object.keys(COUNTS).join("|")})(?![a-z]))(\\s+and\\s+a\\s+half(?![a-z]))?\\s*(?:of\\s+(?:the|those|them)\\s+)?`, "i");
-const HOLDERS = "bottle|can|tin|pint|shot|jar|tub|pot|box|pack|packet|bag|carton|loaf|loave|bucket|sleeve|tube|tray";
+const HOLDERS = "bottle|can|tin|pint|shot|jar|tub|pot|box|pack|packet|bag|carton|loaf|loave|bucket|sleeve|tube|tray|bar";
 // A container counts as one only before «of» or at the end: a «pot roast» is not a pot of roast.
-const UNITS_SAID = `(slice|piece|square|bit|bite|scoop|tbsp|tablespoon|spoonful|spoon|slab|hunk|chunk|tsp|teaspoon|cup|mug|glass|bowl|plate|handful|serving|portion|gram|g|kg|ml|oz|ounce|(?:${HOLDERS})(?=(?:e?s)?(?:\\s+of\\b|\\s*$)))`;
+const UNITS_SAID = `(forkful|mouthful|sip|nibble|splash|drizzle|dollop|crumb|pound|lb|kilogram|kilo|milliliter|liter|litre|slice|piece|square|bit|bite|scoop|tbsp|tablespoon|spoonful|spoon|slab|hunk|chunk|tsp|teaspoon|cup|mug|glass|bowl|plate|handful|serving|portion|gram|g|kg|ml|oz|ounce|(?:${HOLDERS})(?=(?:e?s)?(?:\\s+of\\b|\\s*$)))`;
 const UNIT_FIRST = new RegExp(`^${UNITS_SAID}(?:e?s)?(?![a-z])\\s*(?:of\\s+(?:(?:a|an|the)\\s+)?)?`, "i");
 const UNIT_LAST = /\s+(slice|piece|bottle|can|shot|pint|jar|tub)s?$/i;
 
+// «two hundred and fifty grams»: a number said in words before a weight is that number.
+const ONES = "one|two|three|four|five|six|seven|eight|nine";
+const TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety";
+const WEIGHT_WORD = "(?:grams?|g|ml|milliliters?|kilos?|kg|pounds?|lbs?|ounces?|oz)(?![a-z])";
+const SAID_NUMBER = new RegExp(`\\b(?:(a|${ONES})[\\s-]+hundred(?:\\s+and)?(?:[\\s-]+(${TENS}))?(?:[\\s-]+(${ONES}))?|(${TENS})(?:[\\s-]+(${ONES}))?)(?=\\s+${WEIGHT_WORD})`, "gi");
+function inFigures(said: string): string {
+  const one = (w = "") => (w.toLowerCase() === "a" ? 1 : ONES.split("|").indexOf(w.toLowerCase()) + 1);
+  const ten = (w = "") => (w ? (TENS.split("|").indexOf(w.toLowerCase()) + 2) * 10 : 0);
+  return said
+    .replace(SAID_NUMBER, (_, hundreds, tens, unit, alone, last) => String(hundreds ? one(hundreds) * 100 + ten(tens) + one(unit) : ten(alone) + one(last)))
+    .replace(/\b(a|one|two|three)\s+(pound|kilo)\s+and\s+a\s+half\b/gi, "$1 and a half $2")
+    .replace(/\ba and a half\b/gi, "one and a half");
+}
+
 export type Quantity = { amount: number | null; unit: string | null; size: How["size"]; article: boolean; rest: string };
 export function quantity(said: string): Quantity {
-  let rest = said.trim().replace(/[.!]+$/, "").replace(/^(?:(?:my|the|some|also|then|just|about|like|and)\s+)+(?!whole\b)/i, "");
+  let rest = inFigures(said.trim()).replace(/[.!]+$/, "").replace(/^(?:(?:my|the|some|also|then|just|about|like|and)\s+)+(?!whole\b)/i, "");
   let amount: number | null = null;
   let unit: string | null = null;
   let article = false;
@@ -664,7 +679,7 @@ function addition(segment: string, base: string, join: string, foods: Foods): Ho
 }
 
 // A plate as said: each food with what went in or on it. A name that holds its own «and» or «with» stays one food.
-type Served = { said: string; base: string; join: string; added: How[] };
+type Served = { said: string; base: string; join: string; added: How[]; filled?: true | boolean };
 // It stops at one food past what he reads at once, or at the first one `known` turns down.
 function served(what: string, foods: Foods, known: (base: string) => boolean = () => true): Served[] {
   const pieces = what.replace(/\s+(?:on|in) (?:it|top|there)\b/gi, "").split(JOINS); // food, join, food, join, food
@@ -678,7 +693,11 @@ function served(what: string, foods: Foods, known: (base: string) => boolean = (
     const last = out.at(-1);
     const extra = last && end === i ? addition(segment, last.base, WITH.test(join) || last.added.length && WITH.test(last.join) ? "with" : join, foods) : null;
     if (WITHOUT.test(segment) && last) last.said += ` ${segment}`;
-    else if (extra) {
+    else if (!extra && last && end === i && HOLDER.test(last.base) && !beside(quantity(segment).rest)
+      && (WITH.test(join) || (last.filled && !/^an?\s/i.test(segment))) && (last.filled || foods.named(quantity(segment).rest))) {
+      last.filled = true;
+      last.said += `${join.trim() === "," ? "," : ` ${join.trim()}`} ${segment}`;
+    } else if (extra) {
       if (!last!.added.length) last!.join = join;
       last!.added.push(extra);
       last!.said += `${join.trim() === "," ? "," : ` ${join.trim()}`} ${segment}`;
@@ -702,6 +721,93 @@ function composed(what: string, how: How, foods: Foods): How {
   const named = words((how.parts ?? []).map((p) => p.food).join(" "));
   const missing = first.added.filter((a) => !named.includes(words(a.food).at(-1)!));
   return missing.length ? { ...how, food: how.food.split(JOINS)[0]!, with: missing } : how;
+}
+
+// ---- what is made to be filled: a whole one, with everything they said is in it ----
+const HOLDER = /\b(?:wraps?|piadinas?|toasts?|pizzas?|sandwich(?:es)?|panino|panini|subs?)\b/i;
+const SANDWICH = /\b(?:sandwich(?:es)?|panino|panini|subs?)\b/i;
+const BARE_HOLDER = words("a an the of one two three my some wrap piadina toast pizza sandwich panino panini sub slice whole");
+const COMPANY = words("friend family mom mum dad kid wife husband him her them us me everything nothing people buddy pal");
+// Grams of one filling in one of them, by what it is.
+const FILLING: Record<string, number> = { meat: 50, fish: 50, cheese: 40, vegetables: 40, salad: 30, sauce: 15, sweet: 20, fruit: 40, "egg dish": 50, other: 40 };
+const last = (name: string) => words(name.normalize("NFD").replace(/[\u0300-\u036f]/g, "")).at(-1) ?? "";
+const beside = (name: string) => SIDES.includes(last(name)) || DRINK_SIDES.includes(last(name)) || COMPANY.includes(last(name));
+const DRINK_SIDES = words("coffee latte espresso cappuccino tea smoothie milkshake lemonade spritz");
+
+// «a turkey sandwich» is that sandwich, not the thin parts the model made of it.
+function sandwiched(what: string, how: How, foods: Foods): How {
+  if (!how.parts?.length || !SANDWICH.test(`${what} ${how.food}`)) return how;
+  const breads = how.parts.filter((p) => foods.find(p.food)?.kind === "bread");
+  // Parts they listed themselves are theirs.
+  if (/\b(?:with|con)\b/i.test(what) || breads.some((p) => words(what).includes(last(p.food))) || /\b(?:bread|roll)\b/i.test(what)) return how;
+  const name = [quantity(what).rest, how.food].find((n) => !words(n).every((w) => BARE_HOLDER.includes(w)) && foods.whole(n));
+  if (name) {
+    const { parts: _, ...one } = how;
+    return { ...one, food: name };
+  }
+  const parts = how.parts.map((p) => {
+    const kind = foods.find(p.food, !!p.kind)?.kind ?? p.kind;
+    // Two slices or the whole roll, and a filling a sandwich holds.
+    if (kind === "bread") return !p.unit || p.unit === "slice" ? { ...p, amount: Math.max(p.amount ?? 1, p.unit ? 2 : 1), unit: p.unit ?? "piece" } : p;
+    const least = kind === "meat" || kind === "fish" ? 60 : kind === "cheese" ? 30 : 0;
+    const thin = !p.unit || p.unit === "slice" || p.unit === "serving" || p.unit === "piece";
+    const got = least && thin ? foods.count(p) : null;
+    const grams = Number(got?.counted.match(/about (\d+) g/)?.[1] ?? least);
+    return grams < least ? { ...p, amount: least, unit: "g", size: null } : p;
+  });
+  return { ...how, parts, told: true };
+}
+
+// «a piadina with prosciutto and squacquerone»: the piadina and both, also when one has no name in the table.
+function filled(what: string, how: How, foods: Foods): How {
+  if (how.told || !foods.house) return how;
+  const tail = what.match(/\b(?:with|con)\b(.+)$/i);
+  if (!tail || !HOLDER.test(what.slice(0, tail.index)) || foods.whole(quantity(what).rest)) return sandwiched(what, how, foods);
+  const usable = how.parts?.length && how.parts.every((p) => foods.count(p)) ? how.parts : [];
+  const food = foods.whole(how.food) ? how.food : how.food.split(JOINS)[0]!;
+  const held = new Set([food, ...usable.map((p) => p.food), ...(how.with ?? []).map((p) => p.food)].flatMap((n) => words(n)));
+  const said = tail[1]!.split(/\s*(?:[,&+]|\b(?:and|plus|with|con|e)\b)\s*/i)
+    .map((s) => ({ ...quantity(s.replace(HOW_MUCH, "").replace(/\s+(?:on|in) (?:it|top|there)\b/i, "")), raw: s }))
+    .filter((q) => q.rest && !beside(q.rest));
+  const hint = (name: string) => how.parts?.find((p) => last(p.food) === last(name))?.kind;
+  const some = said.some((q) => foods.whole(q.rest));
+  const slices = /\bpizza/i.test(what) && how.unit === "slice";
+  const grams = (name: string) => {
+    const kind = foods.whole(name)?.kind ?? hint(name) ?? (/cheese/i.test(name) ? "cheese" : "other");
+    return { kind: (KINDS as readonly string[]).includes(kind) ? (kind as How["kind"]) : "other", amount: Math.round((FILLING[kind] ?? 40) / (slices ? 3 : 1)) };
+  };
+  const filling = (name: string, amount: number | null, unit: string | null): How => {
+    const g = grams(name);
+    const weighed = unit && /^(g|gram|kg|oz|ounce|ml|lb|pound)$/.test(unit);
+    return amount !== null && (weighed || unit === "slice" || unit === "piece" || !unit)
+      ? { food: name, amount, unit: unit ?? "piece", size: null, kind: g.kind }
+      : { food: name, amount: g.amount, unit: "g", size: null, kind: g.kind };
+  };
+  // The thing that holds them, bare: a tortilla, two slices, the roll.
+  const bare = words(food).every((w) => BARE_HOLDER.includes(w));
+  const one = (name: string, amount: number, unit: string): How => ({ food: name, amount, unit, size: null });
+  const base = !bare ? one(food, 1, slices ? "slice" : "piece")
+    : /\bwrap/i.test(what) ? one("tortilla", 1, "piece")
+    : /\btoast/i.test(what) ? one("toast", 2, "slice")
+    : /\bsandwich/i.test(what) ? one("sandwich bread", 2, "slice")
+    : SANDWICH.test(what) ? one("bread", 90, "g")
+    : one(food, 1, slices ? "slice" : "piece");
+  // What the model already counted gets the weight a filling has, where it gave none. Its «wrap» or «sandwich»
+  // among the parts is the bare bread: ours of that name is already filled.
+  const holds = (p: How) => HOLDER.test(p.food) || foods.find(p.food, !!p.kind)?.kind === "bread";
+  const kept = usable.map((p) => (/^(?:wrap|sandwich|panino|sub)s?$/i.test(p.food.trim()) ? base
+    : p.amount == null && said.some((q) => last(q.rest) === last(p.food)) ? filling(p.food, null, null) : p));
+  if (kept.length && !kept.some(holds)) kept.unshift(base);
+  const added = said.filter((q) => !held.has(last(q.rest)) && (foods.whole(q.rest) || hint(q.rest) || some))
+    .map((q) => filling(q.rest, q.article ? null : q.amount, q.unit));
+  const changed = kept.length !== usable.length || kept.some((p, i) => p !== usable[i]);
+  if (!added.length) return changed ? { ...how, food, parts: kept, told: true } : sandwiched(what, how, foods);
+
+  const whole = slices || how.unit === null || how.unit === "piece" || how.unit === "serving";
+  return {
+    ...how, food, amount: whole ? how.amount : null, unit: slices ? "slice" : null,
+    parts: [...(kept.length ? kept : [base]), ...added], told: true,
+  };
 }
 
 // «mini chicken legs», «meatballs»: many of them and no number is a serving, never one piece.
