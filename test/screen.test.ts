@@ -52,7 +52,9 @@ describe("the top", () => {
 describe("the bottom", () => {
   test("installed, the page is the whole screen and the ground under the dock is its colour", async () => {
     const { home, rest } = await split("app.css");
-    expect(home).toMatch(/html, body \{ height: 100vh; \}/);
+    // 100vh where the page draws under the clock (an older icon), 100dvh where it starts below it (a new one).
+    expect(home).toContain("html, body { height: min(100vh, calc(100dvh + 10 * env(safe-area-inset-top))); }");
+    expect(home).not.toMatch(/height: 100vh/);
     expect(home).toMatch(/html \{[^}]*overflow: hidden[^}]*background: var\(--gc-room-2\)/);
     expect(rest).toContain("height: 100dvh"); // a Safari tab is as it was
   });

@@ -328,16 +328,16 @@ body.gc-typing .gc-room { padding-top: env(safe-area-inset-top); } /* the header
 
 /* On the home screen. iOS 26 blurs about 97pt at the top: it lets go of a solid sticky band, and an icon
    added earlier still draws under the clock, so there the header reads lower. 100dvh comes out short of the
-   screen there, 100vh does not. */
+   screen there, 100vh does not. An icon added now has no top inset, and there 100vh runs off the bottom. */
 @media (display-mode: standalone) and (pointer: coarse) {
-  html, body { height: 100vh; }
+  html, body { height: min(100vh, calc(100dvh + 10 * env(safe-area-inset-top))); }
   html { overflow: hidden; background: var(--gc-room-2); }
   .gc-top { position: sticky; top: 0; z-index: 2; background: var(--gc-room);
     padding-top: calc(8px + env(safe-area-inset-top) + min(env(safe-area-inset-top), 32px)); }
   .gc-stage { background: linear-gradient(var(--gc-room), transparent 56px); } /* the lamp glow comes in with no edge */
   body.gc-typing .gc-room { padding-top: calc(env(safe-area-inset-top) + min(env(safe-area-inset-top), 32px)); }
   body.gc-typing .gc-stage { background: none; } /* no band above him, so nothing to fade from */
-  .gc-setup, .gc-chest, .gc-sheet, .gc-end { bottom: auto; height: 100vh; }
+  .gc-setup, .gc-chest, .gc-sheet, .gc-end { bottom: auto; height: min(100vh, calc(100dvh + 10 * env(safe-area-inset-top))); }
   .gc-setup { padding-top: 0; } /* My table brings its own band; a padded scroller would push it onto the tickets */
   .gc-picture { padding-top: calc(10px + env(safe-area-inset-top) + min(env(safe-area-inset-top), 32px)); }
   .gc-sheet { padding-top: calc(16px + env(safe-area-inset-top) + min(env(safe-area-inset-top), 32px)); }
