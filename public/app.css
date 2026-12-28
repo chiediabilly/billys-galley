@@ -336,6 +336,7 @@ body.gc-typing .gc-room { padding-top: env(safe-area-inset-top); } /* the header
     padding-top: calc(8px + env(safe-area-inset-top) + min(env(safe-area-inset-top), 32px)); }
   .gc-stage { background: linear-gradient(var(--gc-room), transparent 56px); } /* the lamp glow comes in with no edge */
   body.gc-typing .gc-room { padding-top: calc(env(safe-area-inset-top) + min(env(safe-area-inset-top), 32px)); }
+  body.gc-typing .gc-stage { background: none; } /* no band above him, so nothing to fade from */
   .gc-setup, .gc-chest, .gc-sheet, .gc-end { bottom: auto; height: 100vh; }
   .gc-setup { padding-top: 0; } /* My table brings its own band; a padded scroller would push it onto the tickets */
   .gc-picture { padding-top: calc(10px + env(safe-area-inset-top) + min(env(safe-area-inset-top), 32px)); }
