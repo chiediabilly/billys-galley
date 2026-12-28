@@ -47,23 +47,8 @@ export const matchRecipe = (plate: string, profile: Profile | null) =>
   BY_NAME.get(key(plate))?.find((r) => !recipeRule(r, profile)) ?? null;
 
 // ---- allergies and nevers, on every ingredient ----
-// What an ingredient may carry that its own name does not say.
-const CARRIES: [RegExp, string][] = [
-  [/pasta|spaghetti|ramen|noodle|bread|\bbuns\b|flour|pita|couscous|gnocchi|pancake|soy sauce|sausage|\bhot dogs\b|broth/, "wheat gluten"],
-  [/milk|butter|yogurt|cream|parmesan|parmigiano|mozzarella|cheddar|feta|ricotta|pesto|pancake|\bbuns\b|crusty bread|sandwich bread|breadcrumbs|sausage|\bhot dogs\b/, "dairy milk lactose"],
-  [/parmesan|mozzarella|cheddar|feta|ricotta|pesto/, "cheese"],
-  [/\beggs?\b|mayonnaise|pancake|gnocchi|ramen|noodle|pasta|spaghetti|\bbuns\b/, "egg"],
-  [/pesto|walnut/, "nut"], [/peanut/, "peanut nut"],
-  [/soy sauce|tofu/, "soy"], [/sesame|hummus|\bbuns\b/, "sesame"],
-  [/salmon|tuna|\bfish\b|curry sauce/, "fish"], [/shrimp|curry sauce/, "shellfish shrimp"],
-  [/broth|sausage|\bhot dogs\b/, "celery"], [/mayonnaise|sausage|\bhot dogs\b/, "mustard"],
-  [/chicken/, "chicken poultry meat"], [/turkey/, "turkey poultry meat"], [/beef/, "beef meat"],
-  [/pork|bacon|sausage|\bhot dogs\b/, "pork meat"],
-];
-const carried = (i: Ingredient) => {
-  const name = `${i.as} ${i.food}`.toLowerCase();
-  return `${name} ${CARRIES.filter(([re]) => re.test(name)).map(([, tags]) => tags).join(" ")}`;
-};
+// What an ingredient hides is lib/allergens.ts's to know.
+const carried = (i: Ingredient) => `${i.as} ${i.food}`;
 
 function textRule(text: string, profile: Profile): Rule | null {
   // Somebody who skips olives still cooks in the oil; an allergy does not.

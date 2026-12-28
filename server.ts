@@ -7,7 +7,7 @@ import { balance } from "./lib/balance";
 import { biteNamed, goesOn, hadAlready, nextBite, safeBite, type Bite } from "./lib/bites";
 import { isEating, ownLines, portioned, tally, type DayWord } from "./lib/tally";
 import {
-  LINES, VARIANTS, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, onlyPortion, parseAnswer, pick, plainPlate, prompt, quantity, roundFood, tokens, urgent, dinnerTalk, vague, voiceLine, words,
+  LINES, VARIANTS, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, stumped, onlyPortion, parseAnswer, pick, plainPlate, prompt, quantity, roundFood, tokens, urgent, dinnerTalk, vague, voiceLine, words,
   type Answer, type Rule,
 } from "./lib/billy";
 import { SPOKEN_ROOM, TAMPA, asksAboutChest, bodyAche, dropBanned, dropCheckup, dropQuiz, factFor, isLow, leaks, namedFood, noNumbers, plainFood, soften } from "./lib/character";
@@ -557,6 +557,8 @@ export function createApp(options: Options = {}) {
     const things = thingsSeen(seen);
     if (!things) return null;
     if (things.length > MOST.things) throw tooMuch();
+    const unsure = stumped(visit.profile);
+    if (unsure) return { say: unsure, mood: "worried", waiting: false };
     const { on, out } = coldPlate(things, visit.profile);
     const left = out.length ? ` Left off: ${out.map((t) => excerpt(t, visit.profile)).join(", ")}.` : "";
     if (!on.length) return { say: `Nothin' there goes on a plate at this table.${left} Name me somethin' else.`, mood: "worried", waiting: true };
@@ -610,6 +612,8 @@ export function createApp(options: Options = {}) {
     if (!mine.length || !volunteers(visit, self)) return null;
     const bite = nextBite(visit, minutesNow(visit));
     const sentences = sentencesOf(say);
+    const unsure = stumped(visit.profile);
+    if (unsure) return `${sentences.find((s) => !s.includes("?")) ?? LINES.gotIt} ${unsure}`;
     if (!bite) {
       const { short, full } = balance(visit, minutesNow(visit));
       return full || !short.length ? labelled(`${sentences[0] ?? LINES.gotIt} ${LINES.covered}`, visit.profile) : null;
@@ -653,7 +657,7 @@ export function createApp(options: Options = {}) {
     const bite = mine && !isKid(visit, who) ? pencilled ?? nextBite(visit, minutes) : null;
     const word = mine && ownLines(visit).length ? tally(visit, minutes).word : null;
     const { short, full } = balance(visit, minutes);
-    const next = bite ? orderFor(bite, visit) : full || !short.length ? LINES.covered : "";
+    const next = bite ? orderFor(bite, visit) : mine && stumped(visit.profile) ? stumped(visit.profile)! : full || !short.length ? LINES.covered : "";
     const lead = !numbers ? [] : [LINES.noNumbers, word ? DAY_SAID[word] : LINES.nothingYet];
     const say = [...lead, next].filter(Boolean).join(" ") || LINES.askFood;
     return { say: labelled(say, visit.profile), mood: "taking", ...(bite ? { bite } : {}) };

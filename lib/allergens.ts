@@ -1,0 +1,207 @@
+// What an allergy or never word means: the one list, used by every path that puts food in front of somebody.
+// EU Reg. 1169/2011 annex II, the US nine, the conditions people type, and every food of ours that holds each.
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { openFoods, type Foods } from "./foods";
+import { words } from "./words";
+
+type Family = {
+  say: string; // the words people use for it, comma separated: English, Italian, misspellings
+  in?: string; // what holds it, hidden ones too
+  not?: string; // phrases that hold the word and not the thing
+  also?: string[]; // whole families inside this one
+};
+
+// Sausages and hot dogs carry a lot that their names do not say.
+const LINKS = "sausage, hot dog";
+// Mixed things, which may hold any nut.
+const NUT_MIXES = "trail mix, granola, cereal, muesli, protein bar, energy bar";
+const WHEAT = `bread, breadcrumb, crumb, flour, pasta, spaghetti, noodle, ramen, gnocchi, couscous, pita, tortilla, bun, roll, pancake, waffle, soy sauce, broth, stock, ${LINKS}, meatball, curry sauce, soup, minestrone, cracker, granola, cereal, muesli, protein bar, energy bar, toast, sandwich, wrap, quesadilla, burrito, pizza, burger, lasagna, dumpling, carbonara, mac, grilled, cookie, cake, seitan, stir, teriyaki, soy, beer`;
+const DAIRY = `milk, butter, cheese, cream, yogurt, yoghurt, parmesan, parmigiano, mozzarella, cheddar, feta, ricotta, pesto, kefir, whey, casein, ghee, pancake, waffle, bun, crusty bread, sandwich bread, breadcrumb, crumb, ${LINKS}, granola, cereal, protein bar, energy bar, chocolate, mac, pizza, lasagna, alfredo, quesadilla, risotto, carbonara, smoothie, curry sauce`;
+const NO_DAIRY = "peanut butter, coconut milk, almond milk, soy milk, oat milk, rice milk, butter bean";
+const NOT_MEAT = "bean burger, veggie burger, vegetable burger, hot dog bun, dog bun";
+
+const FAMILIES: Record<string, Family> = {
+  gluten: {
+    say: "gluten, gluton, glutin, glutine, wheat, weat, grano, frumento, farina, celiac, coeliac, celliac, ceoliac, celiac disease, coeliac disease, celiachia, celiaco, celiaca, flour, barley, orzo, rye, segale, spelt, farro, kamut, semolina, bulgur, malt, oat, avena",
+    in: `${WHEAT}, wheat, gluten, barley, rye, oat, oatmeal, spelt, farro, semolina, bulgur, malt, orzo`,
+    not: "corn tortilla, tortilla corn",
+  },
+  dairy: {
+    say: "dairy, dairey, diary, milk, lactose, lactos, lactose intolerant, latte, latticini, lattosio, formaggio, cheese, casein, whey",
+    in: DAIRY, not: NO_DAIRY,
+  },
+  egg: {
+    say: "egg, egss, uovo, uova, albumen",
+    in: "egg, mayo, mayonnaise, pancake, waffle, gnocchi, ramen, noodle, pasta, spaghetti, bun, omelet, omelette, frittata, carbonara, quiche, meatball, aioli",
+  },
+  fish: {
+    say: "fish, fis, pesce, salmon, tuna",
+    in: "fish, seafood, salmon, tuna, cod, sardine, anchovy, sushi, curry sauce, caesar, worcestershire",
+  },
+  crustacean: {
+    say: "crustacean, crustacea, crustaceo, crostacei, crostaceo, shrimp, prawn, praun, gamberi, gambero, gamberetti, scampi, crab, lobster, crayfish",
+    in: "shrimp, prawn, scampi, crab, lobster, crayfish, seafood, sushi, paella, curry sauce, crustacean",
+  },
+  mollusc: {
+    say: "mollusc, mollusk, mollusco, molluschi, mussel, cozze, clam, vongole, oyster, scallop, squid, calamari, octopus, snail",
+    in: "mussel, clam, oyster, scallop, squid, calamari, octopus, snail, seafood, sushi, paella, mollusc, mollusk",
+  },
+  shellfish: { say: "shellfish, shell fish, shelfish, shellfis, frutti di mare", in: "shellfish", also: ["crustacean", "mollusc"] },
+  seafood: { say: "seafood, sea food", also: ["fish", "shellfish"] },
+  peanut: {
+    say: "peanut, peenut, penut, pea nut, peanut butter, groundnut, arachide, arachidi",
+    in: `peanut, groundnut, nut, satay, thai, ${NUT_MIXES}`,
+  },
+  nut: {
+    say: "nut, tree nut, frutta a guscio, frutta secca, noce, noci, mandorle, mandorla, nocciole, nocciola, pistacchio, pistacchi, anacardi, almond, almon, cashew, walnut, pistachio, hazelnut, pecan, macadamia, pine nut, brazil nut",
+    in: `nut, peanut, almond, cashew, walnut, pistachio, hazelnut, pecan, macadamia, pesto, satay, thai, ${NUT_MIXES}, marzipan, nutella, praline`,
+  },
+  soy: {
+    say: "soy, soya, soja, soia, soybean, soya bean, soy bean",
+    in: "soy, soya, soybean, soy sauce, tofu, edamame, miso, tempeh, teriyaki, ramen, stir, sushi, chocolate",
+  },
+  sesame: { say: "sesame, seasame, sesami, sesamo, tahini", in: "sesame, hummus, tahini, bun, sushi" },
+  mustard: { say: "mustard, musterd, senape", in: `mustard, mayonnaise, mayo, ${LINKS}, dressing` },
+  celery: { say: "celery, celeriac, sedano", in: `celery, celeriac, broth, stock, ${LINKS}, soup, minestrone` },
+  sulphite: {
+    say: "sulphite, sulfite, sulphur dioxide, sulfur dioxide, solfiti, solfito, anidride solforosa",
+    in: `wine, vinegar, dried apricot, dried fruit, date, trail mix, ${LINKS}, bacon, ham, salami, salame, broth, ketchup, mustard, jam, syrup, pickle, olive, shrimp, prawn`,
+  },
+  lupin: { say: "lupin, lupine, lupini, lupino", in: "lupin, lupine, lupini" },
+
+  pork: {
+    say: "pork, maiale, suino",
+    in: `pork, bacon, ham, ${LINKS}, dog, ribs, carnitas, prosciutto, salami, salame, mortadella, coppa, speck, pancetta, pepperoni, guanciale, lard`,
+    not: "hot dog bun, dog bun",
+  },
+  beef: {
+    say: "beef, manzo",
+    in: "beef, burger, burrito, meatball, steak, meatloaf, taco, chili, bresaola, veal, dog",
+    not: NOT_MEAT,
+  },
+  meat: {
+    say: "meat, red meat, carne",
+    in: "meat, beef, pork, chicken, turkey, poultry, lamb, veal, burger, dog, sausage, bacon, ham, meatball, meatloaf, steak, ribs, carnitas, prosciutto, salami, salame, mortadella, bresaola, coppa, speck, pancetta, pepperoni, guanciale, lard",
+    not: NOT_MEAT,
+  },
+  poultry: { say: "poultry, pollame", in: "chicken, turkey, poultry, duck" },
+  chicken: { say: "chicken, pollo", in: "chicken" },
+  turkey: { say: "turkey, tacchino", in: "turkey" },
+
+  tomato: {
+    say: "tomato, pomodoro, pomodori",
+    in: "tomato, salsa, ketchup, pizza, marinara, bolognese, ragu, minestrone, vegetable soup, chili, bruschetta, shakshuka",
+  },
+  garlic: {
+    say: "garlic, aglio",
+    in: `garlic, pesto, hummus, salsa, ketchup, tomato sauce, ${LINKS}, salami, salame, meatball, broth, stock, soup, minestrone, curry sauce, guacamole, aioli`,
+  },
+  onion: {
+    say: "onion, cipolla, cipolle",
+    in: `onion, salsa, ketchup, tomato sauce, ${LINKS}, meatball, broth, stock, soup, minestrone, curry sauce, guacamole`,
+  },
+  corn: {
+    say: "corn, maize, mais",
+    in: "corn, cornmeal, polenta, popcorn, corn tortilla, tortilla corn, tortilla chip, syrup, ketchup, cereal, granola",
+  },
+  coconut: { say: "coconut, cocco", in: "coconut, curry sauce" },
+  citrus: { say: "citrus, agrumi", in: "citrus, lemon, lime, orange, tangerine, mandarin, grapefruit, hummus, mayonnaise" },
+  lemon: { say: "lemon, limone", in: "lemon, hummus, mayonnaise" },
+  strawberry: { say: "strawberry, fragole", in: "strawberry, jam" },
+  avocado: { say: "avocado", in: "avocado, guacamole" },
+  chickpea: { say: "chickpea, chick pea, ceci", in: "chickpea, hummus" },
+  legume: { say: "legume, legumi, pulse", in: "legume, bean, lentil, chickpea, pea, soy, tofu, edamame, peanut, hummus, lupin" },
+  nightshade: { say: "nightshade, solanacee", in: "potato, pepper, eggplant", also: ["tomato"] },
+  honey: { say: "honey, miele", in: "honey, granola" },
+  gelatin: { say: "gelatin, gelatine, gelatina", in: "gelatin, gelatine, marshmallow, jello, gummy" },
+  alcohol: { say: "alcohol, alcool, alcol", in: "alcohol, wine, beer, liquor, tiramisu" },
+  caffeine: { say: "caffeine, caffeina", in: "coffee, espresso, chocolate, tea, cola" },
+  spicy: { say: "spicy, piccante", in: "spicy, curry, chili, salsa, jalapeno, kimchi, buffalo, pepperoni" },
+
+  vegetarian: {
+    say: "vegetarian, vegitarian, vegiterian, vegetariano, vegetariana, veggie",
+    also: ["meat", "fish", "shellfish", "gelatin"],
+  },
+  vegan: { say: "vegan, vegano, vegana, plant based", also: ["vegetarian", "egg", "dairy", "honey"] },
+  pescatarian: { say: "pescatarian, pescetarian", also: ["meat", "gelatin"] },
+  kosher: { say: "kosher, casher", also: ["meat", "pork", "shellfish"] },
+  halal: { say: "halal, halaal", also: ["meat", "pork", "alcohol", "gelatin"] },
+  pregnant: {
+    say: "pregnant, pregnancy, pregnent, incinta, gravidanza",
+    in: "raw, rare, sushi, mayo, mayonnaise, aioli, fried egg, carbonara, tiramisu, prosciutto, salami, salame, coppa, speck, bresaola, mortadella, pepperoni, ham, roast beef, sliced turkey, smoked salmon, feta, ricotta, soft cheese",
+    also: ["alcohol"],
+  },
+};
+
+const phrases = (list = "") => list.split(",").map((s) => words(s).join(" ")).filter(Boolean);
+const TERMS = new Map<string, string[]>(); // a word or phrase people type, and its families
+for (const [name, f] of Object.entries(FAMILIES)) {
+  for (const t of phrases(f.say)) TERMS.set(t, [...(TERMS.get(t) ?? []), name]);
+}
+const LONGEST = Math.max(...[...TERMS.keys()].map((t) => t.split(" ").length));
+
+// The talk around the word, never a food.
+const FILLER = new Set(words(
+  "a an the to of and or no not free food foods tree i im m am is are have has got my me we he she allergy allergies allergic intolerant intolerance disease condition diet severe serious very really all any every kind type product products eat cant can t don dont please anything with sensitivity sensitive strict also particular",
+));
+// Said by people, and too loose to look for in a food's name.
+const TOO_WIDE = new Set(phrases("tree nut, red meat, pea nut, shell fish, sea food, soy bean, soya bean, chick pea, plant based, veggie, pulse, frutta secca, frutta a guscio"));
+
+let table: Foods | null = null;
+const DATA = join(import.meta.dir, "..", "data");
+const json = (name: string) => JSON.parse(readFileSync(join(DATA, name), "utf8"));
+const foods = () => (table ??= openFoods(json("foods.json"), existsSync(join(DATA, "house.json")) ? json("house.json") : undefined));
+const plainFood = (name: string) => {
+  const entry = foods().named(name) as { dish?: boolean } | null;
+  return !!entry && !entry.dish;
+};
+
+type Meaning = { families: string[]; own: string[]; understood: boolean };
+function read(rule: string): Meaning {
+  const said = words(rule);
+  const families: string[] = [];
+  const rest: string[] = [];
+  for (let i = 0; i < said.length; ) {
+    let n = Math.min(LONGEST, said.length - i);
+    while (n > 0 && !TERMS.has(said.slice(i, i + n).join(" "))) n--;
+    if (n) families.push(...TERMS.get(said.slice(i, i + n).join(" "))!);
+    else if (!FILLER.has(said[i]!)) rest.push(said[i]!);
+    i += n || 1;
+  }
+  const understood = rest.length ? plainFood(rest.join(" ")) || rest.every(plainFood) : families.length > 0;
+  return { families, own: rest, understood };
+}
+
+/** Whether he knows what this word rules out: a listed one, or a plain food. If not, he picks nothing himself. */
+export const understood = (rule: string) => read(rule).understood;
+/** A listed family, so more than the name is checked. */
+export const listed = (rule: string) => {
+  const m = read(rule);
+  return m.families.length > 0 && !m.own.length;
+};
+
+export type Block = { find: string[]; not: string[] };
+
+/** What this word rules out: each family with its own exceptions, and the words themselves. */
+export function blocks(rule: string): Block[] {
+  const { families, own } = read(rule);
+  const out: Block[] = own.length ? [{ find: own, not: [] }] : [];
+  const seen = new Set<string>();
+  const add = (name: string) => {
+    if (seen.has(name)) return;
+    seen.add(name);
+    const f = FAMILIES[name]!;
+    out.push({ find: [...phrases(f.say), ...phrases(f.in)].filter((p) => !TOO_WIDE.has(p)), not: phrases(f.not) });
+    f.also?.forEach(add);
+  };
+  families.forEach(add);
+  return out;
+}
+
+/** Whether these words of a plate or an ingredient run into the block. */
+export function holds(plate: string[], { find, not }: Block): boolean {
+  let text = ` ${plate.join(" ")} `;
+  for (const p of not) text = text.replaceAll(` ${p} `, " | ");
+  return find.some((p) => text.includes(` ${p} `));
+}

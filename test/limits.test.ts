@@ -24,7 +24,8 @@ const timed = async (run: () => Promise<any>) => {
 describe("at the limits", () => {
   test("every request stays under 50 ms, and the last rule of all still counts", async () => {
     const v = visitor(kitchen().app);
-    const seated = await timed(() => v.post("/api/profile", atLimits()));
+    // Allergies he knows: one he does not would stop the fridge plate.
+    const seated = await timed(() => v.post("/api/profile", atLimits((p) => { p.allergies = p.allergies.map(() => "kiwi"); })));
     expect(seated.out.status).toBe(200);
     expect(seated.ms).toBeLessThan(50);
     await v.say("I'm at the fridge");

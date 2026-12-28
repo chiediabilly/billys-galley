@@ -1,5 +1,5 @@
 // Dinner and the calls: what is due, what goes on the table, what he remembers.
-import { VARIANTS, isSafe, labelled, pick, unknownAllergies, words } from "./billy";
+import { VARIANTS, byNameOnly, isSafe, labelled, pick, stumped, unknownAllergies, words } from "./billy";
 import { hadLunch } from "./nudge";
 import { balance, greenPlate, judge, judgeDinner, matchRecipe, RECIPES, score, whyFor, type Recipe } from "./recipes";
 import { LEAN_NOTE, TONIGHT, goalOf, selfName, slowing } from "./goals";
@@ -48,7 +48,7 @@ function pullFor(plate: string, visit: Visit): string {
 }
 
 function label(because: string, visit: Visit): string {
-  const unknown = unknownAllergies(visit.profile);
+  const unknown = byNameOnly(visit.profile);
   return unknown.length ? `${because} Check the label for ${unknown.join(", ")}.` : because;
 }
 
@@ -79,6 +79,7 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 // Liked plates everybody at the table can have, else plain stand-ins that pass the same filter.
 export function platesFor(visit: Visit): string[] {
+  if (unknownAllergies(visit.profile).length) return [];
   const liked = visit.profile?.plates.length ? visit.profile.plates : HOUSE_PLATES;
   const fine = liked.filter((p) => fits(p, visit));
   return fine.length ? fine : STAND_INS.filter((p) => fits(p, visit));
@@ -89,11 +90,12 @@ const fits = (plate: string, visit: Visit) => !judge(plate, visit.profile).rule;
 
 // A ticket picked before a rule changed comes off the rail.
 export function vet(visit: Visit) {
-  if (visit.dinner && judgeDinner(visit.dinner, visit.profile).rule) visit.dinner = null;
+  if (visit.dinner && (unknownAllergies(visit.profile).length || judgeDinner(visit.dinner, visit.profile).rule)) visit.dinner = null;
 }
 
 // What they like, else every recipe, else the stand-ins.
 function candidates(visit: Visit): string[] {
+  if (unknownAllergies(visit.profile).length) return [];
   const liked = (visit.profile?.plates ?? []).filter((p) => fits(p, visit));
   if (liked.length) return liked;
   const all = RECIPES.map((r) => r.name).filter((p) => fits(p, visit));
@@ -205,7 +207,7 @@ export function ring(kind: "missed" | "dinner", visit: Visit, minutes: number): 
   visit.dinner ??= chooseDinner(visit, minutes);
   const d = visit.dinner;
   if (d?.lean && !slowing(visit, selfName(visit), minutes)) unlean(d);
-  if (!d) return { say: `${name}, your table's got me stumped. Tell me what you can eat.`, mood: "worried" };
+  if (!d) return { say: stumped(visit.profile) ?? `${name}, your table's got me stumped. Tell me what you can eat.`, mood: "worried" };
   const lines = d.lean ? VARIANTS.lean
     : !kindsOfDay(visit, minutes).includes("missed lunch") ? VARIANTS.dinner
     : minutes < minutesOf(visit.profile?.dinnerAt ?? "16:00") ? VARIANTS.early : VARIANTS.hungry;

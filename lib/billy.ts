@@ -1,4 +1,5 @@
 // Who Billy is: what he is told, what comes back, and what he says without a model.
+import { blocks, holds, listed, understood, type Block } from "./allergens";
 import { SHEET } from "./character";
 import { KINDS, mergeHow, readHow, type Foods, type How } from "./foods";
 import { bodyAche, emergency, foodTalk } from "./character";
@@ -137,37 +138,7 @@ export const dinnerTalk = (text: string, foods: Foods, profile: Profile | null) 
 export const inTrouble = (text: string) =>
   /starv(e|ing|ed) (myself|on purpose)|(want|trying|need) to eat (nothing|as little as|less than i need|less and less)|not (letting myself|allowed to) eat|(stop|quit) eating|mak(e|ing) myself (throw up|sick)|purg(e|ing|ed)\b|skipping (meals|food) on purpose|(don'?t|do not) deserve (to eat|food|(a |any )?(breakfast|lunch|dinner|supper|meal))/i.test(text);
 
-// What is safe to put on the table: filtered here, never left to the model.
-const FISH = "seafood salmon tuna cod sardine anchovy sushi";
-const SHELLFISH = "seafood shrimp prawn crab lobster mussel clam oyster scallop sushi paella";
-const WHEAT = "bread pasta spaghetti noodle pizza burger burrito dog sandwich grilled toast pancake waffle lasagna ramen dumpling carbonara mac";
-// Soy sauce is brewed with wheat, and these usually carry it.
-const SOY_SAUCE = "stir teriyaki soy";
-const HIDES_IN: Record<string, string> = {
-  dairy: "milk cheese butter cream yogurt mac pizza pancake waffle lasagna parmesan alfredo quesadilla risotto carbonara",
-  lactose: "milk cheese butter cream yogurt mac pizza pancake waffle lasagna parmesan alfredo quesadilla risotto carbonara",
-  gluten: `wheat ${WHEAT} ${SOY_SAUCE}`,
-  wheat: `gluten ${WHEAT} ${SOY_SAUCE}`,
-  egg: "omelet omelette frittata pancake waffle carbonara mayo quiche meatball ramen",
-  fish: FISH,
-  shellfish: SHELLFISH,
-  seafood: `fish shellfish ${FISH} ${SHELLFISH}`,
-  peanut: "nut satay thai",
-  nut: "peanut almond cashew walnut pistachio pesto satay thai",
-  soy: "tofu ramen stir teriyaki miso edamame sushi",
-  sesame: "hummus tahini sushi",
-  meat: "beef pork chicken turkey lamb burger dog sausage bacon ham meatball steak ribs",
-  beef: "burger dog burrito meatball steak meatloaf taco chili",
-  pork: "bacon ham dog sausage ribs carnitas",
-  spicy: "curry chili salsa jalapeno kimchi buffalo",
-};
-
-// Own entries only: a typed word can be "constructor".
-const hidesIn = (word: string) => (Object.hasOwn(HIDES_IN, word) ? HIDES_IN[word]! : "");
-
 export { words };
-const FILLER = ["and", "or", "no", "free", "food", "tree"];
-const meant = (rule: string) => words(rule).filter((w) => !FILLER.includes(w));
 
 // Sizes, amounts, containers and the talk between them: none of it is a food.
 const PORTION = words("a an the of it them that this one ones two three four five six seven eight nine ten half quarter third couple few some more bit lot whole thing things stuff all rest another other each like about maybe just only or and so really pretty very kind sort big small large huge giant little tiny medium regular full double bowl plate cup mug glass glasses piece slice serving portion helping scoop spoon spoonful handful bite forkful mouthful sip nibble splash drizzle dollop crumb hundred pound lb kilo slab hunk chunk can bottle box bag container pot dish gram g kg oz ounce ml liter pound lb");
@@ -200,8 +171,8 @@ export function foldPortions(lines: Food[]): Food[] {
 
 export type Rule = { word: string; who: string | null; kind: "allergy" | "never" };
 
-// The profile's rules as words to look up, worked out once: a profile is read fresh for every request.
-type Compiled = { rules: Rule[]; byWord: Map<string, number> };
+// The profile's rules as things to look for, worked out once: a profile is read fresh for every request.
+type Compiled = { rules: Rule[]; looks: Block[][] };
 const compiled = new WeakMap<Profile, Compiled>();
 
 function compile(profile: Profile): Compiled {
@@ -212,22 +183,16 @@ function compile(profile: Profile): Compiled {
     ...profile.nevers.map((word) => ({ word, who: null, kind: "never" as const })),
     ...profile.table.flatMap((p) => p.nevers.map((word) => ({ word, who: p.name, kind: "never" as const }))),
   ];
-  const byWord = new Map<string, number>(); // the word, and the first rule it breaks
-  rules.forEach(({ word }, i) => {
-    const bad = meant(word);
-    for (const w of [...bad, ...bad.flatMap((x) => words(hidesIn(x)))]) if (!byWord.has(w)) byWord.set(w, i);
-  });
-  compiled.set(profile, (done = { rules, byWord }));
+  compiled.set(profile, (done = { rules, looks: rules.map((r) => blocks(r.word)) }));
   return done;
 }
 
 // The first allergy or never at the table that this plate runs into.
 export function brokenRule(plate: string, profile: Profile | null): Rule | null {
   if (!profile) return null;
-  const { rules, byWord } = compile(profile);
-  let first = Infinity;
-  for (const w of words(plate)) first = Math.min(first, byWord.get(w) ?? Infinity);
-  return rules[first] ?? null;
+  const { rules, looks } = compile(profile);
+  const said = words(plate);
+  return rules[looks.findIndex((l) => l.some((b) => holds(said, b)))] ?? null;
 }
 
 // A long name shortened to be shown, keeping the word that breaks a rule. Never used before a check.
@@ -243,13 +208,22 @@ export function excerpt(name: string, profile: Profile | null, max = 30): string
 
 export const isSafe = (plate: string, profile: Profile | null) => !brokenRule(plate, profile);
 
-// Allergies the lists know nothing about: only their name can be matched.
+// Allergies he does not understand: with one of these he picks nothing by himself.
 export const unknownAllergies = (profile: Profile | null) =>
-  (profile?.allergies ?? []).filter((a) => meant(a).some((w) => !hidesIn(w)));
+  (profile?.allergies ?? []).filter((a) => !understood(a));
+
+// What he says then. Null when he knows every word.
+export function stumped(profile: Profile | null): string | null {
+  const word = unknownAllergies(profile)[0];
+  return word === undefined ? null : `I don't know «${excerpt(word, profile)}». What can you eat?`;
+}
+
+// Matched by name only, listed nowhere: the label is theirs to read.
+export const byNameOnly = (profile: Profile | null) => (profile?.allergies ?? []).filter((a) => !listed(a));
 
 // His spoken line, with the label warning where it cannot be cut off.
 export function labelled(say: string, profile: Profile | null): string {
-  if (!unknownAllergies(profile).length) return say;
+  if (!byNameOnly(profile).length) return say;
   const warning = "Check the label.";
   return say.length + warning.length < 140 ? `${say} ${warning}` : `${warning} ${say}`;
 }

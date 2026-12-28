@@ -65,7 +65,7 @@ describe("filter gaps", () => {
 
   test("an allergy he does not know: match by name, say check the label, never say safe", async () => {
     expect(isSafe("Kiwi bowl", avoiding("kiwi"))).toBe(false);
-    for (const nevers of [["celery"], ["celery", "a very long and unusual allergen name here", "lupin"]]) {
+    for (const nevers of [["kiwi"], ["kiwi", "mushrooms"]]) {
       const v = visitor(kitchen().app);
       await v.post("/api/profile", { profile: { ...family, allergies: nevers, plates: ["Tomato soup and grilled cheese"] } });
       const { body } = await v.post("/api/bell", { at: "16:00" });
@@ -76,6 +76,16 @@ describe("filter gaps", () => {
       expect(swap.say.toLowerCase()).toContain("check the label");
       expect(swap.state.dinner.because.toLowerCase()).toContain("check the label");
     }
+  });
+
+  test("a word he does not understand: no dinner by himself, he asks", async () => {
+    const v = visitor(kitchen().app);
+    await v.post("/api/profile", { profile: { ...family, allergies: ["a very long and unusual allergen name here"] } });
+    const { body } = await v.post("/api/bell", { at: "16:00" });
+    expect(body.say).toContain("I don't know");
+    expect(body.say).toContain("What can you eat?");
+    expect(body.state.dinner).toBeNull();
+    expect(body.state.missing ?? null).toBeNull();
   });
 });
 

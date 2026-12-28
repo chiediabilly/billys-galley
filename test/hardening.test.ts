@@ -24,8 +24,8 @@ describe("built-in names typed as words", () => {
     }
     const bell = await v.post("/api/bell", { at: "16:00" });
     expect(bell.status).toBe(200);
-    expect(bell.body.state.dinner.plate).toBe("Burgers");
-    expect(bell.body.state.dinner.because).toContain("constructor");
+    expect(bell.body.say).toContain("I don't know «constructor»");
+    expect(bell.body.state.dinner).toBeNull();
     expect((await v.say("nah, burgers")).status).toBe(200);
   });
 });
@@ -35,7 +35,7 @@ describe("tick", () => {
     const db = join(mkdtempSync(join(tmpdir(), "billy-")), "billy.db");
     const seat = async () => {
       const v = visitor(kitchen({ db }).app);
-      await v.post("/api/profile", { profile });
+      await v.post("/api/profile", { profile: { ...profile, allergies: [] } });
       return v;
     };
     const raw = new Database(db, { create: true });

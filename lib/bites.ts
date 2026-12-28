@@ -1,7 +1,7 @@
 // The next thing to eat: real things, five minutes at most, picked in code for what the day lacks.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { words } from "./billy";
+import { unknownAllergies, words } from "./billy";
 import { balance, GREEN_FOOD, type Nutrient } from "./balance";
 import { openFoods, type Foods } from "./foods";
 import { goalOf } from "./goals";
@@ -51,6 +51,7 @@ const LIGHT = 260; // what somebody slowing down is offered
 /** Every ingredient, and what it hides, against every allergy and never at the table. */
 export function safeBite(b: Bite, profile: Profile | null): boolean {
   if (!profile) return true;
+  if (unknownAllergies(profile).length) return false; // a word he does not know: nothing is safe
   // Nobody knows what is in leftovers.
   const strict = profile.allergies.length || profile.nevers.length || profile.table.some((p) => p.nevers.length);
   if (strict && /leftover/i.test(b.name)) return false;
