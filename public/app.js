@@ -1,7 +1,7 @@
 // The counter: hold and talk, or type. Ties Billy (billy.js) and setup (setup.js) to the server.
 // Both of those may be missing; the counter works without them.
 import { quicken, PACE, DEEP } from "./voice.js";
-import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, lineSheetHTML, claimSheetHTML, placematsHTML, SAMPLE } from "./check.js";
+import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, lineSheetHTML, claimSheetHTML, recipeSheetHTML, placematsHTML, SAMPLE } from "./check.js";
 import { showSign, forgetSign, tellAllergy } from "./sign.js";
 
 export const MAX_MS = 14500; // the server refuses more than 15 s
@@ -497,6 +497,7 @@ async function boot() {
     show(out.say, out.speech, out.heard);
     if (out.ask) askBack();
     if (out.open === "copy") openCopy();
+    if (out.open === "recipe") openRecipe();
     // A dinner named before he ever asked: ask now, and the server drops it if it is not safe.
     if (out.state.dinner && !out.state.profile) setTimeout(() => askAllergies(), 900);
   }
@@ -543,15 +544,19 @@ async function boot() {
   el.carbon.addEventListener("click", openCopy);
   /** Who can have eaten something: «me» goes by the name on the profile. */
   const peopleNow = () => (state?.profile?.table ?? []).map((s) => (s.kind === "me" ? state.profile.name || s.name : s.name));
+  const openRecipe = () => state?.dinner?.card && openSheet(recipeSheetHTML(state.dinner), el.rail.querySelector(".gc-ticket"));
   function openClaim(e) {
     const ticket = e.target.closest(".gc-ticket");
     if (!ticket || !state?.dinner || busy) return false;
-    openSheet(claimSheetHTML(state.dinner, peopleNow()), ticket);
+    // A ticket with a recipe: the slip opens it, its own button is for eating it.
+    if (state.dinner.card && e.target.closest("[data-do]")?.dataset.do !== "eat") openRecipe();
+    else openSheet(claimSheetHTML(state.dinner, peopleNow()), ticket);
     return true;
   }
   el.rail.addEventListener("click", openClaim);
   el.rail.addEventListener("keydown", (e) => {
-    if ((e.key === "Enter" || e.key === " ") && openClaim(e)) e.preventDefault();
+    // Real buttons answer the keys by themselves.
+    if (!e.target.closest("button") && (e.key === "Enter" || e.key === " ") && openClaim(e)) e.preventDefault();
   });
   let tapped = null; // the line the sheet is about
   function openLine(e) {
@@ -583,6 +588,7 @@ async function boot() {
     if (what === "remove") change("/api/line", { id: tapped, remove: true });
     if (what === "close") closeSheet();
     if (what === "everybody") for (const box of el.card.querySelectorAll("input")) box.checked = true;
+    if (what === "eat" && state.dinner) openSheet(claimSheetHTML(state.dinner, peopleNow()), el.rail.querySelector(".gc-ticket"));
     if (what === "claim") change("/api/claim", { who: [...el.card.querySelectorAll("input:checked")].map((i) => i.value) });
     if (what === "copy") change("/api/copy", { ids: [...el.card.querySelectorAll("input:checked")].map((i) => Number(i.value)) });
   });

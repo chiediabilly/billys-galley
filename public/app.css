@@ -140,6 +140,20 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--gc-lamp); o
 .gc-ticket:focus-visible { outline: 3px solid var(--gc-lamp); outline-offset: 2px; }
 .gc-claim { margin-top: 8px; font-size: .8rem; color: #2f6b47; text-decoration: underline dotted; text-underline-offset: 3px; }
 .gc-because { margin-top: 4px; font: 1.02rem/1.35 var(--gc-hand); color: var(--gc-pencil); }
+/* a ticket with a recipe: the slip opens it, one button under it for eating it */
+.gc-cook, .gc-cook:active { cursor: default; background-color: #fffaf0; }
+.gc-open-recipe { display: block; width: 100%; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; }
+.gc-open-recipe > span { display: block; }
+.gc-open-recipe .gc-plate span { font-family: var(--gc-diner); }
+.gc-open-recipe:active { transform: none; background: #efe6cf; }
+.gc-kicker { font: 700 .9rem var(--gc-diner); color: #9c2a22; }
+.gc-eat { width: 100%; min-height: 44px; margin-top: 10px; border-radius: 12px; border: 1px solid #2f6b47; background: none; color: #2f6b47; font: 700 1rem var(--gc-diner); }
+.gc-recipe h3 { margin: 4px 0; font: 700 .9rem var(--gc-diner); color: #9c2a22; }
+.gc-recipe ul, .gc-recipe ol { margin: 0 0 10px; line-height: 1.4; }
+.gc-recipe ul { list-style: none; padding: 0; }
+.gc-recipe ul li { padding: 6px 0; border-bottom: 1px solid var(--gc-rule); }
+.gc-recipe ol { padding-left: 1.3em; }
+.gc-recipe ol li { margin-bottom: 8px; }
 
 .gc-paper { transform-origin: 50% 0; background: repeating-linear-gradient(transparent 0 27px, rgba(159, 191, 154, .45) 27px 28px), var(--gc-cream);
   color: var(--gc-ink); border-radius: 0 0 4px 4px; padding: 16px 14px 14px; box-shadow: 0 10px 24px rgba(0, 0, 0, .45); overflow-wrap: anywhere; }

@@ -129,10 +129,31 @@ export function chestHTML(chest) {
 <button type="button" class="gc-shut">Shut the chest</button>`;
 }
 
+/** The recipe: what to buy for this table, then the steps. */
+export function recipeSheetHTML(dinner) {
+  const card = dinner.card;
+  return `<h2 id="gc-sheet-title">${esc(dinner.plate)} <span>${esc(card.minutes)} min · for ${esc(card.for)}</span></h2>
+<div class="gc-recipe"><h3>What you need</h3><ul>${card.buy.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>
+<h3>Do this</h3><ol>${card.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol></div>
+<button type="button" class="gc-big" data-do="eat">I'm eating it</button>
+<button type="button" class="gc-shut-sheet" data-do="close">Close</button>`;
+}
+
 export function dinnerHTML(dinner, prev) {
   if (!dinner) return "";
   const changed = !!prev && prev.plate !== dinner.plate;
-  return `<article class="gc-ticket${changed || prev === undefined ? " gc-swing" : ""}" tabindex="0" role="button" aria-haspopup="dialog">
+  const swing = changed || prev === undefined ? " gc-swing" : "";
+  if (dinner.card) return `<article class="gc-ticket gc-cook${swing}">
+<button type="button" class="gc-open-recipe" data-do="recipe" aria-haspopup="dialog">
+<span class="gc-kicker">Tonight</span>
+${dinner.crossed ? `<span class="gc-crossed"><s>${esc(dinner.crossed)}</s></span>` : ""}
+<span class="gc-plate">${esc(dinner.plate)} <span>for ${esc(dinner.for)}</span></span>
+${dinner.because ? `<span class="gc-because">${esc(dinner.because)}</span>` : ""}
+${dinner.pull ? `<span class="gc-pull">Pull this now: <b>${esc(dinner.pull)}</b></span>` : ""}
+<span class="gc-claim">Shopping and steps</span></button>
+<button type="button" class="gc-eat" data-do="eat" aria-haspopup="dialog">I'm eating it</button>
+</article>`;
+  return `<article class="gc-ticket${swing}" tabindex="0" role="button" aria-haspopup="dialog">
 <h2>Tonight</h2>
 ${dinner.crossed ? `<p class="gc-crossed"><s>${esc(dinner.crossed)}</s></p>` : ""}
 <p class="gc-plate">${esc(dinner.plate)} <span>for ${esc(dinner.for)}</span></p>

@@ -1,6 +1,7 @@
 // Dinner and the calls: what is due, what goes on the table, what he remembers.
 import { VARIANTS, isSafe, labelled, pick, unknownAllergies, words } from "./billy";
 import { hadLunch } from "./nudge";
+import { balance, greenPlate, hasRecipe, matchRecipe, RECIPES, score, whyFor, type Recipe } from "./recipes";
 import { LEAN_NOTE, TONIGHT, goalOf, selfName, slowing } from "./goals";
 import type { Dinner, Mood, Nah, Visit } from "./store";
 
@@ -53,8 +54,11 @@ function label(because: string, visit: Visit): string {
 export function makeDinner(plate: string, visit: Visit, crossed: string | null = null, why?: string, lean = false): Dinner {
   const n = visit.lines.length;
   const because = why ?? (n === 0 ? "Your check's blank. The pencil's insulted." : `${n} on your check today. Time for somethin' with a plate.`);
+  const recipe = matchRecipe(plate, visit.profile);
+  visit.had = [...visit.had.filter((h) => h.day !== visit.day), { day: visit.day, plate }].slice(-6);
   return {
-    plate, for: visit.profile?.table.length || 1, pull: pullFor(plate, visit), crossed,
+    plate, for: visit.profile?.table.length || 1, crossed, ...(recipe ? { recipe: recipe.name } : {}),
+    pull: !recipe ? pullFor(plate, visit) : recipe.pull && isSafe(recipe.pull, visit.profile) ? recipe.pull : NEUTRAL_PULL,
     because: label(lean ? `${because} ${LEAN_NOTE}` : because, visit), ...(lean ? { lean } : {}),
   };
 }
@@ -77,29 +81,64 @@ export function platesFor(visit: Visit): string[] {
   return fine.length ? fine : STAND_INS.filter((p) => isSafe(p, visit.profile));
 }
 
+// A plate he may name on his own: fine by its name, and by every ingredient when there is a recipe for it.
+const fits = (plate: string, visit: Visit) =>
+  isSafe(plate, visit.profile) && (!hasRecipe(plate) || !!matchRecipe(plate, visit.profile));
+
+// What they like, else every recipe, else the stand-ins.
+function candidates(visit: Visit): string[] {
+  const liked = (visit.profile?.plates ?? []).filter((p) => fits(p, visit));
+  if (liked.length) return liked;
+  const all = RECIPES.map((r) => r.name).filter((p) => fits(p, visit));
+  return all.length ? all : platesFor(visit);
+}
+
+// Not one of the last five; when everything was, the one longest ago.
+function unhad(plates: string[], visit: Visit): string[] {
+  const recent = visit.had.filter((h) => h.day !== visit.day).slice(-5).map((h) => h.plate.toLowerCase());
+  const fresh = plates.filter((p) => !recent.includes(p.toLowerCase()));
+  if (fresh.length || !plates.length) return fresh;
+  return [...plates].sort((a, b) => recent.lastIndexOf(a.toLowerCase()) - recent.lastIndexOf(b.toLowerCase())).slice(0, 1);
+}
+
+// The ones that best fill what the day is short of. A liked plate with no recipe takes its turn among them.
+function best(plates: string[], visit: Visit, day: ReturnType<typeof balance>): string[] {
+  const scored = plates.map((plate) => ({ plate, recipe: matchRecipe(plate, visit.profile) }))
+    .map((c) => ({ ...c, score: c.recipe ? score(c.recipe as Recipe, day) : null }));
+  const known = scored.flatMap((c) => (c.score === null ? [] : [c.score]));
+  const top = Math.max(...known);
+  return scored.filter((c) => c.score === null || c.score >= top - Math.abs(top) * 0.15).map((c) => c.plate);
+}
+
 export function chooseDinner(visit: Visit, minutes: number): Dinner | null {
-  const plates = platesFor(visit);
+  const plates = candidates(visit);
   if (!plates.length) return null;
   // Slowing somebody down leans to the plates with something green, when there are any.
   const lean = slowing(visit, selfName(visit), minutes);
-  const green = lean ? plates.filter((p) => GREEN.test(p)) : [];
-  const from = green.length ? green : plates;
+  const green = lean ? plates.filter((p) => {
+    const recipe = matchRecipe(p, visit.profile);
+    return recipe ? greenPlate(recipe) : GREEN.test(p);
+  }) : [];
+  const day = balance(visit, minutes);
+  const from = best(unhad(green.length ? green : plates, visit), visit, day);
   let plate = from[Number(visit.day.replaceAll("-", "")) % from.length]!;
   let crossed: string | null = null;
   let why: string | undefined;
 
   const kinds = kindsOfDay(visit, minutes);
-  const kept = visit.nahs.filter((n) => n.day !== visit.day && isSafe(n.wanted, visit.profile));
+  const kept = visit.nahs.filter((n) => n.day !== visit.day && fits(n.wanted, visit));
   for (const kind of kinds) {
     const nah = kept.find((n) => n.kinds.includes(kind));
     if (!nah) continue;
-    // If the turn of the plates already landed on what he wanted, the pick to cross out is the old one.
+    // If the pick already landed on what he wanted, the one to cross out is the old one.
     const own = same(plate, nah.wanted) && isSafe(nah.refused, visit.profile) ? nah.refused : plate;
     plate = nah.wanted;
     crossed = same(own, plate) ? null : own;
     why = `${LAST_TIME[kind] ?? `Last ${kind}`}, you said nah to ${nah.refused.toLowerCase()} and wanted ${nah.wanted.toLowerCase()}.`;
     break;
   }
+  const recipe = matchRecipe(plate, visit.profile);
+  if (!why && recipe && visit.lines.length) why = whyFor(recipe, day) ?? undefined;
   if (kinds.includes("missed lunch")) {
     why = `${why ? `${why} ` : ""}No lunch on your check, so it's a big one. I saved room.`;
   }

@@ -14,6 +14,7 @@ export type Line = {
 export type Dinner = {
   plate: string; for: number; pull: string; because: string; crossed: null | string;
   lean?: boolean; // picked while slowing somebody down
+  recipe?: string; // its name in data/recipes.json
   rough?: { kcal: number | null; protein: number; carbs: number; fat: number; how?: How; counted?: string }; // one portion, asked for once
 };
 export type Nah = { day: string; kinds: string[]; refused: string; wanted: string; seeded?: boolean };
@@ -43,6 +44,7 @@ export type Visit = {
   lines: Line[];
   nextId: number;
   dinner: Dinner | null;
+  had: { day: string; plate: string }[]; // the latest dinners, one a day, oldest first
   nahs: Nah[]; // kept across days
   rang: { missed?: boolean; dinner?: boolean }; // calls already made today
   past: Day[]; // finished days, oldest first
@@ -68,7 +70,7 @@ export const KEEP_DAYS = 7; // voice files and counters
 const KEEP_MS = KEEP_DAYS * 86400_000;
 export const VISITOR_DAYS = 30; // a visitor's row, counted from the last visit
 export const blankVisit = (): Visit => ({
-  profile: null, day: "", jump: null, mood: "opening", lines: [], nextId: 1, dinner: null, nahs: [], rang: {},
+  profile: null, day: "", jump: null, mood: "opening", lines: [], nextId: 1, dinner: null, had: [], nahs: [], rang: {},
   past: [], first: "", visited: "", days: 0, chestOpened: false, turns: 0, said: [], low: "", tampa: 0, tampaDay: "", zone: "", fridge: false, off: 0, undo: null, moves: {},
 });
 

@@ -13,12 +13,13 @@ import {
 } from "./lib/caps";
 import { recordingSeconds } from "./lib/length";
 import { NUDGE, answer as answerCall, callback, called, isOff, moveOn, nudgeSaid, shown as nudgeShown, waiting, type Answered } from "./lib/nudge";
+import { answerFrom, cardFor, recipeNamed, recipeQuestion, recipeRule } from "./lib/recipes";
 import { chooseDinner, dueCall, keepNah, makeDinner, platesFor, ring, seedMemory, unlean } from "./lib/dinner";
 import {
   GOALS, LEAN_NOTE, MEAL_SIZE, alreadyAte, asksSeconds, asksTotal, eitherWay, goalOf, goalSaid, isKid, picking, selfName, setGoal, slowing, total, wantsToSkip,
 } from "./lib/goals";
 import { HHMM, MOST_DEVICES, blankPhone, deliver, dueMessage, openVapid, readSub, words as messageWords, type Phone } from "./lib/push";
-import { VISITOR_DAYS, blankVisit, openStore, type Goal, type Line, type Mood, type Person, type Profile, type Visit } from "./lib/store";
+import { VISITOR_DAYS, blankVisit, openStore, type Goal, type Line, type Mood, type Person, type Profile, type Visit, type Dinner } from "./lib/store";
 
 type Options = {
   env?: Record<string, string | undefined>;
@@ -44,6 +45,7 @@ const RULE_CHARS = 300;
 const MOST = { people: 12, rules: 60, ruleChars: 3000, plates: 40, things: 12 };
 
 // Yesterday again, said by itself: anything more is food, and goes to the kitchen.
+const NO_RECIPE = "No recipe of mine for that one. Say nah and name another.";
 const USUAL = /^(?:(?:oh|um|uh|hey|billy|just|gimme|give me|i'?ll (?:have|take)|i'?m (?:having|eating)|i had)[\s,]+)*(?:(?:the )?same(?: thing)? (?:as )?(?:i (?:had|ate) )?yesterday|yesterday'?s again|(?:the|my) usual)(?:[\s,]+(?:please|billy|again|today))*[.!]*$/i;
 
 // The recorder stops itself under 15 s; a second of slack for a slow one.
@@ -154,6 +156,29 @@ export function createApp(options: Options = {}) {
     store.save(id, visit);
   }
 
+  // Tonight's ticket, with its recipe for the people at the table when there is one.
+  function carded(visit: Visit) {
+    const d = visit.dinner;
+    const card = d && cardFor(d, visit.profile);
+    return card ? { ...d!, card } : d;
+  }
+
+  // The rule tonight's recipe breaks, by any of its ingredients.
+  const recipeBreaks = (dinner: Dinner, profile: Profile | null) => {
+    const recipe = dinner.recipe ? recipeNamed(dinner.recipe) : null;
+    return recipe ? recipeRule(recipe, profile) : null;
+  };
+
+  // «What do I need?», «how do I make it?»: answered from the recipe, no brain asked.
+  function fromRecipe(id: string, heard: string) {
+    const asked = recipeQuestion(heard);
+    const visit = asked ? load(id) : null;
+    if (!visit?.dinner) return null;
+    const card = cardFor(visit.dinner, visit.profile);
+    const say = card ? labelled(answerFrom(card, asked!), visit.profile) : NO_RECIPE;
+    return { heard, ...reply(id, visit, say, "taking", card ? { open: "recipe" } : {}) };
+  }
+
   function stateOf(id: string, visit: Visit) {
     const totals = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
     for (const l of visit.lines) {
@@ -162,7 +187,7 @@ export function createApp(options: Options = {}) {
     const before = new Date(Date.parse(`${visit.day}T12:00:00Z`) - 86400_000).toISOString().slice(0, 10);
     return {
       profile: visit.profile, clock: clockOf(visit), mood: visit.mood,
-      check: { lines: visit.lines, totals }, dinner: visit.dinner,
+      check: { lines: visit.lines, totals }, dinner: carded(visit),
       canTalk: !deaf && caps.open(id, now()) && caps.voiceOpen(id, now()) && caps.earsOpen(id, now()),
       days: visit.days,
       ...(nudgeShown(visit) ? { nudge: nudgeShown(visit) } : {}),
@@ -834,7 +859,7 @@ export function createApp(options: Options = {}) {
     const stopped = () => {
       const plate = visit.dinner?.plate;
       if (!plate) return reply(id, visit, LINES.noDinner, "suspicious");
-      const rule = brokenRule(plate, visit.profile);
+      const rule = brokenRule(plate, visit.profile) ?? recipeBreaks(visit.dinner!, visit.profile);
       if (rule) return reply(id, visit, refusal(plate, rule, visit), "worried");
       if (!who.length) return reply(id, visit, LINES.nobodyEating, "suspicious");
       const on = new Set(visit.lines.filter((l) => l.copyOf === `tonight:${plate}`).map((l) => l.who));
@@ -909,6 +934,8 @@ export function createApp(options: Options = {}) {
     if (seat && !people(load(id).profile).includes(seat)) throw new Refusal(400, "bad seat", LINES.badRequest);
     if ("text" in input && urgent(input.text, foods, load(id).profile)) return { heard: input.text, ...(await alarm(id)) };
     if ("text" in input && USUAL.test(input.text)) return usual(id, input.text);
+    const recipeAsked = "text" in input ? fromRecipe(id, input.text) : null;
+    if (recipeAsked) return recipeAsked;
     const typed = "text" in input ? answers(id, input.text) : null;
     if (typed) return { heard: (input as { text: string }).text, ...(await nudged(id, typed)) };
     const typeIt = (say: string = LINES.typeIt) => {
@@ -954,6 +981,8 @@ export function createApp(options: Options = {}) {
 
     if (urgent(heard, foods, load(id).profile)) return { heard, ...(await alarm(id)) };
     if (USUAL.test(heard)) return usual(id, heard);
+    const cooked = fromRecipe(id, heard);
+    if (cooked) return cooked;
     const spokenAnswer = answers(id, heard);
     if (spokenAnswer) return { heard, ...(await nudged(id, spokenAnswer)) };
 
@@ -1195,7 +1224,7 @@ export function createApp(options: Options = {}) {
       if (d) {
         // A memory that belonged to the demo family goes with it.
         const stale = seeded && !visit.nahs.some((n) => n.seeded);
-        visit.dinner = brokenRule(d.plate, profile) ? null
+        visit.dinner = brokenRule(d.plate, profile) || recipeBreaks(d, profile) ? null
           : makeDinner(d.plate, visit, stale ? null : d.crossed, stale ? undefined : d.because.split(" Check the label")[0]!.replace(` ${LEAN_NOTE}`, ""),
             !!d.lean && slowing(visit, selfName(visit), minutesNow(visit)));
       }

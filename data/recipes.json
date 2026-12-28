@@ -1,0 +1,1624 @@
+{
+ "about": "Written new for Billy. Serves 4; grams as bought, yld turns them into the weight the food table counts.",
+ "pantry": {
+  "rice": {
+   "food": "rice",
+   "as": "rice",
+   "yld": 2.8,
+   "cup": 185
+  },
+  "coldrice": {
+   "food": "rice",
+   "as": "cooked rice, from the freezer or yesterday",
+   "cup": 160
+  },
+  "pasta": {
+   "food": "plain pasta",
+   "as": "pasta",
+   "yld": 2.3
+  },
+  "spag": {
+   "food": "plain pasta",
+   "as": "spaghetti",
+   "yld": 2.3
+  },
+  "couscous": {
+   "food": "couscous",
+   "as": "couscous",
+   "yld": 2.6,
+   "cup": 175
+  },
+  "quinoa": {
+   "food": "quinoa",
+   "as": "quinoa",
+   "yld": 2.8,
+   "cup": 170
+  },
+  "polenta": {
+   "food": "polenta",
+   "as": "cornmeal",
+   "yld": 4.5,
+   "cup": 160
+  },
+  "potato": {
+   "food": "potato",
+   "as": "potatoes",
+   "each": 200,
+   "one": "potato"
+  },
+  "sweet": {
+   "food": "sweet potato",
+   "as": "sweet potatoes",
+   "each": 200,
+   "one": "sweet potato"
+  },
+  "bread": {
+   "food": "bread",
+   "as": "crusty bread",
+   "slice": 40
+  },
+  "sbread": {
+   "food": "sandwich bread",
+   "as": "sandwich bread",
+   "slice": 35
+  },
+  "bun": {
+   "food": "roll, white, hamburger bun",
+   "as": "hamburger buns",
+   "each": 60,
+   "one": "hamburger bun"
+  },
+  "dogbun": {
+   "food": "roll, white, hot dog bun",
+   "as": "hot dog buns",
+   "each": 50,
+   "one": "hot dog bun"
+  },
+  "pita": {
+   "food": "pita",
+   "as": "pita breads",
+   "each": 70,
+   "one": "pita bread"
+  },
+  "tortilla": {
+   "food": "tortilla",
+   "as": "flour tortillas",
+   "each": 60,
+   "one": "flour tortilla"
+  },
+  "cortilla": {
+   "food": "tortilla, corn",
+   "as": "corn tortillas",
+   "each": 30,
+   "one": "corn tortilla"
+  },
+  "gnocchi": {
+   "food": "gnocchi",
+   "as": "gnocchi"
+  },
+  "noodle": {
+   "food": "ramen",
+   "as": "ramen noodles",
+   "yld": 1
+  },
+  "pancake": {
+   "food": "pancake",
+   "as": "pancake batter",
+   "cup": 240
+  },
+  "egg": {
+   "food": "egg",
+   "as": "eggs",
+   "each": 50,
+   "one": "egg"
+  },
+  "chicken": {
+   "food": "chicken breast",
+   "as": "chicken breast",
+   "yld": 0.75
+  },
+  "thigh": {
+   "food": "chicken thigh",
+   "as": "boneless chicken thighs",
+   "yld": 0.75
+  },
+  "beef": {
+   "food": "ground beef",
+   "as": "ground beef",
+   "yld": 0.75
+  },
+  "turkey": {
+   "food": "turkey, ground",
+   "as": "ground turkey",
+   "yld": 0.75
+  },
+  "pork": {
+   "food": "pork chop",
+   "as": "boneless pork chops",
+   "yld": 0.8
+  },
+  "sausage": {
+   "food": "sausage",
+   "as": "sausages",
+   "yld": 0.8,
+   "each": 80,
+   "one": "sausage"
+  },
+  "bacon": {
+   "food": "bacon",
+   "as": "bacon",
+   "yld": 0.4
+  },
+  "hotdog": {
+   "food": "hot dog",
+   "as": "hot dogs",
+   "each": 50,
+   "one": "hot dog"
+  },
+  "salmon": {
+   "food": "salmon",
+   "as": "salmon fillets",
+   "yld": 0.85
+  },
+  "fish": {
+   "food": "fish",
+   "as": "white fish fillets",
+   "yld": 0.85
+  },
+  "shrimp": {
+   "food": "shrimp",
+   "as": "peeled shrimp",
+   "yld": 0.85
+  },
+  "tuna": {
+   "food": "tuna",
+   "as": "canned tuna, drained"
+  },
+  "tofu": {
+   "food": "tofu",
+   "as": "firm tofu"
+  },
+  "white": {
+   "food": "white beans, from canned",
+   "as": "white beans, canned and drained",
+   "cup": 180
+  },
+  "black": {
+   "food": "black beans, from canned",
+   "as": "black beans, canned and drained",
+   "cup": 180
+  },
+  "kidney": {
+   "food": "kidney beans, from canned",
+   "as": "kidney beans, canned and drained",
+   "cup": 180
+  },
+  "chickpea": {
+   "food": "chickpeas, from canned",
+   "as": "chickpeas, canned and drained",
+   "cup": 165
+  },
+  "lentil": {
+   "food": "lentils",
+   "as": "dry lentils",
+   "yld": 2.4,
+   "cup": 190
+  },
+  "onion": {
+   "food": "onions, raw",
+   "as": "onions",
+   "each": 150,
+   "one": "onion"
+  },
+  "garlic": {
+   "food": "garlic, raw",
+   "as": "garlic cloves",
+   "each": 4,
+   "one": "garlic clove"
+  },
+  "tomato": {
+   "food": "tomato",
+   "as": "tomatoes",
+   "each": 120,
+   "one": "tomato"
+  },
+  "sauce": {
+   "food": "tomato sauce",
+   "as": "tomato sauce",
+   "cup": 245
+  },
+  "carrot": {
+   "food": "carrot",
+   "as": "carrots",
+   "each": 70,
+   "one": "carrot"
+  },
+  "pepper": {
+   "food": "bell pepper",
+   "as": "bell peppers",
+   "each": 150,
+   "one": "bell pepper"
+  },
+  "zuc": {
+   "food": "zucchini",
+   "as": "zucchini",
+   "each": 200,
+   "one": "zucchini"
+  },
+  "eggplant": {
+   "food": "eggplant",
+   "as": "eggplant",
+   "each": 300,
+   "one": "eggplant"
+  },
+  "mush": {
+   "food": "mushroom",
+   "as": "mushrooms"
+  },
+  "spinach": {
+   "food": "spinach",
+   "as": "spinach"
+  },
+  "broccoli": {
+   "food": "broccoli",
+   "as": "broccoli"
+  },
+  "gbean": {
+   "food": "green beans",
+   "as": "green beans"
+  },
+  "peas": {
+   "food": "green peas, cooked",
+   "as": "frozen peas",
+   "cup": 145
+  },
+  "corn": {
+   "food": "corn",
+   "as": "corn kernels",
+   "cup": 150
+  },
+  "cabbage": {
+   "food": "cabbage, green, cooked",
+   "as": "cabbage"
+  },
+  "cauli": {
+   "food": "cauliflower, cooked",
+   "as": "cauliflower"
+  },
+  "kale": {
+   "food": "kale, cooked",
+   "as": "kale"
+  },
+  "lettuce": {
+   "food": "lettuce, raw",
+   "as": "lettuce"
+  },
+  "cuke": {
+   "food": "cucumber",
+   "as": "cucumbers",
+   "each": 200,
+   "one": "cucumber"
+  },
+  "avocado": {
+   "food": "avocado",
+   "as": "avocados",
+   "each": 150,
+   "one": "avocado"
+  },
+  "lemon": {
+   "food": "lemon",
+   "as": "lemons",
+   "each": 80,
+   "one": "lemon"
+  },
+  "banana": {
+   "food": "banana",
+   "as": "bananas",
+   "each": 120,
+   "one": "banana"
+  },
+  "berry": {
+   "food": "blueberry",
+   "as": "blueberries",
+   "cup": 150
+  },
+  "oil": {
+   "food": "olive oil",
+   "as": "cooking oil",
+   "tbsp": 14
+  },
+  "butter": {
+   "food": "butter",
+   "as": "butter",
+   "tbsp": 14
+  },
+  "milk": {
+   "food": "milk",
+   "as": "milk",
+   "ml": true,
+   "cup": 240
+  },
+  "yogurt": {
+   "food": "yogurt",
+   "as": "plain yogurt",
+   "cup": 245
+  },
+  "sour": {
+   "food": "sour cream",
+   "as": "sour cream",
+   "tbsp": 15
+  },
+  "parm": {
+   "food": "parmigiano",
+   "as": "parmesan",
+   "tbsp": 6
+  },
+  "mozz": {
+   "food": "mozzarella",
+   "as": "mozzarella"
+  },
+  "cheddar": {
+   "food": "cheese",
+   "as": "cheddar",
+   "cup": 110
+  },
+  "feta": {
+   "food": "feta",
+   "as": "feta"
+  },
+  "ricotta": {
+   "food": "ricotta",
+   "as": "ricotta",
+   "cup": 250
+  },
+  "mayo": {
+   "food": "mayonnaise",
+   "as": "mayonnaise",
+   "tbsp": 14
+  },
+  "ketchup": {
+   "food": "ketchup",
+   "as": "ketchup",
+   "tbsp": 17
+  },
+  "mustard": {
+   "food": "mustard",
+   "as": "mustard",
+   "tbsp": 15
+  },
+  "soy": {
+   "food": "soy sauce",
+   "as": "soy sauce",
+   "tbsp": 16,
+   "ml": true
+  },
+  "pb": {
+   "food": "peanut butter",
+   "as": "peanut butter",
+   "tbsp": 16
+  },
+  "pesto": {
+   "food": "pesto",
+   "as": "pesto",
+   "tbsp": 16
+  },
+  "salsa": {
+   "food": "salsa",
+   "as": "salsa",
+   "cup": 260
+  },
+  "hummus": {
+   "food": "hummus",
+   "as": "hummus",
+   "cup": 245
+  },
+  "broth": {
+   "food": "broth",
+   "as": "vegetable broth",
+   "ml": true,
+   "cup": 240
+  },
+  "currysauce": {
+   "food": "curry sauce",
+   "as": "curry sauce",
+   "cup": 240
+  },
+  "coco": {
+   "food": "coconut milk, used in cooking",
+   "as": "canned coconut milk",
+   "ml": true,
+   "cup": 240
+  },
+  "walnut": {
+   "food": "walnuts",
+   "as": "walnuts",
+   "cup": 100
+  },
+  "olives": {
+   "food": "olives",
+   "as": "olives"
+  },
+  "syrup": {
+   "food": "syrup",
+   "as": "maple syrup",
+   "tbsp": 20,
+   "ml": true
+  },
+  "seeds": {
+   "food": "pumpkin seeds",
+   "as": "pumpkin seeds",
+   "tbsp": 9
+  },
+  "sesame": {
+   "food": "sesame oil",
+   "as": "sesame oil",
+   "tsp": 5
+  }
+ },
+ "recipes": [
+  {
+   "name": "Burgers",
+   "also": [
+    "burger",
+    "hamburgers"
+   ],
+   "minutes": 25,
+   "pull": "the patties",
+   "use": {
+    "beef": 600,
+    "bun": 240,
+    "tomato": 200,
+    "lettuce": 80,
+    "onion": 100,
+    "mayo": 30,
+    "ketchup": 40,
+    "potato": 600,
+    "oil": 20
+   },
+   "steps": [
+    "Cut the potatoes in sticks, oil 'em, into a 425°F (220°C) oven. Now.",
+    "Four patties, salt, a screaming hot pan. Don't squash 'em.",
+    "Flip once. They're done at 160°F (71°C) in the middle, not before.",
+    "Toast the buns, stack it up, eat over a plate like a human."
+   ]
+  },
+  {
+   "name": "Turkey burgers",
+   "minutes": 25,
+   "pull": "the patties",
+   "use": {
+    "turkey": 600,
+    "bun": 240,
+    "avocado": 200,
+    "tomato": 200,
+    "lettuce": 80,
+    "mayo": 30,
+    "gbean": 400,
+    "oil": 15
+   },
+   "steps": [
+    "Shape four patties. Wet hands, they stick less.",
+    "Hot pan, a little oil, until 165°F (74°C) in the middle.",
+    "Beans go in the next pan till they squeak.",
+    "Bun, avocado, tomato, lettuce. Beans on the side, no arguing."
+   ]
+  },
+  {
+   "name": "Bean burgers",
+   "also": [
+    "veggie burgers",
+    "black bean burgers"
+   ],
+   "minutes": 25,
+   "pull": "the buns",
+   "use": {
+    "black": 500,
+    "bun": 240,
+    "onion": 100,
+    "avocado": 200,
+    "tomato": 200,
+    "lettuce": 80,
+    "oil": 30,
+    "corn": 300
+   },
+   "steps": [
+    "Mash the beans with the chopped onion. Leave some lumps.",
+    "Four patties. Press 'em firm or they fall apart on ya.",
+    "Fry in hot oil till crusty on both sides. Leave 'em be.",
+    "Toast the buns, avocado on, corn next to it."
+   ]
+  },
+  {
+   "name": "Tacos",
+   "also": [
+    "beef tacos"
+   ],
+   "minutes": 20,
+   "pull": "the tortillas",
+   "use": {
+    "beef": 500,
+    "cortilla": 360,
+    "tomato": 300,
+    "lettuce": 150,
+    "onion": 150,
+    "avocado": 200,
+    "salsa": 200,
+    "black": 250
+   },
+   "steps": [
+    "Brown the beef with half the onion. Break it small.",
+    "Keep at it until no pink, 160°F (71°C). Salt it like you mean it.",
+    "Warm the tortillas in a dry pan and warm the beans.",
+    "Chop the rest, set it all out. Everybody builds their own."
+   ]
+  },
+  {
+   "name": "Fish tacos",
+   "minutes": 20,
+   "pull": "the tortillas",
+   "use": {
+    "fish": 600,
+    "cortilla": 360,
+    "cabbage": 250,
+    "avocado": 200,
+    "salsa": 250,
+    "yogurt": 120,
+    "lemon": 80,
+    "oil": 20,
+    "black": 250
+   },
+   "steps": [
+    "Salt the fish. Shred the cabbage thin.",
+    "Hot oil, fish in, until it flakes and reads 145°F (63°C).",
+    "Warm the tortillas and the beans.",
+    "Cabbage, fish, avocado, yogurt, lemon. Done."
+   ]
+  },
+  {
+   "name": "Pizza",
+   "also": [
+    "pita pizza"
+   ],
+   "minutes": 25,
+   "pull": "the pita",
+   "use": {
+    "pita": 360,
+    "sauce": 250,
+    "mozz": 250,
+    "pepper": 300,
+    "spinach": 150,
+    "oil": 20
+   },
+   "steps": [
+    "Oven to 450°F (230°C). All the way up.",
+    "Pita on a tray. Sauce thin, spinach, then the cheese.",
+    "Peppers on top, a little oil, ten minutes.",
+    "Cut it. Don't burn your mouth, you never wait."
+   ]
+  },
+  {
+   "name": "Spaghetti and meatballs",
+   "also": [
+    "spaghetti with meatballs",
+    "meatballs"
+   ],
+   "minutes": 35,
+   "pull": "the meatballs",
+   "use": {
+    "spag": 320,
+    "beef": 450,
+    "sauce": 600,
+    "onion": 100,
+    "garlic": 12,
+    "parm": 30,
+    "oil": 15,
+    "spinach": 200
+   },
+   "steps": [
+    "Water on, salted. Roll the beef into small balls.",
+    "Brown 'em all over, then simmer in sauce till 160°F (71°C) inside.",
+    "Boil the spaghetti. Drop the spinach in the sauce.",
+    "Toss, parmesan on top. Sit down to it."
+   ]
+  },
+  {
+   "name": "Tomato pasta",
+   "also": [
+    "spaghetti",
+    "pasta",
+    "spaghetti with tomato sauce"
+   ],
+   "minutes": 20,
+   "pull": "the peas",
+   "use": {
+    "pasta": 360,
+    "sauce": 500,
+    "garlic": 12,
+    "oil": 30,
+    "parm": 40,
+    "peas": 300
+   },
+   "steps": [
+    "Water on. Salt it like the sea.",
+    "Garlic in oil, don't burn it, then the sauce.",
+    "Pasta in. Peas for the last two minutes.",
+    "Toss it all together, cheese on top."
+   ]
+  },
+  {
+   "name": "Chicken and rice",
+   "minutes": 30,
+   "pull": "the chicken",
+   "use": {
+    "chicken": 600,
+    "rice": 300,
+    "onion": 150,
+    "carrot": 200,
+    "peas": 300,
+    "oil": 30,
+    "broth": 700
+   },
+   "steps": [
+    "Brown the chicken pieces in oil. Get some color on 'em.",
+    "Onion and carrot in, then the rice. Stir it once.",
+    "Broth in, lid on, low. Hands off for eighteen minutes.",
+    "Peas in. Chicken must read 165°F (74°C). Then we eat."
+   ]
+  },
+  {
+   "name": "Pancakes",
+   "minutes": 25,
+   "pull": "the berries",
+   "use": {
+    "pancake": 600,
+    "egg": 200,
+    "yogurt": 400,
+    "berry": 300,
+    "banana": 240,
+    "syrup": 40,
+    "butter": 20
+   },
+   "steps": [
+    "Butter a pan, medium heat. Not high, you animal.",
+    "Ladle the batter. Flip when the bubbles pop.",
+    "Eggs, scrambled soft, in the second pan till set.",
+    "Yogurt, berries and banana on the stack. Little syrup."
+   ]
+  },
+  {
+   "name": "Eggs and toast",
+   "also": [
+    "eggs on toast",
+    "breakfast for dinner"
+   ],
+   "minutes": 15,
+   "pull": "the bread",
+   "use": {
+    "egg": 400,
+    "sbread": 280,
+    "butter": 30,
+    "tomato": 360,
+    "spinach": 200,
+    "white": 250
+   },
+   "steps": [
+    "Spinach and beans in a pan with half the butter.",
+    "Eggs in the other pan. Low and slow, or fried, your call.",
+    "Cook till the whites are set. Toast the bread.",
+    "Butter it, pile it, tomatoes on the side."
+   ]
+  },
+  {
+   "name": "Mac and cheese",
+   "also": [
+    "macaroni and cheese"
+   ],
+   "minutes": 25,
+   "pull": "the peas",
+   "use": {
+    "pasta": 320,
+    "milk": 500,
+    "cheddar": 200,
+    "butter": 30,
+    "broccoli": 500
+   },
+   "steps": [
+    "Boil the pasta. Broccoli joins it for the last three minutes.",
+    "Drain. Same pot, butter and milk, warm it.",
+    "Cheddar in a handful at a time, stir till smooth.",
+    "Everything back in. Salt, pepper, spoons."
+   ]
+  },
+  {
+   "name": "Tomato soup and grilled cheese",
+   "also": [
+    "grilled cheese",
+    "grilled cheese and tomato soup"
+   ],
+   "minutes": 25,
+   "pull": "the bread",
+   "use": {
+    "sauce": 800,
+    "broth": 400,
+    "onion": 150,
+    "oil": 20,
+    "sbread": 280,
+    "cheddar": 160,
+    "butter": 30,
+    "white": 300
+   },
+   "steps": [
+    "Onion soft in oil. Sauce, broth and beans in.",
+    "Let it bubble ten minutes, then mash or blend.",
+    "Cheese between bread, butter outside, low pan.",
+    "Flip when gold. Dunk it. That's the law."
+   ]
+  },
+  {
+   "name": "Stir-fry",
+   "also": [
+    "stir fry",
+    "chicken stir-fry"
+   ],
+   "minutes": 20,
+   "pull": "the chicken",
+   "use": {
+    "chicken": 500,
+    "rice": 280,
+    "broccoli": 400,
+    "pepper": 300,
+    "carrot": 150,
+    "garlic": 8,
+    "soy": 50,
+    "oil": 30
+   },
+   "steps": [
+    "Rice on first. It's the slow one.",
+    "Chicken in strips, very hot pan, don't crowd it.",
+    "Cook to 165°F (74°C), then pull it out.",
+    "Vegetables in, three minutes. Chicken back, soy, toss."
+   ]
+  },
+  {
+   "name": "Tofu stir-fry",
+   "minutes": 25,
+   "pull": "the peas",
+   "use": {
+    "tofu": 500,
+    "rice": 280,
+    "broccoli": 400,
+    "pepper": 300,
+    "peas": 200,
+    "garlic": 8,
+    "soy": 50,
+    "oil": 30,
+    "sesame": 10
+   },
+   "steps": [
+    "Rice on. Pat the tofu dry, cube it.",
+    "Fry the tofu in hot oil till it's gold. Leave it alone.",
+    "Broccoli, pepper, peas in. Keep it crunchy.",
+    "Soy, garlic, sesame oil. Over the rice."
+   ]
+  },
+  {
+   "name": "Burritos",
+   "minutes": 25,
+   "pull": "the tortillas",
+   "use": {
+    "tortilla": 240,
+    "black": 400,
+    "rice": 150,
+    "beef": 300,
+    "salsa": 250,
+    "cheddar": 100,
+    "lettuce": 100,
+    "onion": 100
+   },
+   "steps": [
+    "Rice on.",
+    "Brown the beef with the onion, then the beans in.",
+    "No pink, 160°F (71°C). Warm the tortillas.",
+    "Fill, fold the ends, roll tight. Toast the seam."
+   ]
+  },
+  {
+   "name": "Bean burritos",
+   "also": [
+    "veggie burritos"
+   ],
+   "minutes": 15,
+   "pull": "the tortillas",
+   "use": {
+    "tortilla": 240,
+    "black": 600,
+    "corn": 300,
+    "salsa": 300,
+    "avocado": 300,
+    "lettuce": 100,
+    "cheddar": 80
+   },
+   "steps": [
+    "Beans and corn in a pan with half the salsa.",
+    "Mash a bit so it holds together.",
+    "Warm the tortillas. Slice the avocado.",
+    "Fill, roll, eat. No forks."
+   ]
+  },
+  {
+   "name": "Salmon and potatoes",
+   "also": [
+    "salmon"
+   ],
+   "minutes": 30,
+   "pull": "the salmon",
+   "use": {
+    "salmon": 520,
+    "potato": 800,
+    "gbean": 400,
+    "lemon": 80,
+    "oil": 30
+   },
+   "steps": [
+    "Potatoes in chunks, oil, into a 425°F (220°C) oven.",
+    "Give 'em fifteen minutes' head start.",
+    "Salmon and beans on the tray. Roast till 145°F (63°C).",
+    "Lemon over everything. Don't drown it."
+   ]
+  },
+  {
+   "name": "Big salad",
+   "also": [
+    "salad"
+   ],
+   "minutes": 15,
+   "pull": "",
+   "use": {
+    "lettuce": 300,
+    "tomato": 400,
+    "cuke": 300,
+    "chickpea": 500,
+    "egg": 200,
+    "feta": 120,
+    "oil": 50,
+    "bread": 200
+   },
+   "steps": [
+    "Eggs in boiling water, ten minutes, then cold water.",
+    "Tear the lettuce, chop the rest.",
+    "Chickpeas and feta on top, oil and salt.",
+    "Toss it big. Bread on the side, you're not a rabbit."
+   ]
+  },
+  {
+   "name": "Ramen",
+   "minutes": 25,
+   "pull": "the broth",
+   "use": {
+    "noodle": 600,
+    "broth": 1600,
+    "egg": 200,
+    "spinach": 300,
+    "carrot": 200,
+    "mush": 200,
+    "soy": 50,
+    "sesame": 10
+   },
+   "steps": [
+    "Broth up to a boil with the soy. Carrot and mushrooms in.",
+    "Eggs in another pot, seven minutes, cold water.",
+    "Noodles and spinach into the broth.",
+    "Bowls, egg halved on top, sesame oil. Slurp."
+   ]
+  },
+  {
+   "name": "Curry",
+   "also": [
+    "chicken curry"
+   ],
+   "minutes": 35,
+   "pull": "the chicken",
+   "use": {
+    "thigh": 500,
+    "rice": 280,
+    "onion": 150,
+    "currysauce": 500,
+    "chickpea": 250,
+    "spinach": 250,
+    "oil": 20
+   },
+   "steps": [
+    "Rice on. Onion soft in oil.",
+    "Chicken in pieces, brown it.",
+    "Sauce and chickpeas in, simmer till the chicken reads 165°F (74°C).",
+    "Spinach in at the end. Over the rice."
+   ]
+  },
+  {
+   "name": "Chickpea curry",
+   "also": [
+    "vegetable curry"
+   ],
+   "minutes": 25,
+   "pull": "the spinach",
+   "use": {
+    "chickpea": 600,
+    "coco": 400,
+    "sauce": 300,
+    "onion": 150,
+    "spinach": 300,
+    "rice": 240,
+    "garlic": 12,
+    "oil": 20
+   },
+   "steps": [
+    "Rice on. Onion and garlic soft in oil.",
+    "Curry spices from your shelf, one minute, don't scorch.",
+    "Chickpeas, sauce, coconut milk. Fifteen minutes.",
+    "Spinach in till it gives up. Over the rice."
+   ]
+  },
+  {
+   "name": "Hot dogs",
+   "also": [
+    "hot dog",
+    "franks"
+   ],
+   "minutes": 20,
+   "pull": "the buns",
+   "use": {
+    "hotdog": 300,
+    "dogbun": 300,
+    "cabbage": 400,
+    "kidney": 500,
+    "onion": 100,
+    "mustard": 30,
+    "ketchup": 30
+   },
+   "steps": [
+    "Simmer the beans with the onion.",
+    "Dogs in the pan, roll 'em till they blister.",
+    "Cabbage in the hot pan till soft at the edges.",
+    "Bun, dog, mustard. Beans and cabbage beside it."
+   ]
+  },
+  {
+   "name": "Bean soup",
+   "also": [
+    "white bean soup"
+   ],
+   "minutes": 30,
+   "pull": "the bread",
+   "use": {
+    "white": 600,
+    "broth": 1200,
+    "carrot": 200,
+    "onion": 150,
+    "kale": 200,
+    "garlic": 8,
+    "oil": 30,
+    "bread": 240
+   },
+   "steps": [
+    "Onion, carrot, garlic soft in oil.",
+    "Beans and broth in. Twenty minutes, lazy bubble.",
+    "Mash a few beans to thicken it, kale in.",
+    "Toast the bread. Dunk."
+   ]
+  },
+  {
+   "name": "Rice and roasted vegetables",
+   "minutes": 40,
+   "pull": "the cooked rice",
+   "use": {
+    "coldrice": 750,
+    "eggplant": 300,
+    "zuc": 400,
+    "pepper": 300,
+    "chickpea": 400,
+    "oil": 50
+   },
+   "steps": [
+    "Oven to 425°F (220°C). Vegetables in chunks.",
+    "Oil, salt, one layer on the tray. Chickpeas too.",
+    "Roast half an hour, turn once.",
+    "Frozen rice in the microwave, steaming all through, 165°F (74°C)."
+   ]
+  },
+  {
+   "name": "Baked potatoes and beans",
+   "also": [
+    "baked potatoes"
+   ],
+   "minutes": 20,
+   "pull": "the peas",
+   "use": {
+    "potato": 1000,
+    "kidney": 500,
+    "sauce": 300,
+    "onion": 100,
+    "sour": 80,
+    "peas": 200,
+    "oil": 15
+   },
+   "steps": [
+    "Stab the potatoes, microwave till soft, turn halfway.",
+    "Onion in oil, then beans and sauce.",
+    "Peas in for the last minute.",
+    "Split 'em, pile it on, sour cream on top."
+   ]
+  },
+  {
+   "name": "Spaghetti with meat sauce",
+   "also": [
+    "pasta with ragu",
+    "bolognese"
+   ],
+   "minutes": 30,
+   "pull": "the sauce",
+   "use": {
+    "spag": 320,
+    "beef": 400,
+    "sauce": 600,
+    "onion": 100,
+    "carrot": 100,
+    "zuc": 200,
+    "oil": 15,
+    "parm": 30
+   },
+   "steps": [
+    "Onion, carrot, zucchini chopped small, into oil.",
+    "Beef in, break it up.",
+    "Brown it through, 160°F (71°C), sauce in, simmer.",
+    "Boil the spaghetti, toss, cheese."
+   ]
+  },
+  {
+   "name": "Pesto pasta with chicken",
+   "also": [
+    "pesto pasta"
+   ],
+   "minutes": 25,
+   "pull": "the chicken",
+   "use": {
+    "pasta": 320,
+    "chicken": 400,
+    "pesto": 80,
+    "gbean": 300,
+    "tomato": 250
+   },
+   "steps": [
+    "Water on. Chicken in thin pieces.",
+    "Sear it until 165°F (74°C).",
+    "Pasta and green beans in the same pot.",
+    "Drain, pesto off the heat, tomatoes, chicken."
+   ]
+  },
+  {
+   "name": "Lemony white bean pasta",
+   "minutes": 20,
+   "pull": "the peas",
+   "use": {
+    "pasta": 320,
+    "white": 400,
+    "spinach": 250,
+    "peas": 200,
+    "lemon": 100,
+    "garlic": 12,
+    "oil": 40
+   },
+   "steps": [
+    "Pasta on.",
+    "Garlic in oil, beans in, mash some.",
+    "A cup of pasta water, spinach and peas.",
+    "Pasta in, lemon over, toss hard."
+   ]
+  },
+  {
+   "name": "Tuna pasta",
+   "minutes": 20,
+   "pull": "the peas",
+   "use": {
+    "pasta": 340,
+    "tuna": 240,
+    "sauce": 400,
+    "peas": 250,
+    "olives": 60,
+    "garlic": 8,
+    "oil": 30
+   },
+   "steps": [
+    "Pasta water on.",
+    "Garlic in oil, sauce and olives in.",
+    "Tuna goes in last, just to warm.",
+    "Peas with the pasta, toss the lot."
+   ]
+  },
+  {
+   "name": "Sausage and pepper pan",
+   "minutes": 30,
+   "pull": "the sausages",
+   "use": {
+    "sausage": 400,
+    "pepper": 450,
+    "onion": 200,
+    "potato": 600,
+    "oil": 15
+   },
+   "steps": [
+    "Potatoes small, microwave five minutes.",
+    "Brown the sausages in a big pan.",
+    "Peppers, onion, potatoes in with 'em.",
+    "Cook till the sausages read 160°F (71°C)."
+   ]
+  },
+  {
+   "name": "Pork chops with apple and cabbage",
+   "also": [
+    "pork chops"
+   ],
+   "minutes": 30,
+   "pull": "the chops",
+   "use": {
+    "pork": 600,
+    "cabbage": 500,
+    "potato": 700,
+    "onion": 100,
+    "butter": 30,
+    "mustard": 30
+   },
+   "steps": [
+    "Potatoes to boil.",
+    "Salt the chops, hot pan, don't poke 'em.",
+    "Flip once, out at 145°F (63°C). Let 'em rest.",
+    "Cabbage and onion in that pan. Mustard, mash, serve."
+   ]
+  },
+  {
+   "name": "Sheet pan chicken thighs",
+   "also": [
+    "roast chicken"
+   ],
+   "minutes": 40,
+   "pull": "the thighs",
+   "use": {
+    "thigh": 600,
+    "sweet": 700,
+    "broccoli": 500,
+    "oil": 30
+   },
+   "steps": [
+    "Oven to 425°F (220°C).",
+    "Sweet potatoes and chicken on the tray, oil, salt.",
+    "Broccoli joins after twenty minutes.",
+    "Out when the chicken reads 165°F (74°C)."
+   ]
+  },
+  {
+   "name": "Turkey chili",
+   "also": [
+    "chili"
+   ],
+   "minutes": 35,
+   "pull": "the chili tub",
+   "use": {
+    "turkey": 500,
+    "kidney": 500,
+    "black": 250,
+    "sauce": 500,
+    "onion": 150,
+    "pepper": 150,
+    "oil": 15
+   },
+   "steps": [
+    "Onion and pepper in oil.",
+    "Turkey in, cook it through to 165°F (74°C).",
+    "Beans, sauce, chili powder off your shelf.",
+    "Simmer twenty. Freeze what's left, you'll thank me."
+   ]
+  },
+  {
+   "name": "Bean chili with rice",
+   "also": [
+    "veggie chili"
+   ],
+   "minutes": 30,
+   "pull": "the corn",
+   "use": {
+    "kidney": 500,
+    "black": 400,
+    "sauce": 500,
+    "onion": 150,
+    "corn": 300,
+    "rice": 200,
+    "oil": 30
+   },
+   "steps": [
+    "Rice on. Onion soft in oil.",
+    "Beans, corn, sauce and your chili spices in.",
+    "Let it thicken twenty minutes.",
+    "Bowl it over the rice."
+   ]
+  },
+  {
+   "name": "Lentil stew",
+   "also": [
+    "lentil soup",
+    "lentils"
+   ],
+   "minutes": 40,
+   "pull": "the bread",
+   "use": {
+    "lentil": 280,
+    "carrot": 200,
+    "onion": 150,
+    "sauce": 300,
+    "broth": 1200,
+    "kale": 200,
+    "oil": 30,
+    "bread": 200
+   },
+   "steps": [
+    "Onion and carrot soft in oil.",
+    "Lentils, sauce, broth. Lid half on.",
+    "Thirty minutes, stir now and then.",
+    "Kale in at the end. Bread, dunk, done."
+   ]
+  },
+  {
+   "name": "Egg fried rice",
+   "also": [
+    "fried rice"
+   ],
+   "minutes": 20,
+   "pull": "the cooked rice",
+   "use": {
+    "coldrice": 750,
+    "egg": 300,
+    "peas": 300,
+    "carrot": 200,
+    "onion": 100,
+    "soy": 40,
+    "oil": 40
+   },
+   "steps": [
+    "Use cold rice from yesterday or the icebox.",
+    "Carrot, onion, peas in a very hot pan.",
+    "Rice in, fry till steaming all through, 165°F (74°C).",
+    "Eggs scrambled in a hole in the middle, soy, toss."
+   ]
+  },
+  {
+   "name": "Shrimp and rice",
+   "also": [
+    "shrimp"
+   ],
+   "minutes": 25,
+   "pull": "the shrimp",
+   "use": {
+    "shrimp": 500,
+    "rice": 300,
+    "pepper": 300,
+    "peas": 250,
+    "garlic": 12,
+    "butter": 30,
+    "lemon": 80
+   },
+   "steps": [
+    "Rice on.",
+    "Garlic in butter, pepper in.",
+    "Shrimp till pink and curled, 145°F (63°C).",
+    "Peas, lemon, over the rice."
+   ]
+  },
+  {
+   "name": "Fish with potatoes and greens",
+   "also": [
+    "fish"
+   ],
+   "minutes": 30,
+   "pull": "the fish",
+   "use": {
+    "fish": 700,
+    "potato": 900,
+    "gbean": 400,
+    "butter": 30,
+    "oil": 30,
+    "lemon": 80
+   },
+   "steps": [
+    "Potatoes to boil, beans on top the last five.",
+    "Pat the fish dry. Salt.",
+    "Butter and oil, fish till it reads 145°F (63°C).",
+    "Lemon in the pan, pour it over."
+   ]
+  },
+  {
+   "name": "Chicken quesadillas",
+   "also": [
+    "quesadillas"
+   ],
+   "minutes": 20,
+   "pull": "the chicken",
+   "use": {
+    "tortilla": 240,
+    "chicken": 400,
+    "cheddar": 150,
+    "pepper": 250,
+    "salsa": 250,
+    "black": 250
+   },
+   "steps": [
+    "Chicken small, hot pan.",
+    "Cook it to 165°F (74°C), peppers in.",
+    "Tortilla, cheese, filling, fold.",
+    "Crisp both sides. Beans and salsa beside."
+   ]
+  },
+  {
+   "name": "Chicken pita",
+   "also": [
+    "chicken wraps"
+   ],
+   "minutes": 20,
+   "pull": "the pita",
+   "use": {
+    "chicken": 500,
+    "pita": 280,
+    "cuke": 300,
+    "tomato": 250,
+    "yogurt": 200,
+    "lemon": 80,
+    "oil": 20,
+    "lettuce": 100
+   },
+   "steps": [
+    "Chicken in strips with lemon and oil.",
+    "Hot pan until 165°F (74°C).",
+    "Grate some cucumber into the yogurt.",
+    "Stuff the pitas. Napkins."
+   ]
+  },
+  {
+   "name": "Hummus and veg pitas",
+   "also": [
+    "hummus plate"
+   ],
+   "minutes": 10,
+   "pull": "the pita",
+   "use": {
+    "pita": 280,
+    "hummus": 300,
+    "chickpea": 250,
+    "cuke": 300,
+    "pepper": 200,
+    "tomato": 250,
+    "olives": 60
+   },
+   "steps": [
+    "Warm the pitas, straight from frozen is fine.",
+    "Slice everything that crunches.",
+    "Hummus thick inside, chickpeas in.",
+    "Fill, add olives. Ten minutes, no excuses."
+   ]
+  },
+  {
+   "name": "Gnocchi with sausage and spinach",
+   "minutes": 20,
+   "pull": "the sausages",
+   "use": {
+    "gnocchi": 800,
+    "sausage": 300,
+    "spinach": 300,
+    "sauce": 300
+   },
+   "steps": [
+    "Squeeze the sausage out of the skins into a pan.",
+    "Brown it through, 160°F (71°C).",
+    "Sauce and spinach in.",
+    "Gnocchi boil till they float. In they go."
+   ]
+  },
+  {
+   "name": "Gnocchi with tomato and mozzarella",
+   "also": [
+    "gnocchi"
+   ],
+   "minutes": 15,
+   "pull": "the sauce",
+   "use": {
+    "gnocchi": 900,
+    "sauce": 450,
+    "mozz": 180,
+    "spinach": 250,
+    "oil": 20
+   },
+   "steps": [
+    "Water on.",
+    "Warm the sauce with oil, spinach in.",
+    "Gnocchi till they float, two minutes.",
+    "Toss with mozzarella torn over."
+   ]
+  },
+  {
+   "name": "Couscous with chickpeas and vegetables",
+   "also": [
+    "couscous"
+   ],
+   "minutes": 20,
+   "pull": "the peas",
+   "use": {
+    "couscous": 280,
+    "chickpea": 500,
+    "zuc": 300,
+    "pepper": 250,
+    "peas": 200,
+    "oil": 40,
+    "lemon": 80
+   },
+   "steps": [
+    "Kettle on. Couscous in a bowl, hot water, lid.",
+    "Zucchini and pepper in a hot pan.",
+    "Chickpeas and peas in to warm.",
+    "Fork the couscous, lemon, oil, everything on."
+   ]
+  },
+  {
+   "name": "Quinoa bowls",
+   "also": [
+    "grain bowl"
+   ],
+   "minutes": 25,
+   "pull": "the corn",
+   "use": {
+    "quinoa": 240,
+    "black": 500,
+    "corn": 300,
+    "avocado": 300,
+    "tomato": 300,
+    "oil": 20,
+    "lemon": 80,
+    "seeds": 30
+   },
+   "steps": [
+    "Rinse the quinoa, boil it fifteen.",
+    "Warm the beans and corn.",
+    "Chop the tomato and avocado.",
+    "Bowls. Lemon, oil, seeds on top."
+   ]
+  },
+  {
+   "name": "Polenta with mushrooms and beans",
+   "also": [
+    "polenta"
+   ],
+   "minutes": 30,
+   "pull": "the mushrooms",
+   "use": {
+    "polenta": 240,
+    "mush": 500,
+    "white": 500,
+    "sauce": 300,
+    "garlic": 12,
+    "oil": 40,
+    "parm": 30
+   },
+   "steps": [
+    "Water and salt to a boil, rain the cornmeal in.",
+    "Stir. Keep stirring. Low.",
+    "Mushrooms and garlic hard in oil, beans and sauce in.",
+    "Polenta down, the rest on top, cheese."
+   ]
+  },
+  {
+   "name": "Veggie omelet and potatoes",
+   "also": [
+    "omelet",
+    "omelette",
+    "frittata"
+   ],
+   "minutes": 25,
+   "pull": "the potatoes",
+   "use": {
+    "egg": 450,
+    "potato": 600,
+    "pepper": 200,
+    "spinach": 200,
+    "cheddar": 60,
+    "oil": 30,
+    "tomato": 250
+   },
+   "steps": [
+    "Potatoes diced, microwave, then crisp in oil.",
+    "Beat the eggs. Vegetables soft in a pan.",
+    "Eggs over, lid on, low till set.",
+    "Cheese, fold, tomatoes on the side."
+   ]
+  },
+  {
+   "name": "Peanut noodles",
+   "minutes": 20,
+   "pull": "the peas",
+   "use": {
+    "spag": 320,
+    "pb": 80,
+    "soy": 40,
+    "carrot": 200,
+    "cuke": 250,
+    "peas": 200,
+    "sesame": 10
+   },
+   "steps": [
+    "Boil the noodles, peas in at the end.",
+    "Peanut butter, soy, sesame oil, a splash of hot water.",
+    "Cut carrot and cucumber in sticks.",
+    "Toss it all. Eat hot or cold."
+   ]
+  },
+  {
+   "name": "Ricotta spinach pasta",
+   "minutes": 20,
+   "pull": "the spinach",
+   "use": {
+    "pasta": 340,
+    "ricotta": 300,
+    "spinach": 400,
+    "parm": 30,
+    "lemon": 50,
+    "walnut": 30
+   },
+   "steps": [
+    "Pasta on.",
+    "Spinach into the pot for the last minute.",
+    "Ricotta and parmesan in a bowl with pasta water.",
+    "Toss, lemon, walnuts on top."
+   ]
+  },
+  {
+   "name": "Sweet potato and black bean tacos",
+   "also": [
+    "veggie tacos"
+   ],
+   "minutes": 30,
+   "pull": "the tortillas",
+   "use": {
+    "cortilla": 360,
+    "sweet": 600,
+    "black": 500,
+    "avocado": 250,
+    "cabbage": 200,
+    "salsa": 200,
+    "oil": 30
+   },
+   "steps": [
+    "Sweet potato small, oil, hot oven or pan.",
+    "Cook till soft and brown at the edges.",
+    "Warm the beans and tortillas.",
+    "Stack it. Cabbage, avocado, salsa."
+   ]
+  },
+  {
+   "name": "Bacon and pea risotto",
+   "also": [
+    "risotto"
+   ],
+   "minutes": 35,
+   "pull": "the peas",
+   "use": {
+    "rice": 300,
+    "broth": 1100,
+    "onion": 100,
+    "peas": 300,
+    "parm": 40,
+    "butter": 30,
+    "bacon": 150
+   },
+   "steps": [
+    "Bacon and onion in butter.",
+    "Rice in, stir a minute.",
+    "Broth a ladle at a time. Stay with it.",
+    "Peas and cheese at the end. It waits for nobody."
+   ]
+  }
+ ]
+}
