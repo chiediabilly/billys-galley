@@ -5,7 +5,7 @@
 const INK = '#1b1412', SKIN = '#e9a97d', SHADE = '#c97f58';
 // his T-shirt: A faded Cape Cod blue, B washed-out white sand
 const TEES = { A: { cloth: '#5f86a0', fold: '#456b85', worn: '#7a9fb6' }, B: { cloth: '#efe6d2', fold: '#cdbf9f', worn: '#fbf5e6' } };
-const TEE = TEES.A;
+const TEE = TEES.B;
 const LOGO_RED = '#9e0012';
 const APRON = '#c4432f', APRON_DK = '#9b2f22', HAT = '#fdf8ec', GOLD = '#f2b84b', CHROME = '#c9d3d6';
 
