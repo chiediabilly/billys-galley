@@ -1,7 +1,7 @@
 // The counter: hold and talk, or type. Ties Billy (billy.js) and setup (setup.js) to the server.
 // Both of those may be missing; the counter works without them.
 import { quicken, PACE, DEEP } from "./voice.js";
-import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, lineSheetHTML, claimSheetHTML, recipeSheetHTML, placematsHTML, SAMPLE } from "./check.js";
+import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, lineSheetHTML, claimSheetHTML, recipeSheetHTML, placematsHTML, potModel, leftHTML, SAMPLE } from "./check.js";
 import { showSign, forgetSign, tellAllergy } from "./sign.js";
 import { createTour } from "./judge.js";
 import { createLoud } from "./loud.js";
@@ -92,6 +92,7 @@ async function boot() {
     chest: $("gc-chest"), fridge: $("gc-fridge"),
     carbon: $("gc-carbon"), free: $("gc-free"), mats: $("gc-mats"), undo: $("gc-undo"), sheet: $("gc-sheet"), card: $("gc-card"),
     nudge: $("gc-nudge"), later: $("gc-back"), stage: $("gc-stage"), ding: $("gc-ding"), bug: $("gc-bug"), pushLine: $("gc-pushline"), sign: document.querySelector(".gc-sign"),
+    talk: document.querySelector(".gc-talk"), pot: $("gc-pot"), potWord: $("gc-potword"), left: $("gc-left"),
   };
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
   let state = null;
@@ -169,6 +170,7 @@ async function boot() {
     // The browser will not play until a finger says so: the words are up, the bell plays them.
     if (!ctx || ctx.state !== "running") {
       el.ding.hidden = false;
+      fitSay();
       timed();
       return mime(text);
     }
@@ -259,20 +261,51 @@ async function boot() {
     timing.at = performance.now();
     timing.words = Math.round(timing.at - timing.from);
   }
-  /** Too long for its place: smaller type once, then the bubble scrolls. Billy's size never moves. */
-  function fitSay() {
-    el.bubble.classList.remove("gc-small");
-    if (el.say.scrollHeight > el.say.clientHeight + 1) el.bubble.classList.add("gc-small");
-    el.say.scrollTop = 0;
+  /** Too long for its place: the stage grows into the check, then Billy steps back, and only then it scrolls. */
+  const CHECK_PX = 150; // what the check always keeps
+  const wideRoom = window.matchMedia("(min-width: 62rem) and (min-height: 560px)");
+  const hiddenPx = () => Math.max(0, el.say.scrollHeight - el.say.clientHeight) + Math.max(0, el.talk.scrollHeight - el.talk.clientHeight);
+  /** Hands out room until nothing is hidden or there is no more: the first measure is short when his answers are up too. */
+  function give(name, need, most) {
+    for (let px = 0; need && px < most; need = hiddenPx()) {
+      px = Math.min(most, px + need + 1);
+      el.stage.style.setProperty(name, `${px}px`);
+    }
+    return need;
   }
+  function fitSay() {
+    const size = el.stage.style;
+    size.setProperty("--gc-more", "0px");
+    size.setProperty("--gc-tuck", "0px");
+    el.stage.classList.remove("gc-aside");
+    el.say.classList.remove("gc-below");
+    el.say.scrollTop = 0;
+    let need = hiddenPx();
+    if (!need) return;
+    const tall = el.stage.clientHeight;
+    const side = tall < 270; // a short phone: he stands beside his words, and stays there
+    if (!wideRoom.matches && !document.body.classList.contains("gc-typing")) {
+      const spare = Math.max(0, Math.min(el.scroll.clientHeight - CHECK_PX, side ? 268 - tall : Infinity));
+      need = give("--gc-more", need, spare);
+    }
+    if (need && !side) need = give("--gc-tuck", need, Math.round(el.billy.clientHeight * 0.4));
+    if (need && side) {
+      el.stage.classList.add("gc-aside"); // no room for both: his words win
+      need = hiddenPx();
+    }
+    el.say.classList.toggle("gc-below", need > 1);
+  }
+  el.say.addEventListener("scroll", () => {
+    if (el.say.scrollTop + el.say.clientHeight >= el.say.scrollHeight - 2) el.say.classList.remove("gc-below");
+  });
   window.addEventListener("resize", fitSay);
-  function show(say, speech, heard, ticket) {
+  function show(say, speech, heard, ticket, waiting) {
     saying++;
     stopPondering();
     lines++;
     el.heard.textContent = heard ? `You said: ${heard}` : "";
     el.say.textContent = say;
-    fitSay();
+    if (!waiting) fitSay(); // «Hang on...» keeps the room as it is: nothing jumps twice
     el.bubble.classList.remove("gc-pop");
     void el.bubble.offsetWidth;
     el.bubble.classList.add("gc-pop");
@@ -357,6 +390,7 @@ async function boot() {
     if (dinnerChanged) el.rail.innerHTML = dinnerHTML(next.dinner, painted ? (prev?.dinner ?? undefined) : null);
     if (dinnerChanged) tellAllergy(el.rail);
     el.clock.textContent = clockLabel(next.clock);
+    paintPot();
     el.input.placeholder = hintFor(next);
     el.table.hidden = !setup;
     el.carbon.hidden = !next.yesterday?.lines?.length;
@@ -383,6 +417,23 @@ async function boot() {
     openChest(next.chest);
     tour?.paint(next);
   }
+
+  /* ---------- the coffee pot: how much of today is in, and what is left ---------- */
+  const showLeft = (on) => { el.left.hidden = !on; el.pot.setAttribute("aria-expanded", String(on)); };
+  function paintPot() {
+    const pot = potModel(state, seat);
+    showLeft(false);
+    el.pot.hidden = !pot;
+    if (!pot) return;
+    el.pot.style.setProperty("--gc-part", pot.part);
+    el.potWord.textContent = pot.word;
+    el.pot.setAttribute("aria-label", `Today's food: ${pot.word || `${Math.round(pot.part * 10)} tenths`}. What's left`);
+    el.left.innerHTML = leftHTML(pot);
+  }
+  el.pot.addEventListener("click", () => showLeft(el.left.hidden));
+  // A finger anywhere else puts the slip away.
+  document.addEventListener("pointerdown", (e) => { if (!e.target.closest("#gc-pot, #gc-left")) showLeft(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") showLeft(false); });
 
   /* ---------- three answers when he yells ---------- */
   function paintNudge(nudge) {
@@ -429,6 +480,7 @@ async function boot() {
     if (!tab) return;
     sit(tab.dataset.seat);
     paintMats();
+    paintPot();
     el.paper.innerHTML = checkHTML(checkModel(state, state, seat));
   });
 
@@ -545,7 +597,7 @@ async function boot() {
     }
   }
   async function talk(options, pending) {
-    show(pending);
+    show(pending, null, "", null, true);
     // His voice is asked for apart, so the words do not wait for it. The tour keeps the old way.
     const out = await api("/api/talk", tour.on ? options : { ...options, headers: { ...options.headers, "x-voice": "apart" } });
     atDoor = false; // the kitchen knows now
@@ -686,6 +738,7 @@ async function boot() {
       root.setProperty("--gc-seen", `${view.height}px`);
       root.setProperty("--gc-seen-top", `${view.offsetTop}px`);
     }
+    document.body.classList.toggle("gc-roomy", typing && view.height > 440);
     if (document.body.classList.contains("gc-typing") === typing) return;
     document.body.classList.toggle("gc-typing", typing);
     fitSay();

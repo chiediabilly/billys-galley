@@ -52,7 +52,8 @@ function rowHTML(r) {
   const cls = ["gc-line", r.fresh && "gc-fresh", r.redone && "gc-redone"].filter(Boolean).join(" ");
   return `<li class="${cls}" data-id="${esc(r.id)}" tabindex="0" role="button" aria-haspopup="dialog">
 <div class="gc-item">${was}<span class="gc-what">${esc(r.what)}</span></div>
-<div class="gc-sub"><time>${esc(r.at)}</time>${r.who ? `<span>${esc(r.who)}</span>` : ""}${r.table ? `<span class="gc-place">${esc(r.table)}</span>` : ""}</div>
+<time class="gc-at">${esc(r.at)}</time>${r.who || r.table ? `
+<div class="gc-sub">${r.who ? `<span>${esc(r.who)}</span>` : ""}${r.table ? `<span class="gc-place">${esc(r.table)}</span>` : ""}</div>` : ""}
 </li>`;
 }
 
@@ -63,6 +64,18 @@ export function checkHTML(model) {
     return `${head}<p class="gc-empty">${model.seat ? `Nothing on ${esc(model.seat)}'s check.` : "Nothing on the check."} Say what you're about to eat.</p>${tallyHTML(model)}${foot}`;
   return `${head}<ol class="gc-lines">${model.rows.map(rowHTML).join("")}</ol>
 ${tallyHTML(model)}${foot}`;
+}
+
+/** How much of today is in, for the coffee pot. Nothing when the kitchen does not say, or on somebody else's placemat. */
+export function potModel(state, seat = null) {
+  const p = state?.progress;
+  if (!p || !Number.isFinite(p.part) || (seat && state.profile && seat !== state.profile.name)) return null;
+  return { part: Math.min(1, Math.max(0, p.part)), word: String(p.word ?? ""), left: (p.left ?? []).filter(Boolean).slice(0, 3) };
+}
+/** The slip under the pot: what is still owed today, in his pencil. */
+export function leftHTML(pot) {
+  if (pot.left.length) return `<h2>Still to eat today</h2><ul>${pot.left.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>`;
+  return `<p>${pot.part >= 1 ? "Nothin' left. You're covered." : "Ask me what's left."}</p>`;
 }
 
 /** A placemat tab per person, only when more than one is at the table. Names only: nobody is compared. */
