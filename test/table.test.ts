@@ -19,14 +19,13 @@ const NEUTRAL = "what you froze for it";
 describe("the freezer pull", () => {
   test("only names what the plate says", () => {
     expect(pullOf("Spaghetti")).not.toContain("meatball");
-    expect(pullOf("Spaghetti and meatballs")).toBe("the meatballs");
-    expect(pullOf("Big salad")).toBe(NEUTRAL);
+    expect(pullOf("Spaghetti and meatballs")).toBe("the ground beef");
+    expect(pullOf("Big salad")).toBe("the bread");
     expect(pullOf("Mystery supper")).toBe(NEUTRAL);
-    for (const [plate] of PLATES)
-      if (plate !== "Big salad") expect(pullOf(plate!)).not.toBe(NEUTRAL);
+    for (const [plate] of PLATES) expect(pullOf(plate!)).not.toBe(NEUTRAL);
   });
   test("goes neutral when the pull itself breaks a rule", () => {
-    expect(pullOf("Burgers", avoiding("patty"))).toBe(NEUTRAL);
+    expect(pullOf("Turkey burger night", avoiding("patty"))).toBe(NEUTRAL);
   });
 });
 
@@ -48,7 +47,7 @@ describe("filter gaps", () => {
 
   const family = {
     name: "Sam", table: [{ name: "Sam", kind: "me", nevers: [] }, { name: "Jo", kind: "kid", nevers: ["fish"] }],
-    plates: ["Burgers", "Fish tacos"], allergies: ["dairy"], tz: "UTC",
+    plates: ["Tacos", "Fish tacos"], allergies: ["dairy"], tz: "UTC",
   };
   test("«nah» is filtered for the whole table, names the rule and offers another", async () => {
     const v = visitor(kitchen().app);
@@ -57,11 +56,11 @@ describe("filter gaps", () => {
     const fish = (await v.say("nah, fish tacos")).body;
     expect(fish.say).toContain("Jo");
     expect(fish.say).toContain("fish");
-    expect(fish.say).toContain("burgers");
-    expect(fish.state.dinner.plate).toBe("Burgers");
+    expect(fish.say).toContain("tacos");
+    expect(fish.state.dinner.plate).toBe("Tacos");
     const dairy = (await v.say("nah, mac and cheese")).body;
     expect(dairy.say).toContain("dairy");
-    expect(dairy.state.dinner.plate).toBe("Burgers");
+    expect(dairy.state.dinner.plate).toBe("Tacos");
   });
 
   test("an allergy he does not know: match by name, say check the label, never say safe", async () => {

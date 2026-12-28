@@ -1,7 +1,7 @@
 // Dinner and the calls: what is due, what goes on the table, what he remembers.
 import { VARIANTS, isSafe, labelled, pick, unknownAllergies, words } from "./billy";
 import { hadLunch } from "./nudge";
-import { balance, greenPlate, hasRecipe, matchRecipe, RECIPES, score, whyFor, type Recipe } from "./recipes";
+import { balance, greenPlate, judge, judgeDinner, matchRecipe, RECIPES, score, whyFor, type Recipe } from "./recipes";
 import { LEAN_NOTE, TONIGHT, goalOf, selfName, slowing } from "./goals";
 import { isEating } from "./tally";
 import type { Dinner, Mood, Nah, Visit } from "./store";
@@ -56,9 +56,11 @@ export function makeDinner(plate: string, visit: Visit, crossed: string | null =
   const n = visit.lines.length;
   const because = why ?? (n === 0 ? "Your check's blank. The pencil's insulted." : `${n} on your check today. Time for somethin' with a plate.`);
   const recipe = matchRecipe(plate, visit.profile);
+  // Made on pita, it is not let pass for any other pizza.
+  const shown = recipe?.name === "Pita pizza" ? recipe.name : plate;
   visit.had = [...visit.had.filter((h) => h.day !== visit.day), { day: visit.day, plate }].slice(-6);
   return {
-    plate, for: visit.profile?.table.length || 1, crossed, ...(recipe ? { recipe: recipe.name } : {}),
+    plate: shown, for: visit.profile?.table.length || 1, crossed, ...(recipe ? { recipe: recipe.name } : {}),
     pull: !recipe ? pullFor(plate, visit) : recipe.pull && isSafe(recipe.pull, visit.profile) ? recipe.pull : NEUTRAL_PULL,
     because: label(lean ? `${because} ${LEAN_NOTE}` : because, visit), ...(lean ? { lean } : {}),
   };
@@ -78,13 +80,17 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 // Liked plates everybody at the table can have, else plain stand-ins that pass the same filter.
 export function platesFor(visit: Visit): string[] {
   const liked = visit.profile?.plates.length ? visit.profile.plates : HOUSE_PLATES;
-  const fine = liked.filter((p) => isSafe(p, visit.profile));
-  return fine.length ? fine : STAND_INS.filter((p) => isSafe(p, visit.profile));
+  const fine = liked.filter((p) => fits(p, visit));
+  return fine.length ? fine : STAND_INS.filter((p) => fits(p, visit));
 }
 
 // A plate he may name on his own: fine by its name, and by every ingredient when there is a recipe for it.
-const fits = (plate: string, visit: Visit) =>
-  isSafe(plate, visit.profile) && (!hasRecipe(plate) || !!matchRecipe(plate, visit.profile));
+const fits = (plate: string, visit: Visit) => !judge(plate, visit.profile).rule;
+
+// A ticket picked before a rule changed comes off the rail.
+export function vet(visit: Visit) {
+  if (visit.dinner && judgeDinner(visit.dinner, visit.profile).rule) visit.dinner = null;
+}
 
 // What they like, else every recipe, else the stand-ins.
 function candidates(visit: Visit): string[] {
@@ -132,10 +138,11 @@ export function chooseDinner(visit: Visit, minutes: number): Dinner | null {
     const nah = kept.find((n) => n.kinds.includes(kind));
     if (!nah) continue;
     // If the pick already landed on what he wanted, the one to cross out is the old one.
-    const own = same(plate, nah.wanted) && isSafe(nah.refused, visit.profile) ? nah.refused : plate;
+    const refused = fits(nah.refused, visit); // one that now breaks a rule is not named again
+    const own = same(plate, nah.wanted) && refused ? nah.refused : plate;
     plate = nah.wanted;
-    crossed = same(own, plate) ? null : own;
-    why = `${LAST_TIME[kind] ?? `Last ${kind}`}, you said nah to ${nah.refused.toLowerCase()} and wanted ${nah.wanted.toLowerCase()}.`;
+    crossed = same(own, plate) || !fits(own, visit) ? null : own;
+    why = `${LAST_TIME[kind] ?? `Last ${kind}`}, you ${refused ? `said nah to ${nah.refused.toLowerCase()} and ` : ""}wanted ${nah.wanted.toLowerCase()}.`;
     break;
   }
   const recipe = matchRecipe(plate, visit.profile);
@@ -194,6 +201,7 @@ export function ring(kind: "missed" | "dinner", visit: Visit, minutes: number): 
   }
 
   if (hungryFor(visit, minutes)) visit.rang.missed = true; // this call covers the empty hours too
+  vet(visit);
   visit.dinner ??= chooseDinner(visit, minutes);
   const d = visit.dinner;
   if (d?.lean && !slowing(visit, selfName(visit), minutes)) unlean(d);

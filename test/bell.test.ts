@@ -57,7 +57,7 @@ describe("the bell", () => {
   test("«nah, chicken and rice» crosses out the old plate", async () => {
     const v = await seated();
     const first = (await v.post("/api/bell", { at: "16:00" })).body.state.dinner.plate;
-    const other = first === "burgers" ? "chicken and rice" : "burgers";
+    const other = "tacos"; // the burger buns have milk in them, and this table has a dairy allergy
     const { body } = await v.say(`Nah, ${other}`);
     expect(body.state.dinner).toMatchObject({ plate: other, crossed: first });
     expect(body.state.check.lines).toEqual([]);
