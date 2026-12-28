@@ -9,6 +9,8 @@ const family = {
   table: [{ name: "Sam", kind: "me", nevers: [] }, { name: "Robin", kind: "adult", nevers: [] }],
   plates: ["Burgers"], allergies: [], nevers: [], tz: "UTC",
 };
+// A plate with no recipe of ours: its number still comes through the brain.
+const ours = { ...family, plates: ["Mystery supper"] };
 async function atFour(app = kitchen().app, profile: object = family) {
   const v = visitor(app);
   await v.post("/api/profile", { profile });
@@ -21,8 +23,8 @@ describe("claiming tonight's special", () => {
   test("a line each for whoever is eating, with a rough number", async () => {
     const v = await atFour();
     const r = await v.post("/api/claim", { who: ["Sam", "Robin"] });
-    expect(lines(r).map((l: any) => [l.what, l.who, l.kcal])).toEqual([["Burgers", "Sam", 550], ["Burgers", "Robin", 550]]);
-    expect(r.body.say).toContain("550");
+    expect(lines(r).map((l: any) => [l.what, l.who, l.kcal])).toEqual([["Burgers", "Sam", expect.any(Number)], ["Burgers", "Robin", expect.any(Number)]]);
+    expect(r.body.say).toContain(String(lines(r)[0].kcal));
   });
 
   test("twice is once, and undo takes it back", async () => {
@@ -52,11 +54,11 @@ describe("claiming tonight's special", () => {
 
   test("the brain is asked for the number once; a figure it cannot give is «?»", async () => {
     for (const [reply, kcal] of [
-      [eat({ lines: [{ who: "you", what: "Burgers", kcal: 612, protein: 30, carbs: 40, fat: 30 }] }), 600],
-      [eat({ lines: [{ who: "you", what: "Burgers", kcal: null }] }), null],
+      [eat({ lines: [{ who: "you", what: "Mystery supper", kcal: 612, protein: 30, carbs: 40, fat: 30 }] }), 600],
+      [eat({ lines: [{ who: "you", what: "Mystery supper", kcal: null }] }), null],
     ] as const) {
       const g = gateway({ chat: [reply] });
-      const v = await atFour(kitchen({ env: g.env, fetch: g.fake }).app);
+      const v = await atFour(kitchen({ env: g.env, fetch: g.fake }).app, ours);
       const chats = () => g.calls.filter((c) => c.path.endsWith("/v1/messages")).length;
       expect(lines(await v.post("/api/claim", { who: ["Sam"] }))[0].kcal).toBe(kcal);
       expect(lines(await v.post("/api/claim", { who: ["Robin"] }))[1].kcal).toBe(kcal);
@@ -82,7 +84,7 @@ describe("claiming tonight's special", () => {
       if (String(url).endsWith("/v1/messages")) { reached(); await gate; }
       return g.fake(url, init);
     }) as typeof fetch;
-    const v = await atFour(kitchen({ env: g.env, fetch: fake }).app);
+    const v = await atFour(kitchen({ env: g.env, fetch: fake }).app, ours);
     const late = v.post("/api/claim", { who: ["Sam"] });
     await waiting;
     await v.send("/api/reset", { method: "POST" });

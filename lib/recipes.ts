@@ -45,14 +45,16 @@ export const matchRecipe = (plate: string, profile: Profile | null) =>
   BY_NAME.get(key(plate))?.find((r) => !recipeRule(r, profile)) ?? null;
 
 // ---- allergies and nevers, on every ingredient ----
-// What an ingredient carries that its own name does not say.
+// What an ingredient may carry that its own name does not say.
 const CARRIES: [RegExp, string][] = [
-  [/pasta|spaghetti|ramen|noodle|bread|\bbuns?\b|flour tortilla|pita|couscous|gnocchi|pancake|soy sauce/, "wheat gluten"],
-  [/milk|butter|yogurt|cream|parmesan|parmigiano|mozzarella|cheddar|feta|ricotta|pesto|pancake/, "dairy milk lactose"],
-  [/\beggs?\b|mayonnaise|pancake|gnocchi|ramen/, "egg"],
+  [/pasta|spaghetti|ramen|noodle|bread|\bbuns\b|flour|pita|couscous|gnocchi|pancake|soy sauce|sausage|\bhot dogs\b|broth/, "wheat gluten"],
+  [/milk|butter|yogurt|cream|parmesan|parmigiano|mozzarella|cheddar|feta|ricotta|pesto|pancake|\bbuns\b|crusty bread|sandwich bread|breadcrumbs|sausage|\bhot dogs\b/, "dairy milk lactose"],
+  [/parmesan|mozzarella|cheddar|feta|ricotta|pesto/, "cheese"],
+  [/\beggs?\b|mayonnaise|pancake|gnocchi|ramen|noodle|pasta|spaghetti|\bbuns\b/, "egg"],
   [/pesto|walnut/, "nut"], [/peanut/, "peanut nut"],
-  [/soy sauce|tofu/, "soy"], [/sesame|hummus/, "sesame"],
-  [/salmon|tuna|\bfish\b/, "fish"], [/shrimp/, "shellfish"],
+  [/soy sauce|tofu/, "soy"], [/sesame|hummus|\bbuns\b/, "sesame"],
+  [/salmon|tuna|\bfish\b|curry sauce/, "fish"], [/shrimp|curry sauce/, "shellfish shrimp"],
+  [/broth|sausage|\bhot dogs\b/, "celery"], [/mayonnaise|sausage|\bhot dogs\b/, "mustard"],
   [/chicken/, "chicken poultry meat"], [/turkey/, "turkey poultry meat"], [/beef/, "beef meat"],
   [/pork|bacon|sausage|\bhot dogs\b/, "pork meat"],
 ];
@@ -61,12 +63,41 @@ const carried = (i: Ingredient) => {
   return `${name} ${CARRIES.filter(([re]) => re.test(name)).map(([, tags]) => tags).join(" ")}`;
 };
 
-export function recipeRule(recipe: Recipe, profile: Profile | null): Rule | null {
-  if (!profile) return null;
-  let text = recipe.ingredients.map(carried).join(" ");
+function textRule(text: string, profile: Profile): Rule | null {
   // Somebody who skips olives still cooks in the oil; an allergy does not.
-  if (!profile.allergies.some((a) => words(a).includes("olive"))) text = text.replaceAll("olive oil", "oil");
-  return brokenRule(text, profile);
+  const oil = !profile.allergies.some((a) => words(a).includes("olive"));
+  return brokenRule(oil ? text.replaceAll("olive oil", "oil") : text, profile);
+}
+
+export function recipeRule(recipe: Recipe, profile: Profile | null): Rule | null {
+  return profile ? textRule(recipe.ingredients.map(carried).join(" "), profile) : null;
+}
+
+// ---- the one gate: whether a plate may appear at this table, anywhere ----
+// «within» is the ingredient that breaks the rule. No recipe at all is not a broken rule.
+export type Verdict = { rule: Rule | null; within: string | null };
+const inIt = (recipe: Recipe, profile: Profile) => {
+  const bad = recipe.ingredients.find((i) => textRule(carried(i), profile));
+  return bad ? plain(bad) : null;
+};
+
+function judgeRecipes(plate: string, list: Recipe[], profile: Profile | null): Verdict {
+  if (!profile) return { rule: null, within: null };
+  const named = brokenRule(plate, profile);
+  const broken = list.length && list.every((r) => recipeRule(r, profile)) ? list[0]! : null;
+  return {
+    rule: named ?? (broken ? recipeRule(broken, profile) : null),
+    within: broken ? inIt(broken, profile) : null,
+  };
+}
+
+export const judge = (plate: string, profile: Profile | null) => judgeRecipes(plate, BY_NAME.get(key(plate)) ?? [], profile);
+
+/** Tonight's ticket: its name, and the recipe written on it. */
+export function judgeDinner(dinner: Dinner, profile: Profile | null): Verdict {
+  const own = dinner.recipe ? recipeNamed(dinner.recipe) : null;
+  const named = judge(dinner.plate, profile);
+  return named.rule || !own ? named : judgeRecipes(dinner.plate, [own], profile);
 }
 
 // ---- figures per plate, from the table ----

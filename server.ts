@@ -13,8 +13,8 @@ import {
 } from "./lib/caps";
 import { recordingSeconds } from "./lib/length";
 import { NUDGE, answer as answerCall, callback, called, isOff, moveOn, nudgeSaid, shown as nudgeShown, waiting, type Answered } from "./lib/nudge";
-import { answerFrom, cardFor, recipeNamed, recipeQuestion, recipeRule } from "./lib/recipes";
-import { chooseDinner, dueCall, keepNah, makeDinner, platesFor, ring, seedMemory, unlean } from "./lib/dinner";
+import { answerFrom, cardFor, figures, judge, judgeDinner, recipeNamed, recipeQuestion, type Verdict } from "./lib/recipes";
+import { chooseDinner, dueCall, keepNah, makeDinner, platesFor, ring, seedMemory, unlean, vet } from "./lib/dinner";
 import {
   GOALS, LEAN_NOTE, MEAL_SIZE, alreadyAte, asksSeconds, asksTotal, eitherWay, goalOf, goalSaid, isKid, picking, selfName, setGoal, slowing, total, wantsToSkip,
 } from "./lib/goals";
@@ -159,21 +159,18 @@ export function createApp(options: Options = {}) {
   // Tonight's ticket, with its recipe for the people at the table when there is one.
   function carded(visit: Visit) {
     const d = visit.dinner;
-    const card = d && cardFor(d, visit.profile);
-    return card ? { ...d!, card } : d;
+    if (!d || judgeDinner(d, visit.profile).rule) return null;
+    const card = cardFor(d, visit.profile);
+    return card ? { ...d, card } : d;
   }
-
-  // The rule tonight's recipe breaks, by any of its ingredients.
-  const recipeBreaks = (dinner: Dinner, profile: Profile | null) => {
-    const recipe = dinner.recipe ? recipeNamed(dinner.recipe) : null;
-    return recipe ? recipeRule(recipe, profile) : null;
-  };
 
   // «What do I need?», «how do I make it?»: answered from the recipe, no brain asked.
   function fromRecipe(id: string, heard: string) {
     const asked = recipeQuestion(heard);
     const visit = asked ? load(id) : null;
     if (!visit?.dinner) return null;
+    const verdict = judgeDinner(visit.dinner, visit.profile);
+    if (verdict.rule) return { heard, ...reply(id, visit, refusal(visit.dinner.plate, verdict, visit), "worried") };
     const card = cardFor(visit.dinner, visit.profile);
     const say = card ? labelled(answerFrom(card, asked!), visit.profile) : NO_RECIPE;
     return { heard, ...reply(id, visit, say, "taking", card ? { open: "recipe" } : {}) };
@@ -292,6 +289,7 @@ export function createApp(options: Options = {}) {
         const job = store.locked(() => {
           if (!store.load(id)) return null;
           const visit = load(id, false);
+          vet(visit);
           const phone = phoneOf(id);
           const here = local(visit);
           const at = (ms: number) => local(visit, ms);
@@ -353,13 +351,14 @@ export function createApp(options: Options = {}) {
     return bought;
   }
 
-  function refusal(plate: string, rule: Rule, visit: Visit): string {
+  function refusal(plate: string, { rule, within }: Verdict, visit: Visit): string {
     const offers = platesFor(visit);
     const offer = offers.find((p) => p !== visit.dinner?.plate) ?? offers[0];
-    const word = excerpt(rule.word, visit.profile);
-    const why = rule.kind === "allergy" ? `${word} allergy at this table` : `${rule.who ?? "somebody"} never eats ${word}`;
-    const next = offer ? `How about ${offer.toLowerCase()}?` : "Name another.";
-    return labelled(`No ${excerpt(plate, visit.profile)}: ${why}. ${next}`, visit.profile);
+    const word = excerpt(rule!.word, visit.profile);
+    const why = rule!.kind === "allergy" ? `${word} allergy at this table` : `${rule!.who ?? "somebody"} never eats ${word}`;
+    const next = offer ? `How about ${offer.toLowerCase()}?` : "What can you eat?";
+    const found = within ? `, and it's in the ${within}` : "";
+    return labelled(`No ${excerpt(plate, visit.profile)}: ${why}${found}. ${next}`, visit.profile);
   }
 
   // Said to the brain only, in its instructions: the customer never hears about any of this.
@@ -609,9 +608,9 @@ export function createApp(options: Options = {}) {
     }
     if (answer.act === "dinner") {
       const plate = answer.plate!;
-      const rule = brokenRule(plate, visit.profile);
-      if (rule) {
-        say = refusal(plate, rule, visit);
+      const verdict = judge(plate, visit.profile);
+      if (verdict.rule) {
+        say = refusal(plate, verdict, visit);
         mood = "worried";
       } else {
         const old = visit.dinner?.plate ?? null;
@@ -856,6 +855,12 @@ export function createApp(options: Options = {}) {
   }
 
   // Tonight's special, for whoever is eating it: one line each, with one rough figure asked for once.
+  function ownPlate(recipe: NonNullable<ReturnType<typeof recipeNamed>>) {
+    const { kcal, protein, carbs, fat } = figures(recipe);
+    const { who: _, what: __, ...rounded } = roundFood({ who: "", what: "", kcal, protein, carbs, fat });
+    return rounded;
+  }
+
   async function claim(req: Request, id: string) {
     const body = (await req.json().catch(() => null)) as { who?: unknown } | null;
     still(id);
@@ -869,8 +874,8 @@ export function createApp(options: Options = {}) {
     const stopped = () => {
       const plate = visit.dinner?.plate;
       if (!plate) return reply(id, visit, LINES.noDinner, "suspicious");
-      const rule = brokenRule(plate, visit.profile) ?? recipeBreaks(visit.dinner!, visit.profile);
-      if (rule) return reply(id, visit, refusal(plate, rule, visit), "worried");
+      const verdict = judgeDinner(visit.dinner!, visit.profile);
+      if (verdict.rule) return reply(id, visit, refusal(plate, verdict, visit), "worried");
       if (!who.length) return reply(id, visit, LINES.nobodyEating, "suspicious");
       const on = new Set(visit.lines.filter((l) => l.copyOf === `tonight:${plate}`).map((l) => l.who));
       return who.every((name) => on.has(name)) ? reply(id, visit, LINES.alreadyOn, "suspicious") : null;
@@ -878,8 +883,10 @@ export function createApp(options: Options = {}) {
     const first = stopped();
     if (first) return first;
     const plate = visit.dinner!.plate;
-    let rough = visit.dinner!.rough;
-    let paid = false;
+    // A recipe's plate is counted from the table: nothing to ask the brain.
+    const own = visit.dinner!.recipe ? recipeNamed(visit.dinner!.recipe) : null;
+    let rough = own ? ownPlate(own) : visit.dinner!.rough;
+    let paid = !!own && caps.take(id, now());
     if (!rough) {
       paid = caps.take(id, now());
       const thinks = caps.think(id, now());
@@ -1137,6 +1144,7 @@ export function createApp(options: Options = {}) {
     for (const id of store.ids()) {
       try {
         const visit = load(id, false);
+        vet(visit);
         if (visit.dinner || isOff(visit) || dueCall(visit, minutesNow(visit)) !== "dinner") continue;
         visit.dinner = chooseDinner(visit, minutesNow(visit));
         if (!visit.dinner) continue;
@@ -1234,8 +1242,13 @@ export function createApp(options: Options = {}) {
       if (d) {
         // A memory that belonged to the demo family goes with it.
         const stale = seeded && !visit.nahs.some((n) => n.seeded);
-        visit.dinner = brokenRule(d.plate, profile) || recipeBreaks(d, profile) ? null
-          : makeDinner(d.plate, visit, stale ? null : d.crossed, stale ? undefined : d.because.split(" Check the label")[0]!.replace(` ${LEAN_NOTE}`, ""),
+        // Neither what was crossed out nor the reason may still name a plate that now breaks a rule.
+        const off = (p: string) => !!judge(p, profile).rule;
+        const why = d.because.split(" Check the label")[0]!.replace(` ${LEAN_NOTE}`, "");
+        const named = why.match(/nah to (.+?) and wanted/)?.[1];
+        const drop = stale || off(why) || (!!named && off(named)) || (!!d.crossed && off(d.crossed));
+        visit.dinner = judgeDinner(d, profile).rule ? null
+          : makeDinner(d.plate, visit, drop ? null : d.crossed, drop ? undefined : why,
             !!d.lean && slowing(visit, selfName(visit), minutesNow(visit)));
       }
       store.save(id, visit);

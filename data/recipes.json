@@ -1,6 +1,9 @@
 {
  "about": "Written new for Billy. Serves 4; grams as bought, yld turns them into the weight the food table counts.",
  "pantry": {
+  "apple": {"food": "apple", "as": "apples", "each": 180, "one": "apple"},
+  "crumbs": {"food": "bread", "as": "breadcrumbs", "yld": 1.5, "cup": 110},
+  "flour": {"food": "bread", "as": "flour", "yld": 1.4, "cup": 125},
   "rice": {
    "food": "rice",
    "as": "rice",
@@ -463,7 +466,7 @@
     "hamburgers"
    ],
    "minutes": 25,
-   "pull": "the patties",
+   "pull": "the ground beef",
    "use": {
     "beef": 600,
     "bun": 240,
@@ -485,7 +488,7 @@
   {
    "name": "Turkey burgers",
    "minutes": 25,
-   "pull": "the patties",
+   "pull": "the ground turkey",
    "use": {
     "turkey": 600,
     "bun": 240,
@@ -519,10 +522,11 @@
     "tomato": 200,
     "lettuce": 80,
     "oil": 30,
-    "corn": 300
+    "corn": 300,
+    "crumbs": 60
    },
    "steps": [
-    "Mash the beans with the chopped onion. Leave some lumps.",
+    "Mash the beans with the chopped onion and breadcrumbs. No egg in these.",
     "Four patties. Press 'em firm or they fall apart on ya.",
     "Fry in hot oil till crusty on both sides. Leave 'em be.",
     "Toast the buns, avocado on, corn next to it."
@@ -534,7 +538,7 @@
     "beef tacos"
    ],
    "minutes": 20,
-   "pull": "the tortillas",
+   "pull": "the ground beef and the tortillas",
    "use": {
     "beef": 500,
     "cortilla": 360,
@@ -555,7 +559,7 @@
   {
    "name": "Fish tacos",
    "minutes": 20,
-   "pull": "the tortillas",
+   "pull": "the fish and the tortillas",
    "use": {
     "fish": 600,
     "cortilla": 360,
@@ -575,10 +579,8 @@
    ]
   },
   {
-   "name": "Pizza",
-   "also": [
-    "pita pizza"
-   ],
+   "name": "Pita pizza",
+   "also": ["pizza"],
    "minutes": 25,
    "pull": "the pita",
    "use": {
@@ -603,7 +605,7 @@
     "meatballs"
    ],
    "minutes": 35,
-   "pull": "the meatballs",
+   "pull": "the ground beef",
    "use": {
     "spag": 320,
     "beef": 450,
@@ -612,10 +614,11 @@
     "garlic": 12,
     "parm": 30,
     "oil": 15,
-    "spinach": 200
+    "spinach": 200,
+    "crumbs": 50
    },
    "steps": [
-    "Water on, salted. Roll the beef into small balls.",
+    "Water on, salted. Beef and breadcrumbs, roll small balls.",
     "Brown 'em all over, then simmer in sauce till 160°F (71°C) inside.",
     "Boil the spaghetti. Drop the spinach in the sauce.",
     "Toss, parmesan on top. Sit down to it."
@@ -714,18 +717,20 @@
     "macaroni and cheese"
    ],
    "minutes": 25,
-   "pull": "the peas",
+   "pull": "the broccoli",
    "use": {
     "pasta": 320,
     "milk": 500,
     "cheddar": 200,
     "butter": 30,
-    "broccoli": 500
+    "broccoli": 500,
+    "flour": 30
    },
    "steps": [
     "Boil the pasta. Broccoli joins it for the last three minutes.",
-    "Drain. Same pot, butter and milk, warm it.",
-    "Cheddar in a handful at a time, stir till smooth.",
+    "Drain. Same pot, melt the butter, stir the flour in one minute.",
+    "Milk in slowly, keep stirring till it thickens.",
+    "Off the heat, cheddar in a handful at a time, till smooth.",
     "Everything back in. Salt, pepper, spoons."
    ]
   },
@@ -773,10 +778,10 @@
     "oil": 30
    },
    "steps": [
-    "Rice on first. It's the slow one.",
+    "Rice on first: twice as much water as rice, lid on.",
     "Chicken in strips, very hot pan, don't crowd it.",
     "Cook to 165°F (74°C), then pull it out.",
-    "Vegetables in, three minutes. Chicken back, soy, toss."
+    "Vegetables and garlic in, three minutes. Chicken back, soy, toss."
    ]
   },
   {
@@ -795,7 +800,7 @@
     "sesame": 10
    },
    "steps": [
-    "Rice on. Pat the tofu dry, cube it.",
+    "Rice on: twice as much water as rice, lid on. Pat the tofu dry, cube it.",
     "Fry the tofu in hot oil till it's gold. Leave it alone.",
     "Broccoli, pepper, peas in. Keep it crunchy.",
     "Soy, garlic, sesame oil. Over the rice."
@@ -804,7 +809,7 @@
   {
    "name": "Burritos",
    "minutes": 25,
-   "pull": "the tortillas",
+   "pull": "the ground beef and the tortillas",
    "use": {
     "tortilla": 240,
     "black": 400,
@@ -816,7 +821,7 @@
     "onion": 100
    },
    "steps": [
-    "Rice on.",
+    "Rice on: twice as much water as rice, lid on.",
     "Brown the beef with the onion, then the beans in.",
     "No pink, 160°F (71°C). Warm the tortillas.",
     "Fill, fold the ends, roll tight. Toast the seam."
@@ -872,7 +877,7 @@
     "salad"
    ],
    "minutes": 15,
-   "pull": "",
+   "pull": "the bread",
    "use": {
     "lettuce": 300,
     "tomato": 400,
@@ -928,7 +933,7 @@
     "oil": 20
    },
    "steps": [
-    "Rice on. Onion soft in oil.",
+    "Rice on: twice as much water as rice, lid on. Onion soft in oil.",
     "Chicken in pieces, brown it.",
     "Sauce and chickpeas in, simmer till the chicken reads 165°F (74°C).",
     "Spinach in at the end. Over the rice."
@@ -952,7 +957,7 @@
     "oil": 20
    },
    "steps": [
-    "Rice on. Onion and garlic soft in oil.",
+    "Rice on: twice as much water as rice, lid on. Onion, garlic soft in oil.",
     "Curry spices from your shelf, one minute, don't scorch.",
     "Chickpeas, sauce, coconut milk. Fifteen minutes.",
     "Spinach in till it gives up. Over the rice."
@@ -965,7 +970,7 @@
     "franks"
    ],
    "minutes": 20,
-   "pull": "the buns",
+   "pull": "the hot dogs and buns",
    "use": {
     "hotdog": 300,
     "dogbun": 300,
@@ -1055,7 +1060,7 @@
     "bolognese"
    ],
    "minutes": 30,
-   "pull": "the sauce",
+   "pull": "the ground beef",
    "use": {
     "spag": 320,
     "beef": 400,
@@ -1165,13 +1170,14 @@
     "potato": 700,
     "onion": 100,
     "butter": 30,
-    "mustard": 30
+    "mustard": 30,
+    "apple": 360
    },
    "steps": [
     "Potatoes to boil.",
     "Salt the chops, hot pan, don't poke 'em.",
     "Flip once, out at 145°F (63°C). Let 'em rest.",
-    "Cabbage and onion in that pan. Mustard, mash, serve."
+    "Cabbage, onion, sliced apple in that pan. Butter, mustard, mash."
    ]
   },
   {
@@ -1200,7 +1206,7 @@
     "chili"
    ],
    "minutes": 35,
-   "pull": "the chili tub",
+   "pull": "the ground turkey",
    "use": {
     "turkey": 500,
     "kidney": 500,
@@ -1234,7 +1240,7 @@
     "oil": 30
    },
    "steps": [
-    "Rice on. Onion soft in oil.",
+    "Rice on: twice as much water as rice, lid on. Onion soft in oil.",
     "Beans, corn, sauce and your chili spices in.",
     "Let it thicken twenty minutes.",
     "Bowl it over the rice."
@@ -1305,7 +1311,7 @@
     "lemon": 80
    },
    "steps": [
-    "Rice on.",
+    "Rice on: twice as much water as rice, lid on.",
     "Garlic in butter, pepper in.",
     "Shrimp till pink and curled, 145°F (63°C).",
     "Peas, lemon, over the rice."
@@ -1361,7 +1367,7 @@
     "chicken wraps"
    ],
    "minutes": 20,
-   "pull": "the pita",
+   "pull": "the chicken and the pita",
    "use": {
     "chicken": 500,
     "pita": 280,
@@ -1425,7 +1431,7 @@
     "gnocchi"
    ],
    "minutes": 15,
-   "pull": "the sauce",
+   "pull": "the spinach",
    "use": {
     "gnocchi": 900,
     "sauce": 450,
@@ -1457,7 +1463,7 @@
     "lemon": 80
    },
    "steps": [
-    "Kettle on. Couscous in a bowl, hot water, lid.",
+    "Kettle on. Couscous in a bowl, as much boiling water, lid.",
     "Zucchini and pepper in a hot pan.",
     "Chickpeas and peas in to warm.",
     "Fork the couscous, lemon, oil, everything on."
@@ -1481,7 +1487,7 @@
     "seeds": 30
    },
    "steps": [
-    "Rinse the quinoa, boil it fifteen.",
+    "Rinse the quinoa, twice as much water, boil it fifteen.",
     "Warm the beans and corn.",
     "Chop the tomato and avocado.",
     "Bowls. Lemon, oil, seeds on top."
@@ -1504,7 +1510,7 @@
     "parm": 30
    },
    "steps": [
-    "Water and salt to a boil, rain the cornmeal in.",
+    "Salted water, four times the cornmeal. Boil, rain it in.",
     "Stir. Keep stirring. Low.",
     "Mushrooms and garlic hard in oil, beans and sauce in.",
     "Polenta down, the rest on top, cheese."
@@ -1518,7 +1524,7 @@
     "frittata"
    ],
    "minutes": 25,
-   "pull": "the potatoes",
+   "pull": "the spinach",
    "use": {
     "egg": 450,
     "potato": 600,

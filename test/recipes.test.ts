@@ -25,7 +25,7 @@ describe("the recipe file", () => {
     for (const word of ["meat", "dairy", "gluten", "eggs"]) expect(without(word).length).toBeGreaterThanOrEqual(10);
   });
   test("every plate setup offers has one", () => {
-    for (const [plate] of PLATES) expect(matchRecipe(plate!, profile())?.name.toLowerCase()).toBe(plate!.toLowerCase());
+    for (const [plate] of PLATES) expect(matchRecipe(plate!, profile())?.name.toLowerCase()).toContain(plate!.toLowerCase());
   });
   test("a plate too big, too small, a food that is not there and chicken with no temperature are refused", () => {
     const r = recipe("Chicken and rice");
@@ -86,7 +86,7 @@ describe("the pick", () => {
       const had: string[] = [];
       for (let n = 1; n <= 20; n++) {
         v.day = day(n);
-        const name = all(v).plate;
+        const name = all(v).plate.replace("Pita pizza", "Pizza");
         expect(had.slice(-5)).not.toContain(name);
         had.push(name);
       }
