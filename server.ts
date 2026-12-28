@@ -4,10 +4,10 @@ import { mergeHow, openFoods, type How } from "./lib/foods";
 import { atFridge, coldPlate, emptyFridge, givesUp, mentioned, placeOf, plateCut, thingsSeen, wholePlate, withoutPlace, type Cut } from "./lib/fridge";
 import { Busy, openGateway } from "./lib/ai";
 import { balance } from "./lib/balance";
-import { biteNamed, goesOn, hadAlready, nextBite, safeBite, type Bite } from "./lib/bites";
+import { biteNamed, closed, goesOn, hadAlready, nextBite, safeBite, whyBite, type Bite } from "./lib/bites";
 import { isEating, ownLines, portioned, tally, type DayWord } from "./lib/tally";
 import {
-  LINES, VARIANTS, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, stumped, onlyPortion, parseAnswer, pick, plainPlate, prompt, quantity, roundFood, tokens, urgent, dinnerTalk, vague, voiceLine, words,
+  LINES, VARIANTS, ateTonight, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, stumped, onlyPortion, parseAnswer, pick, plainPlate, prompt, quantity, roundFood, tokens, urgent, dinnerTalk, vague, voiceLine, words,
   type Answer, type Rule,
 } from "./lib/billy";
 import { SPOKEN_ROOM, TAMPA, asksAboutChest, bodyAche, dropBanned, dropCheckup, dropQuiz, factFor, isLow, leaks, namedFood, noNumbers, plainFood, soften } from "./lib/character";
@@ -196,7 +196,7 @@ export function createApp(options: Options = {}) {
     const bite = biteNamed(offer.name);
     if (!bite || !safeBite(bite, visit.profile)) return null;
     const { short, full } = balance(visit, minutesNow(visit));
-    return full || !short.length || hadAlready(bite, visit) ? null : bite.name;
+    return full || !short.length || closed(visit, minutesNow(visit)) || hadAlready(bite, visit) ? null : bite.name;
   }
 
   function stateOf(id: string, visit: Visit) {
@@ -597,10 +597,12 @@ export function createApp(options: Options = {}) {
   };
   const ORDERS = ["Now FOOD. Move.", "Next up, FOOD. Go.", "Now get FOOD.", "Now FOOD. Chop chop."];
   const orderFor = (bite: Bite, visit: Visit, after: Line[] = []) =>
-    after.some((l) => goesOn(bite, l.what)) ? `Now put ${bite.name} on it.` : ORDERS[visit.turns % ORDERS.length]!.replace("FOOD", () => bite.name);
+    after.length === 1 && goesOn(bite, after[0]!.what) ? `Now put ${bite.name} on it.` : ORDERS[visit.turns % ORDERS.length]!.replace("FOOD", () => bite.name);
   function offer(visit: Visit, bite: Bite, turn: number, refused: string[] = []) {
     visit.offer = { day: visit.day, name: bite.name, turn, refused };
-    visit.bites = [...(visit.bites ?? []).filter((n) => n !== bite.name), bite.name].slice(-3);
+    visit.bites = [...(visit.bites ?? []).filter((n) => n !== bite.name), bite.name].slice(-5);
+    const today = visit.picked?.day === visit.day ? visit.picked.names : [];
+    visit.picked = { day: visit.day, names: [...today.filter((n) => n !== bite.name), bite.name] };
   }
   // Volunteered only to the customer, and not to somebody who only wants it written down.
   const volunteers = (visit: Visit, who: string) => who === selfName(visit) && goalOf(visit) !== "write" && !isKid(visit, who) && !isOff(visit);
@@ -616,7 +618,8 @@ export function createApp(options: Options = {}) {
     if (unsure) return `${sentences.find((s) => !s.includes("?")) ?? LINES.gotIt} ${unsure}`;
     if (!bite) {
       const { short, full } = balance(visit, minutesNow(visit));
-      return full || !short.length ? labelled(`${sentences[0] ?? LINES.gotIt} ${LINES.covered}`, visit.profile) : null;
+      const end = closed(visit, minutesNow(visit)) ? LINES.closed : full || !short.length ? LINES.covered : null;
+      return end ? labelled(`${sentences.find((s) => !s.includes("?")) ?? LINES.gotIt} ${end}`, visit.profile) : null;
     }
     offer(visit, bite, turn);
     const kept = sentences.filter((s) => !s.includes("?")).slice(0, 2).join(" ");
@@ -644,6 +647,8 @@ export function createApp(options: Options = {}) {
     const minutes = minutesNow(visit);
     const offered = visit.offer?.day === visit.day ? visit.offer : null;
     if (offered && (REFUSED.test(heard) || (offered.turn === visit.turns && BARE_NO.test(heard)))) {
+      // Already fed: offered once, and then he lets it go.
+      if (/^Fed/.test(tally(visit, minutes).word ?? "")) return { say: LINES.closed, mood: "taking" };
       const refused = [...offered.refused, offered.name];
       const bite = refused.length < 3 ? nextBite(visit, minutes, { refused }) : null;
       return bite ? { say: labelled(`Fine. ${orderFor(bite, visit)}`, visit.profile), mood: "taking", bite, refused }
@@ -654,10 +659,11 @@ export function createApp(options: Options = {}) {
     const mine = who === selfName(visit);
     // What is already pencilled on the check is the answer: two answers to one question help nobody.
     const pencilled = biteNamed(missing(visit) ?? "");
-    const bite = mine && !isKid(visit, who) ? pencilled ?? nextBite(visit, minutes) : null;
+    const fed = !pencilled && /^Fed/.test(tally(visit, minutes).word ?? "") && visit.picked?.day === visit.day;
+    const bite = mine && !isKid(visit, who) && !fed ? pencilled ?? nextBite(visit, minutes) : null;
     const word = mine && ownLines(visit).length ? tally(visit, minutes).word : null;
     const { short, full } = balance(visit, minutes);
-    const next = bite ? orderFor(bite, visit) : mine && stumped(visit.profile) ? stumped(visit.profile)! : full || !short.length ? LINES.covered : "";
+    const next = bite ? (/missing/i.test(heard) ? `${whyBite(visit, minutes, bite)} Go get ${bite.name}.` : orderFor(bite, visit)) : mine && stumped(visit.profile) ? stumped(visit.profile)! : mine && (fed || closed(visit, minutes)) ? LINES.closed : full || !short.length ? LINES.covered : "";
     const lead = !numbers ? [] : [LINES.noNumbers, word ? DAY_SAID[word] : LINES.nothingYet];
     const say = [...lead, next].filter(Boolean).join(" ") || LINES.askFood;
     return { say: labelled(say, visit.profile), mood: "taking", ...(bite ? { bite } : {}) };
@@ -1020,6 +1026,52 @@ export function createApp(options: Options = {}) {
     return { ...out, speech: mp3 };
   }
 
+  // Tonight's plate said as eaten: written from the recipe, with whatever else they named. No brain.
+  async function ateIt(id: string, heard: string, who: string) {
+    let visit = load(id);
+    const ticket = visit.dinner;
+    if (!ticket || judgeDinner(ticket, visit.profile).rule) return null;
+    const said = ateTonight(heard, ticket.plate);
+    if (!said) return null;
+    const plate = ticket.plate;
+    const own = ticket.recipe ? recipeNamed(ticket.recipe) : null;
+    let rough = own ? ownPlate(own) : ticket.rough;
+    const paid = caps.take(id, now());
+    if (!rough) {
+      rough = await figure(plate, visit, caps.think(id, now()));
+      still(id);
+      visit = load(id);
+      if (visit.dinner?.plate !== plate) return null;
+    }
+    const tag = `tonight:${plate}`;
+    const before = new Set(visit.lines.map((l) => l.id));
+    const extra = said.rest ? cannedAnswer(said.rest, visit, foods) : null;
+    const others = extra?.act === "eat" ? extra.lines.filter((l) => l.kcal !== null) : [];
+    const again = visit.lines.some((l) => l.copyOf === tag && l.who === who);
+    if (again && !others.length) return reply(id, visit, LINES.alreadyOn, "suspicious");
+    keepUndo(visit);
+    const at = clockOf(visit);
+    if (!again) {
+      const times = (n: number | null) => (n === null ? null : n * said.plates);
+      const figured = {
+        ...rough, kcal: times(rough.kcal), protein: times(rough.protein)!, carbs: times(rough.carbs)!, fat: times(rough.fat)!,
+        ...(own ? { fiber: figures(own).fiber * said.plates } : {}),
+      };
+      const what = said.plates > 1 ? `${["two", "three", "four"][said.plates - 2]} plates of ${plate.toLowerCase()}` : plate;
+      visit.lines.push({ id: visit.nextId++, at, who, what, was: null, copyOf: tag, ...figured } as Line);
+    }
+    for (const line of others) visit.lines.push({ id: visit.nextId++, at, was: null, ...roundFood({ ...line, who }) });
+    visit.turns++;
+    const added = visit.lines.filter((l) => !before.has(l.id));
+    const say = orderNext(visit, added, LINES.claimed, visit.turns) ?? labelled(LINES.claimed, visit.profile);
+    const { shown, spoken } = voiceLine(say, "taking");
+    remember(visit, shown);
+    const out = reply(id, visit, shown, "taking");
+    const mp3 = paid ? await speech(spoken, FIXED.has(shown) ? "" : id, id) : null;
+    still(id);
+    return { ...out, speech: mp3 };
+  }
+
   // A real emergency: the one plain line, spoken plain, whatever the caps say. No model, nothing on the check.
   async function alarm(id: string) {
     const visit = load(id);
@@ -1105,6 +1157,8 @@ export function createApp(options: Options = {}) {
 
     if (urgent(heard, foods, load(id).profile)) return { heard, ...(await alarm(id)) };
     if (USUAL.test(heard)) return usual(id, heard);
+    const eaten = inTrouble(heard) ? null : await ateIt(id, heard, seat ?? selfName(load(id)));
+    if (eaten) return { heard, ...eaten };
     const cooked = fromRecipe(id, heard);
     if (cooked) return cooked;
     const spokenAnswer = answers(id, heard);

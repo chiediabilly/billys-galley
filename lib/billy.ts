@@ -59,6 +59,7 @@ export const LINES = {
   undone: "Put it back how it was. Nobody saw a thing.",
   nothingToUndo: "Nothin' to take back.",
   claimed: "Tonight's on the check.",
+  closed: "You're fed. Kitchen's closed.",
   alreadyOn: "That's already on the check. I don't double-bill.",
   nobodyEating: "Nobody's eatin'? Pick somebody.",
   noDinner: "No dinner called yet. Ask me at four.",
@@ -183,7 +184,7 @@ function compile(profile: Profile): Compiled {
     ...profile.nevers.map((word) => ({ word, who: null, kind: "never" as const })),
     ...profile.table.flatMap((p) => p.nevers.map((word) => ({ word, who: p.name, kind: "never" as const }))),
   ];
-  compiled.set(profile, (done = { rules, looks: rules.map((r) => blocks(r.word)) }));
+  compiled.set(profile, (done = { rules, looks: rules.map((r) => blocks(r.word, r.kind === "allergy")) }));
   return done;
 }
 
@@ -445,6 +446,32 @@ export function withSides(lines: Food[], foods: Foods): Food[] {
     const first = covered.findIndex((c, i) => c && !more[i]);
     return [...added.filter((a) => a.at < first).map((a) => a.food), rest, ...added.filter((a) => a.at > first).map((a) => a.food)];
   });
+}
+
+// «Ate it, two plates, and a beer»: tonight's plate said as eaten. How many, and what else was in the sentence.
+const HOW_MANY: Record<string, number> = { a: 1, one: 1, two: 2, three: 3, four: 4 };
+const PLATES = "(a|one|two|three|four|[1-4]) (?:plates?|bowls?|servings?|helpings?)";
+export function ateTonight(text: string, plate: string): { plates: number; rest: string } | null {
+  const t = text.trim().replace(/[.!]+$/, "");
+  if (t.endsWith("?")) return null;
+  const lead = t.match(/^(?:(?:hey|ok|okay|so|billy|um|yes|yeah|yep|done)[\s,.!]+)*(?:(?:i|we)(?:['’]ve)? )?(?:(?:just|already) )?(?:ate|had|finished|eaten)\s+/i)
+    ?? t.match(new RegExp(`^(?=${PLATES} of (?:it|that)\\b)`, "i"));
+  if (!lead) return null;
+  let rest = t.slice(lead[0].length);
+  let plates = 1;
+  const counted = (n: string) => { plates = HOW_MANY[n.toLowerCase()] ?? Number(n); };
+  const many = rest.match(new RegExp(`^${PLATES} of\\s+`, "i"));
+  if (many) { counted(many[1]!); rest = rest.slice(many[0].length); }
+  const own = words(plate).filter((w) => !["a", "an", "the", "and", "with", "on", "of", "some"].includes(w));
+  const it = rest.match(/^(?:it|that|dinner|tonight['’]?s(?: (?:dinner|plate))?)(?: all)?(?=$|\s*,|\s+(?:and|plus|with|tonight|too)\b)/i);
+  const named = rest.match(/^(?:the|that) ([a-z' -]+?)(?=$|\s*,|\s+(?:and|plus|tonight|too)\b)/i);
+  if (it) rest = rest.slice(it[0].length);
+  else if (named && words(named[1]!).every((w) => own.includes(w))) rest = rest.slice(named[0].length);
+  else return null;
+  const after = rest.match(new RegExp(`^[\\s,]*(?:and )?${PLATES}(?: of (?:it|that))?`, "i"));
+  if (after) { counted(after[1]!); rest = rest.slice(after[0].length); }
+  rest = rest.replace(/^(?:[\s,]+|(?:and|plus|with|tonight|too|all of it)\b)+/i, "").trim();
+  return { plates, rest };
 }
 
 // ---- amounts and plain plates, read in code: the same words give the same number whatever the brain made of them ----

@@ -121,10 +121,12 @@ const supplies: Record<Nutrient, (f: Figures) => number> = {
 };
 
 /** How well this plate fills what is short, worst first. Past a full day, the lighter one wins. */
-export function score(recipe: Recipe, { short, full }: ReturnType<typeof balance>): number {
+export function score(recipe: Recipe, { short, full, low }: ReturnType<typeof balance>): number {
   const f = figured(recipe);
   const fills = short.reduce((n, what, i) => n + Math.min(1, supplies[what](f)) * (4 / (i + 1)), 0);
-  return full ? fills - f.kcal / 300 : fills;
+  // On fumes, dinner has to fill them: meat on it, or beans in quantity.
+  const hearty = low ? Math.min(1, f.protein / 40) * 3 + Math.min(1, f.kcal / 700) : 0;
+  return full ? fills - f.kcal / 300 : fills + hearty;
 }
 
 export const greenPlate = (recipe: Recipe) => figured(recipe).green >= 150;

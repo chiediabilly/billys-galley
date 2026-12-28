@@ -1,12 +1,13 @@
 // The next thing to eat: real things, five minutes at most, picked in code for what the day lacks.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { blocks } from "./allergens";
 import { unknownAllergies, words } from "./billy";
 import { balance, GREEN_FOOD, type Nutrient } from "./balance";
 import { openFoods, type Foods } from "./foods";
 import { goalOf } from "./goals";
 import { recipeRule } from "./recipes";
-import { ownLines } from "./tally";
+import { ownLines, tally } from "./tally";
 import type { Profile, Visit } from "./store";
 
 export type Bite = {
@@ -17,6 +18,10 @@ export type Bite = {
   is?: string; // what it carries that no name says, for the allergy gate
   hours?: [number, number];
   min: number;
+  am?: boolean; // what people eat at breakfast
+  late?: boolean; // small and plain, for the end of the day
+  keeps: boolean; // out of the cupboard, the freezer, or good for a week
+  months?: number[]; // in season only these
 };
 
 const DATA = join(import.meta.dir, "..", "data");
@@ -53,7 +58,7 @@ export function safeBite(b: Bite, profile: Profile | null): boolean {
   if (!profile) return true;
   if (unknownAllergies(profile).length) return false; // a word he does not know: nothing is safe
   // Nobody knows what is in leftovers.
-  const strict = profile.allergies.length || profile.nevers.length || profile.table.some((p) => p.nevers.length);
+  const strict = profile.allergies.some((a) => blocks(a).length) || profile.nevers.length || profile.table.some((p) => p.nevers.length);
   if (strict && /leftover/i.test(b.name)) return false;
   const ingredients = b.of.map(([food, g]) => ({ food, as: `${b.name} ${b.is ?? ""}`, g }));
   return !recipeRule({ name: b.name, minutes: b.min, pull: "", ingredients, steps: [] }, profile);
@@ -62,6 +67,99 @@ export function safeBite(b: Bite, profile: Profile | null): boolean {
 const hash = (s: string) => [...s].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7);
 const head = (s: string) => words(s).at(-1) ?? "";
 export const goesOn = (b: Bite, what: string) => !!b.on?.some((w) => words(what).includes(head(w)));
+
+// What a cook puts with what is in their hand, best first.
+const PAIRS: Record<string, string> = {
+  coffee: "two eggs on toast, scrambled eggs, toast with peanut butter, a bowl of oatmeal, a yogurt",
+  tea: "toast with butter, a boiled egg, a yogurt, a banana",
+  yogurt: "pumpkin seeds, a handful of walnuts, a banana, sunflower seeds, chia seeds",
+  oatmeal: "a banana, pumpkin seeds, a handful of walnuts, peanut butter",
+  oats: "a banana, pumpkin seeds, a handful of walnuts, peanut butter",
+  cereal: "a banana, a yogurt, a boiled egg",
+  soup: "bread and cheese, pumpkin seeds, a piece of parmigiano",
+  minestrone: "bread and cheese, a piece of parmigiano, a can of beans",
+  salad: "a can of tuna, a can of beans, a boiled egg, chickpeas with olive oil",
+  toast: "a fried egg, peanut butter, a can of tuna, half an avocado with salt",
+  bread: "a fried egg, a chunk of cheddar, peanut butter, a can of tuna",
+  egg: "whole wheat toast, toast with butter, some bacon",
+  bacon: "two eggs, two eggs on toast",
+  pasta: "a piece of parmigiano, a green salad, a can of tuna",
+  spaghetti: "a piece of parmigiano, a green salad, a can of tuna",
+  rice: "a fried egg, a can of beans, frozen peas",
+  chicken: "a green salad, steamed broccoli, carrot sticks",
+  turkey: "a green salad, carrot sticks",
+  steak: "a green salad, a baked potato from the microwave",
+  beef: "a green salad, a baked potato from the microwave",
+  fish: "steamed broccoli, frozen peas",
+  salmon: "steamed broccoli, frozen peas",
+  meatball: "a green salad, a slice of whole wheat bread with olive oil",
+  pizza: "a green salad, carrot sticks",
+  burger: "a green salad, carrot sticks",
+  sandwich: "an apple, carrot sticks, a yogurt",
+  wrap: "an apple, carrot sticks, a yogurt",
+  taco: "a can of beans, cherry tomatoes",
+  apple: "a chunk of cheddar, a handful of almonds, peanut butter, a yogurt",
+  banana: "peanut butter, a yogurt, a glass of milk",
+  pear: "a chunk of cheddar, a handful of walnuts",
+  orange: "a boiled egg, a yogurt, a handful of almonds",
+  cheese: "a few whole grain crackers, an apple, whole wheat toast",
+  cheddar: "a few whole grain crackers, an apple, whole wheat toast",
+  mozzarella: "cherry tomatoes, a slice of whole wheat bread with olive oil",
+  cracker: "a chunk of cheddar, hummus, a can of tuna",
+  hummus: "carrot sticks, a few whole grain crackers",
+  carrot: "hummus, a boiled egg",
+  tomato: "string cheese, a can of tuna",
+  tuna: "a few whole grain crackers, a green salad",
+  bean: "a fried egg, whole wheat toast",
+  lentil: "a fried egg, a slice of whole wheat bread with olive oil",
+  potato: "a chunk of cheddar, a can of beans",
+  milk: "toast with peanut butter, a banana",
+  cookie: "a glass of milk, a yogurt",
+  chocolate: "a handful of almonds, a glass of milk",
+  chip: "hummus, some sliced turkey",
+  ham: "a slice of whole wheat bread with olive oil, a piece of parmigiano",
+  salami: "a slice of whole wheat bread with olive oil, an apple",
+  avocado: "a fried egg, whole wheat toast",
+  beer: "a handful of almonds, a chunk of cheddar, hummus and carrots",
+  wine: "a piece of parmigiano, a handful of walnuts",
+};
+export const PARTNERS = new Map(Object.entries(PAIRS).map(([k, v]) => [head(k), v.split(", ")]));
+
+const BREAKFAST_TO = 10.5 * 60;
+const LATE_FROM = 20.5 * 60;
+const CLOSING = 21 * 60;
+const minutesOf = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+const MIXED: Record<string, string> = { guacamole: "avocado" };
+
+// The foods a bite is about: what is bought for it, not the slice it sits on.
+const mains = (b: Bite) => b.of
+  .filter(([food, g], i) => i === 0 || (g >= 50 && !/bread|milk|oil/.test(food)))
+  .map(([food]) => MIXED[food] ?? head(food));
+
+export const dinnerEaten = (visit: Visit) => ownLines(visit).some((l) => l.copyOf?.startsWith("tonight:"));
+
+/** After dinner, late, or a full day: nothing new, unless they are on fumes. */
+export function closed(visit: Visit, minutes: number): boolean {
+  if (balance(visit, minutes).full) return true;
+  return (dinnerEaten(visit) || minutes >= CLOSING) && tally(visit, minutes).word !== "Runnin' on fumes";
+}
+
+const WHY: Record<Nutrient, (since: string) => string> = {
+  protein: (since) => `Nothin' that sticks to your ribs ${since}.`,
+  energy: () => "You're runnin' on empty.",
+  green: (since) => `No fruit, nothin' green on you ${since}.`,
+  fiber: (since) => `No roughage in you ${since}.`,
+  fat: () => "Nothin' rich in you, you'll be starved in an hour.",
+  carbs: () => "No bread, no rice, nothin' to run on.",
+};
+/** Why this bite, as food: the worst gap it really fills. */
+export function whyBite(visit: Visit, minutes: number, bite: Bite): string {
+  const { short } = balance(visit, minutes);
+  const g = gives(bite);
+  const what = short.find((n) => g[n] >= ENOUGH[n] / 3) ?? short[0] ?? "energy";
+  const early = ownLines(visit).some((l) => minutesOf(l.at) < BREAKFAST_TO);
+  return WHY[what](early && minutes >= 12 * 60 ? "since breakfast" : "today");
+}
 
 // Whether what they have had today already is this: its main foods, and toast is bread.
 export function hadAlready(b: Bite, visit: Visit): boolean {
@@ -72,28 +170,54 @@ export function hadAlready(b: Bite, visit: Visit): boolean {
 
 /** The bites that would do, best first. The same day and check give the same order. */
 export function ranked(visit: Visit, minutes: number, { refused = [] as string[] } = {}): Bite[] {
-  const { short, full } = balance(visit, minutes);
-  if (full || !short.length) return [];
+  const { short, empty } = balance(visit, minutes);
+  if (closed(visit, minutes) || !short.length) return [];
   const mine = ownLines(visit);
-  const last = mine.at(-1)?.what ?? "";
+  const last = mine.at(-1);
+  // Still in their hand: the last thing, not long ago.
+  const recent = !!last && minutes - minutesOf(last.at) <= 90;
+  const inHand = recent ? words(`${last!.what} ${last!.how?.food ?? ""}`) : [];
+  // «Coffee with milk» is a coffee; a «ham sandwich» is a sandwich.
+  // A burger and fries written as two lines are one sitting, and the burger leads it.
+  const thing = recent ? mine.filter((l) => l.at === last!.at).flatMap((l) => words(l.what.split(/\b(?:with|and|on)\b/i)[0]!).reverse()) : [];
+  const partners = [...thing, ...inHand].map((w) => PARTNERS.get(w)).find(Boolean) ?? [];
   const before = new Set(visit.past.slice(-14).flatMap((d) => d.lines.flatMap((l) => words(l.what))));
   const slow = goalOf(visit) === "slow";
   const hour = minutes / 60;
+  const month = Number(visit.day.slice(5, 7));
+  // No main food twice in one day, nor out of the last five.
+  const today = visit.picked?.day === visit.day ? visit.picked.names : [];
+  const had = new Set([...today, ...(visit.bites ?? [])].flatMap((n) => { const b = biteNamed(n); return b ? mains(b) : []; }));
+  // Past noon on fumes, a sprinkle is not enough: it takes a plate.
+  const starved = empty && minutes >= 12 * 60;
   const score = (b: Bite) => {
     const g = gives(b);
     let n = short.reduce((sum, what: Nutrient, i) => sum + Math.min(1, g[what] / ENOUGH[what]) * (4 / (i + 1)), 0);
     if (slow) n += Math.min(1, (g.green + g.fiber * 20) / 100) * 4;
-    if (goesOn(b, last) || b.with?.some((w) => words(last).includes(head(w)))) n += 1.5;
+    else if (empty) n += Math.min(1, g.protein / ENOUGH.protein) * 4 + Math.min(1, g.energy / ENOUGH.energy) * 3;
+    const fills = short.some((what) => g[what] >= ENOUGH[what] * 0.15);
+    const at = partners.indexOf(b.name);
+    if (fills && (!starved || g.protein >= 12 || g.energy >= 250)) {
+      if (at >= 0) n += 30 - at * 2;
+      else if (b.on?.some((w) => inHand.includes(head(w)))) n += 16;
+    }
+    if (b.with?.some((w) => inHand.includes(head(w)))) n += 1.5;
+    if (starved && g.protein >= 12 && g.energy >= 300) n += 5; // a real plate
+    if (b.keeps) n += 0.8;
     if (before.has(head(b.of[0]![0]))) n += 0.2;
     return n;
   };
-  return BITES
-    .filter((b) => {
-      const [from, to] = b.hours ?? [0, 24];
-      return hour >= from && hour < to && safeBite(b, visit.profile)
-        && !hadAlready(b, visit) && !refused.includes(b.name) && !(visit.bites ?? []).includes(b.name)
-        && (!slow || gives(b).energy <= LIGHT);
-    })
+  const may = BITES.filter((b) => {
+    const [from, to] = b.hours ?? [0, 24];
+    return hour >= from && hour < to && safeBite(b, visit.profile)
+      && (minutes >= BREAKFAST_TO || !!b.am) && ((minutes < LATE_FROM && hour >= 5) || !!b.late)
+      && (!b.months || b.months.includes(month))
+      && !hadAlready(b, visit) && !refused.includes(b.name)
+      && (!slow || gives(b).energy <= LIGHT);
+  });
+  const fresh = may.filter((b) => !mains(b).some((m) => had.has(m)));
+  // A tight table runs out of new things: better one again than nothing.
+  return (fresh.length ? fresh : may.filter((b) => !(visit.bites ?? []).includes(b.name)))
     .map((b) => ({ b, n: score(b), tie: hash(`${visit.day} ${b.name}`) }))
     .sort((a, b) => b.n - a.n || a.tie - b.tie)
     .map((x) => x.b);

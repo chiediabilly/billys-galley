@@ -8,6 +8,7 @@ import { words } from "./words";
 type Family = {
   say: string; // the words people use for it, comma separated: English, Italian, misspellings
   in?: string; // what holds it, hidden ones too
+  primary?: string; // the foods that mean the family, where «in» is wider than that
   not?: string; // phrases that hold the word and not the thing
   also?: string[]; // whole families inside this one
 };
@@ -66,6 +67,7 @@ const FAMILIES: Record<string, Family> = {
   celery: { say: "celery, celeriac, sedano", in: `celery, celeriac, broth, stock, ${LINKS}, soup, minestrone` },
   sulphite: {
     say: "sulphite, sulfite, sulphur dioxide, sulfur dioxide, solfiti, solfito, anidride solforosa",
+    primary: "wine, vinegar, dried apricot, dried fruit",
     in: `wine, vinegar, dried apricot, dried fruit, date, trail mix, ${LINKS}, bacon, ham, salami, salame, broth, ketchup, mustard, jam, syrup, pickle, olive, shrimp, prawn`,
   },
   lupin: { say: "lupin, lupine, lupini, lupino", in: "lupin, lupine, lupini" },
@@ -157,8 +159,24 @@ const plainFood = (name: string) => {
   return !!entry && !entry.dish;
 };
 
-type Meaning = { families: string[]; own: string[]; understood: boolean };
-function read(rule: string): Meaning {
+// In an ALLERGY, one food of a family means the family, and a made-up one every family in it. Diets and
+// kinds of meat are not allergens: «chicken» stays chicken.
+const ALLERGENS = [
+  "gluten", "dairy", "egg", "fish", "crustacean", "mollusc", "peanut", "nut", "soy", "sesame", "mustard", "celery",
+  "sulphite", "lupin", "tomato", "garlic", "onion", "corn", "coconut", "lemon", "strawberry", "avocado", "chickpea", "honey",
+];
+const MEANS = new Map<string, string[]>();
+for (const name of ALLERGENS) {
+  const f = FAMILIES[name]!;
+  for (const t of new Set(phrases(f.primary ?? f.in))) MEANS.set(t, [...(MEANS.get(t) ?? []), name]);
+}
+
+// The box answered with «none»: nothing to look for.
+const NOTHING = /^\W*(?:none|no|n\s*\/?\s*a|nothing|no (?:known )?allerg(?:y|ies)|nessun[ao]?|niente)\W*$/i;
+
+type Meaning = { families: string[]; own: string[]; understood: boolean; listed: boolean };
+function read(rule: string, allergy: boolean): Meaning {
+  if (NOTHING.test(rule)) return { families: [], own: [], understood: true, listed: true };
   const said = words(rule);
   const families: string[] = [];
   const rest: string[] = [];
@@ -169,23 +187,35 @@ function read(rule: string): Meaning {
     else if (!FILLER.has(said[i]!)) rest.push(said[i]!);
     i += n || 1;
   }
-  const understood = rest.length ? plainFood(rest.join(" ")) || rest.every(plainFood) : families.length > 0;
-  return { families, own: rest, understood };
+  const meant = new Set<string>(); // the words of the rest that brought a family with them
+  if (allergy) {
+    for (let i = 0; i < rest.length; i++) {
+      for (let n = 1; n <= rest.length - i; n++) {
+        const found = MEANS.get(rest.slice(i, i + n).join(" "));
+        if (!found) continue;
+        families.push(...found);
+        rest.slice(i, i + n).forEach((w) => meant.add(w));
+      }
+    }
+    // Shellfish is one family for an allergy, whichever shell was named.
+    if (families.some((f) => f === "crustacean" || f === "mollusc")) families.push("shellfish");
+  }
+  const understood = rest.length
+    ? plainFood(rest.join(" ")) || rest.every((w) => meant.has(w) || plainFood(w))
+    : families.length > 0;
+  return { families, own: rest, understood, listed: families.length > 0 && rest.every((w) => meant.has(w)) };
 }
 
 /** Whether he knows what this word rules out: a listed one, or a plain food. If not, he picks nothing himself. */
-export const understood = (rule: string) => read(rule).understood;
+export const understood = (rule: string) => read(rule, true).understood;
 /** A listed family, so more than the name is checked. */
-export const listed = (rule: string) => {
-  const m = read(rule);
-  return m.families.length > 0 && !m.own.length;
-};
+export const listed = (rule: string) => read(rule, true).listed;
 
 export type Block = { find: string[]; not: string[] };
 
 /** What this word rules out: each family with its own exceptions, and the words themselves. */
-export function blocks(rule: string): Block[] {
-  const { families, own } = read(rule);
+export function blocks(rule: string, allergy = false): Block[] {
+  const { families, own } = read(rule, allergy);
   const out: Block[] = own.length ? [{ find: own, not: [] }] : [];
   const seen = new Set<string>();
   const add = (name: string) => {
