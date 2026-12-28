@@ -14,6 +14,7 @@ export type Bite = {
   name: string; // as he says it, after «now»
   of: [string, number][]; // foods of the table, and grams
   on?: string[]; // what it goes on: «put it on it»
+  only?: boolean; // nothing on its own: offered only with what it goes on in their hand
   with?: string[]; // what it goes beside
   is?: string; // what it carries that no name says, for the allergy gate
   hours?: [number, number];
@@ -53,12 +54,23 @@ function gives(b: Bite): Gives {
 const ENOUGH: Gives = { protein: 15, fiber: 6, green: 80, fat: 15, carbs: 40, energy: 350 };
 const LIGHT = 260; // what somebody slowing down is offered
 
+// What the profile's words come to, worked out once: a profile is read fresh for every request.
+const READ = new WeakMap<Profile, { unknown: boolean; strict: boolean }>();
+function readingOf(profile: Profile) {
+  let r = READ.get(profile);
+  if (!r) {
+    const strict = profile.allergies.some((a) => blocks(a).length) || !!profile.nevers.length || profile.table.some((p) => p.nevers.length);
+    READ.set(profile, (r = { unknown: !!unknownAllergies(profile).length, strict }));
+  }
+  return r;
+}
+
 /** Every ingredient, and what it hides, against every allergy and never at the table. */
 export function safeBite(b: Bite, profile: Profile | null): boolean {
   if (!profile) return true;
-  if (unknownAllergies(profile).length) return false; // a word he does not know: nothing is safe
+  const { unknown, strict } = readingOf(profile);
+  if (unknown) return false; // a word he does not know: nothing is safe
   // Nobody knows what is in leftovers.
-  const strict = profile.allergies.some((a) => blocks(a).length) || profile.nevers.length || profile.table.some((p) => p.nevers.length);
   if (strict && /leftover/i.test(b.name)) return false;
   const ingredients = b.of.map(([food, g]) => ({ food, as: `${b.name} ${b.is ?? ""}`, g }));
   return !recipeRule({ name: b.name, minutes: b.min, pull: "", ingredients, steps: [] }, profile);
@@ -72,20 +84,20 @@ export const goesOn = (b: Bite, what: string) => !!b.on?.some((w) => words(what)
 const PAIRS: Record<string, string> = {
   coffee: "two eggs on toast, scrambled eggs, toast with peanut butter, a bowl of oatmeal, a yogurt",
   tea: "toast with butter, a boiled egg, a yogurt, a banana",
-  yogurt: "pumpkin seeds, a handful of walnuts, a banana, sunflower seeds, chia seeds",
+  yogurt: "pumpkin seeds, a handful of walnuts, a banana, honey and oats, sunflower seeds, chia seeds",
   oatmeal: "a banana, pumpkin seeds, a handful of walnuts, peanut butter",
   oats: "a banana, pumpkin seeds, a handful of walnuts, peanut butter",
   cereal: "a banana, a yogurt, a boiled egg",
   soup: "bread and cheese, pumpkin seeds, a piece of parmigiano",
-  minestrone: "bread and cheese, a piece of parmigiano, a can of beans",
-  salad: "a can of tuna, a can of beans, a boiled egg, chickpeas with olive oil",
+  minestrone: "bread and cheese, a piece of parmigiano, beans on toast",
+  salad: "a can of tuna, tuna and beans, a boiled egg, chickpeas with oil and lemon",
   toast: "a fried egg, peanut butter, a can of tuna, half an avocado with salt",
   bread: "a fried egg, a chunk of cheddar, peanut butter, a can of tuna",
   egg: "whole wheat toast, toast with butter, some bacon",
   bacon: "two eggs, two eggs on toast",
   pasta: "a piece of parmigiano, a green salad, a can of tuna",
   spaghetti: "a piece of parmigiano, a green salad, a can of tuna",
-  rice: "a fried egg, a can of beans, frozen peas",
+  rice: "a fried egg, frozen peas",
   chicken: "a green salad, steamed broccoli, carrot sticks",
   turkey: "a green salad, carrot sticks",
   steak: "a green salad, a baked potato from the microwave",
@@ -97,7 +109,7 @@ const PAIRS: Record<string, string> = {
   burger: "a green salad, carrot sticks",
   sandwich: "an apple, carrot sticks, a yogurt",
   wrap: "an apple, carrot sticks, a yogurt",
-  taco: "a can of beans, cherry tomatoes",
+  taco: "beans and rice, cherry tomatoes",
   apple: "a chunk of cheddar, a handful of almonds, peanut butter, a yogurt",
   banana: "peanut butter, a yogurt, a glass of milk",
   pear: "a chunk of cheddar, a handful of walnuts",
@@ -112,7 +124,7 @@ const PAIRS: Record<string, string> = {
   tuna: "a few whole grain crackers, a green salad",
   bean: "a fried egg, whole wheat toast",
   lentil: "a fried egg, a slice of whole wheat bread with olive oil",
-  potato: "a chunk of cheddar, a can of beans",
+  potato: "a chunk of cheddar, beans and rice",
   milk: "toast with peanut butter, a banana",
   cookie: "a glass of milk, a yogurt",
   chocolate: "a handful of almonds, a glass of milk",
@@ -130,6 +142,8 @@ const LATE_FROM = 20.5 * 60;
 const CLOSING = 21 * 60;
 const minutesOf = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 const MIXED: Record<string, string> = { guacamole: "avocado" };
+// What follows a hot plate of eggs, bacon and toast.
+const FRESH = /^(apple|banana|pear|orange|tangerine|kiwi|peach|melon|grapes|strawberries|blueberries|raspberries)$/;
 
 // The foods a bite is about: what is bought for it, not the slice it sits on.
 const mains = (b: Bite) => b.of
@@ -174,13 +188,16 @@ export function ranked(visit: Visit, minutes: number, { refused = [] as string[]
   if (closed(visit, minutes) || !short.length) return [];
   const mine = ownLines(visit);
   const last = mine.at(-1);
-  // Still in their hand: the last thing, not long ago.
-  const recent = !!last && minutes - minutesOf(last.at) <= 90;
+  // Still in their hand: the last thing, not long ago. A refusal is still about it, however late it comes.
+  const recent = !!last && (refused.length > 0 || minutes - minutesOf(last.at) <= 90);
   const inHand = recent ? words(`${last!.what} ${last!.how?.food ?? ""}`) : [];
   // «Coffee with milk» is a coffee; a «ham sandwich» is a sandwich.
   // A burger and fries written as two lines are one sitting, and the burger leads it.
   const thing = recent ? mine.filter((l) => l.at === last!.at).flatMap((l) => words(l.what.split(/\b(?:with|and|on)\b/i)[0]!).reverse()) : [];
   const partners = [...thing, ...inHand].map((w) => PARTNERS.get(w)).find(Boolean) ?? [];
+  const sitting = recent ? mine.filter((l) => l.at === last!.at).flatMap((l) => words(`${l.what} ${l.how?.food ?? ""}`)) : [];
+  const has = (...any: string[]) => any.some((w) => sitting.includes(head(w)));
+  const hotPlate = has("egg") && has("bacon") && has("toast", "bread");
   const before = new Set(visit.past.slice(-14).flatMap((d) => d.lines.flatMap((l) => words(l.what))));
   const slow = goalOf(visit) === "slow";
   const hour = minutes / 60;
@@ -212,12 +229,17 @@ export function ranked(visit: Visit, minutes: number, { refused = [] as string[]
     return hour >= from && hour < to && safeBite(b, visit.profile)
       && (minutes >= BREAKFAST_TO || !!b.am) && ((minutes < LATE_FROM && hour >= 5) || !!b.late)
       && (!b.months || b.months.includes(month))
-      && !hadAlready(b, visit) && !refused.includes(b.name)
+      && !hadAlready(b, visit) && !refused.includes(b.name) && (!b.only || !!b.on?.some((w) => inHand.includes(head(w))))
       && (!slow || gives(b).energy <= LIGHT);
   });
   const fresh = may.filter((b) => !mains(b).some((m) => had.has(m)));
   // A tight table runs out of new things: better one again than nothing.
-  return (fresh.length ? fresh : may.filter((b) => !(visit.bites ?? []).includes(b.name)))
+  let from = fresh.length ? fresh : may.filter((b) => !(visit.bites ?? []).includes(b.name));
+  const only = (keep: (b: Bite) => boolean, of: Bite[]) => { const kept = of.filter(keep); if (kept.length) from = kept; };
+  // «I don't have that»: another thing for what is in their hand, not a new meal.
+  if (refused.length) only((b) => partners.includes(b.name) || !!b.on?.some((w) => inHand.includes(head(w))), may);
+  else if (hotPlate) only((b) => b.of.length === 1 && FRESH.test(b.of[0]![0]), from);
+  return from
     .map((b) => ({ b, n: score(b), tie: hash(`${visit.day} ${b.name}`) }))
     .sort((a, b) => b.n - a.n || a.tie - b.tie)
     .map((x) => x.b);

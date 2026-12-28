@@ -171,11 +171,29 @@ for (const name of ALLERGENS) {
   for (const t of new Set(phrases(f.primary ?? f.in))) MEANS.set(t, [...(MEANS.get(t) ?? []), name]);
 }
 
-// The box answered with «none»: nothing to look for.
-const NOTHING = /^\W*(?:none|no|n\s*\/?\s*a|nothing|no (?:known )?allerg(?:y|ies)|nessun[ao]?|niente)\W*$/i;
+// The box answered with «none»: nothing to look for. Only plain punctuation and spaces may stand around it.
+const AROUND = `[\\s.,;:!?'"()«»“”‘’…–—-]*`;
+const NOTHING = new RegExp(`^${AROUND}(?:none|no|n\\s*/?\\s*a|nothing|no (?:known )?allerg(?:y|ies)|nessun[ao]?|niente)${AROUND}$`, "i");
+// Another alphabet, a picture: `words` drops it, so it is a word he does not know.
+const UNREADABLE = /[^\s\x20-\x7E\u00A1\u00AB\u00B7\u00BB\u00BF\u00C0-\u024F\u0300-\u036F\u2013\u2014\u2018\u2019\u201C\u201D\u2026]/;
+const LONGEST_MEANS = Math.max(...[...MEANS.keys()].map((t) => t.split(" ").length));
 
 type Meaning = { families: string[]; own: string[]; understood: boolean; listed: boolean };
+// Read once and kept: every bite and plate asks about the same few words.
+const KEPT = new Map<string, Meaning>();
+const MOST_KEPT = 500;
 function read(rule: string, allergy: boolean): Meaning {
+  const key = `${allergy ? 1 : 0}${rule}`;
+  let done = KEPT.get(key);
+  if (done) return done;
+  if (KEPT.size >= MOST_KEPT) KEPT.delete(KEPT.keys().next().value!);
+  done = work(rule, allergy);
+  if (UNREADABLE.test(rule)) done = { ...done, understood: false, listed: false };
+  KEPT.set(key, done);
+  return done;
+}
+
+function work(rule: string, allergy: boolean): Meaning {
   if (NOTHING.test(rule)) return { families: [], own: [], understood: true, listed: true };
   const said = words(rule);
   const families: string[] = [];
@@ -190,7 +208,7 @@ function read(rule: string, allergy: boolean): Meaning {
   const meant = new Set<string>(); // the words of the rest that brought a family with them
   if (allergy) {
     for (let i = 0; i < rest.length; i++) {
-      for (let n = 1; n <= rest.length - i; n++) {
+      for (let n = 1; n <= Math.min(LONGEST_MEANS, rest.length - i); n++) {
         const found = MEANS.get(rest.slice(i, i + n).join(" "));
         if (!found) continue;
         families.push(...found);
@@ -200,8 +218,10 @@ function read(rule: string, allergy: boolean): Meaning {
     // Shellfish is one family for an allergy, whichever shell was named.
     if (families.some((f) => f === "crustacean" || f === "mollusc")) families.push("shellfish");
   }
+  // The same word many times is looked up once.
+  const unmeant = [...new Set(rest.filter((w) => !meant.has(w)))];
   const understood = rest.length
-    ? plainFood(rest.join(" ")) || rest.every((w) => meant.has(w) || plainFood(w))
+    ? plainFood(rest.join(" ")) || unmeant.every(plainFood)
     : families.length > 0;
   return { families, own: rest, understood, listed: families.length > 0 && rest.every((w) => meant.has(w)) };
 }
