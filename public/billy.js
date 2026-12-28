@@ -2,7 +2,11 @@
 // createBilly(el) -> { setMood(m), setMouth(0..1), setPencil(0..1), act(name) }
 // act("lean") is held until act("rest"); every other act ends by itself.
 
-const INK = '#1b1412', SKIN = '#e9a97d', SHADE = '#c97f58', SHIRT = '#f4ecd9', STRIPE = '#2f4f74';
+const INK = '#1b1412', SKIN = '#e9a97d', SHADE = '#c97f58';
+// his T-shirt: A faded Cape Cod blue, B washed-out white sand
+const TEES = { A: { cloth: '#5f86a0', fold: '#456b85', worn: '#7a9fb6' }, B: { cloth: '#efe6d2', fold: '#cdbf9f', worn: '#fbf5e6' } };
+const TEE = TEES.A;
+const LOGO_RED = '#9e0012';
 const APRON = '#c4432f', APRON_DK = '#9b2f22', HAT = '#fdf8ec', GOLD = '#f2b84b', CHROME = '#c9d3d6';
 
 export const MOODS = ['opening', 'taking', 'suspicious', 'fired', 'worried', 'soft'];
@@ -11,11 +15,11 @@ export const ACTS = ['ring', 'write', 'point', 'wave', 'slam', 'serve', 'lean', 
 // Arm angles are degrees at shoulder (s) and elbow (e); "tool" is where the spatula points on screen.
 const POSE = {
   opening:    { ls: 22,  le: 138,  rs: -38,  re: 80,   tool: -12, head: -3, hy: 0,  by: 0,  lid: .22, bl: [10, 0],   br: [-10, 0] },
-  taking:     { ls: 18,  le: -114, rs: -18,  re: 114,  tool: -20, head: 5,  hy: 5,  by: 4,  lid: 0,   bl: [-2, -5],  br: [2, -5] },
-  suspicious: { ls: 12,  le: -102, rs: -12,  re: 106,  tool: -55, head: -9, hy: 2,  by: 0,  lid: .55, bl: [14, 4],   br: [-4, -13] },
+  taking:     { ls: 18,  le: -62,  rs: -18,  re: 62,   tool: -20, head: 5,  hy: 5,  by: 4,  lid: 0,   bl: [-2, -5],  br: [2, -5] },
+  suspicious: { ls: 12,  le: -70,  rs: -12,  re: 74,   tool: -55, head: -9, hy: 2,  by: 0,  lid: .55, bl: [14, 4],   br: [-4, -13] },
   fired:      { ls: 112, le: 58,   rs: -105, re: -70,  tool: -22, head: 0,  hy: -4, by: -5, lid: .12, bl: [24, 4],   br: [-24, 4] },
-  worried:    { ls: 10,  le: -130, rs: -10,  re: 130,  tool: -48, head: 7,  hy: 4,  by: 2,  lid: 0,   bl: [-20, -6], br: [20, -6] },
-  soft:       { ls: 16,  le: 24,   rs: -14,  re: 134,  tool: -28, head: 8,  hy: 2,  by: 0,  lid: .46, bl: [-6, -4],  br: [6, -4] },
+  worried:    { ls: 10,  le: -74,  rs: -10,  re: 74,   tool: -48, head: 7,  hy: 4,  by: 2,  lid: 0,   bl: [-20, -6], br: [20, -6] },
+  soft:       { ls: 16,  le: 24,   rs: -14,  re: 82,   tool: -28, head: 8,  hy: 2,  by: 0,  lid: .46, bl: [-6, -4],  br: [6, -4] },
 };
 
 const line = (d, w, c = INK, extra = '') =>
@@ -53,32 +57,73 @@ const pencil = shape('M-5 -20 L5 -20 L5 18 L0 30 L-5 18 Z', GOLD, 3)
 const anchor = `<g class="by-tattoo">` + line('M0 -13 L0 13 M-7 -6 L7 -6 M-12 4 Q-11 14 0 13 Q11 14 12 4', 2.8, '#2d5470')
   + `<circle cy="-16" r="3.5" fill="none" stroke="#2d5470" stroke-width="2.4"/></g>`;
 
+// a crease: a sliver of shadow with no outline, then one loose ink line along its top
+const fold = (d, w = 2.2) => `<path d="${d}" fill="${TEE.fold}"/>` + line(d.slice(0, d.indexOf(' Q', d.indexOf(' Q') + 1)), w);
+
+// a short sleeve with a crooked hem and two hard creases
+const sleeve = shape('M-20 2 C-21 -26 21 -26 20 2 L22 31 L14 36 L4 33 L-19 40 Z', TEE.cloth)
+  + fold('M-20 8 Q-4 12 12 25 Q-6 20 -20 16 Z') + fold('M20 14 Q8 20 2 30 Q12 26 21 23 Z')
+  + line('M-18 33 L3 27 L20 26', 2);
+
 function arm(side) {
   const right = side === 'r';
-  const upper = tube('M0 0 L0 64', 31, SKIN)
-    + tube('M0 0 L0 27', 37, SHIRT) + line('M-17 11 L17 11 M-17 24 L17 24', 6, STRIPE);
+  const upper = tube('M0 0 L0 64', 31, SKIN) + (right ? at(0, 0, `<g transform="scale(-1 1)">${sleeve}</g>`) : sleeve);
   const fore = tube('M0 0 L0 58', 26, SKIN)
     + (right ? at(0, 29, anchor) : line('M-6 16 l4 5 M5 24 l3 5 M-4 34 l3 5', 2, SHADE));
   const held = right
     ? g('by-upright', check) + g('by-hand', hand) + g('by-pointhand', `<g transform="rotate(-127)">${pointHand}</g>`) + g('by-pencil', pencil)
-    : g('by-tool', spatula) + g('by-pad', at(0, -8, pad)) + g('by-hand', hand);
+    : g('by-tool', spatula) + g('by-pad', at(-12, 6, pad)) + g('by-hand', hand);
   return at(right ? 248 : 112, 238,
     g(`by-j by-${side}s`, upper + at(0, 64, g(`by-j by-${side}e`, fore + at(0, 62, g(`by-j by-${side}h`, held))))));
 }
 
-const torso = shape('M140 214 C112 218 94 232 94 262 L104 410 L256 410 L266 262 C266 232 248 218 220 214 Z', SHIRT)
-  + line('M100 244 Q180 252 260 244 M99 268 Q180 276 261 268 M100 292 Q180 300 260 292 M102 316 Q180 324 258 316 M103 340 L257 340 M105 364 L255 364', 9, STRIPE)
-  + tube('M148 216 L142 266', 8, APRON_DK) + tube('M212 216 L218 266', 8, APRON_DK)
-  + shape('M138 260 Q180 266 222 260 L228 326 L250 334 L252 410 L108 410 L110 334 L132 326 Z', APRON)
-  + line('M112 336 Q180 348 248 336', 7, APRON_DK)
+// Our two B's, traced from the official logo (in its own pixels), then pressed onto the shirt.
+// The print sinks a little where the belly crease crosses it.
+const LOGO_B = [
+  'M360 340 C355 326 376 322 420 318 C450 314 480 314 500 315 C602 320 670 376 670 480 C670 562 636 610 574 637 C608 650 642 668 680 698 C716 730 728 776 728 828 C728 882 700 912 660 928 C620 946 576 950 500 950 C440 951 410 952 380 952 C358 952 352 936 353 910 C354 830 353 740 354 660 C356 620 358 590 358 560 C359 500 361 440 362 400 Z',
+  'M477 347 C522 346 560 351 590 366 C620 385 632 422 630 490 C628 532 614 556 590 575 C560 602 524 618 478 622 C470 622 473 608 474 590 C474 540 475 420 477 347 Z',
+  'M470 655 C506 655 540 660 570 673 C630 698 665 750 665 825 C665 878 632 904 590 915 C558 924 520 925 478 924 C473 924 475 900 472 830 C472 800 475 790 473 770 C472 730 470 690 470 655 Z',
+];
+const press = (x, y) => {
+  const k = 72 / 823;
+  const X = 144 + (x - 353) * k, Y = 245 + (y - 315) * k;
+  const near = Math.max(0, 1 - Math.abs(Y - (292 - (X - 144) * .34)) / 15);
+  return [X + near * 1.6, Y + near * 2.4].map((v) => Math.round(v * 10) / 10).join(' ');
+};
+const letter = (dx) => LOGO_B.map((d) => d.replace(/(\d+) (\d+)/g, (_, x, y) => press(+x + dx, +y))).join(' ');
+const logo = g('by-logo', [0, 448].map((dx) => `<path d="${letter(dx)}" fill="${LOGO_RED}" fill-rule="evenodd" stroke="${INK}" stroke-width="1.6" stroke-linejoin="round"/>`).join('')
+  // cracks in an old print
+  + line('M145 262 l6 -2 l3 3 l6 -1 M159 290 l5 -4 l5 1 M188 252 l5 3 l2 5 M196 282 l7 -3 l4 2 l8 -3 M208 268 l5 -1', 1.1, TEE.cloth));
+
+// a T-shirt he slept in
+const torso = shape('M140 214 C112 218 94 232 94 262 C96 284 104 296 100 312 C99 320 108 324 104 332 L102 410 L258 410 L256 334 C250 326 262 320 261 310 C256 294 266 284 266 262 C266 232 248 218 220 214 Z', TEE.cloth)
+  // skin in the stretched neck, and the collar band sagging to one side
+  + shape('M147 215 C152 236 170 244 184 240 C200 236 210 227 214 214 Z', SHADE, 0)
+  + tube('M146 214 C150 237 170 246 185 241 C201 237 211 228 215 213', 6, TEE.worn)
+  + line('M160 237 l2 -5 M173 243 l1 -6 M190 240 l-1 -6 M204 230 l-4 -4', 1.6)
+  // pulled from the armpits
+  + fold('M130 258 Q146 268 150 292 Q140 276 129 270 Z', 2.6) + fold('M126 280 Q138 292 137 308 Q132 296 123 292 Z')
+  + fold('M230 256 Q216 266 213 284 Q222 272 232 268 Z', 2.6) + fold('M237 280 Q224 288 222 306 Q230 294 240 291 Z')
+  // across the belly
+  + fold('M106 312 Q142 330 182 316 Q148 338 106 322 Z', 2.6) + fold('M254 298 Q232 318 190 323 Q232 328 255 309 Z', 2.6)
+  + fold('M150 302 Q164 310 184 306 Q168 316 154 310 Z', 2)
+  + line('M112 330 q8 -5 14 1 M236 332 q8 -7 15 -2', 2.4)
+  + logo
+  // one old coffee stain
+  + `<path d="M160 312 c7 -6 17 -1 14 7 c-2 8 -14 8 -16 2 c-2 -3 -1 -7 2 -9Z" fill="#7a5626" fill-opacity=".4" stroke="#6b4a1f" stroke-opacity=".75" stroke-width="1.8"/><circle cx="180" cy="323" r="2.4" fill="#6b4a1f" opacity=".7"/>`
+  // the half apron, tied at the waist
+  + shape('M104 340 Q180 354 256 340 L260 410 L100 410 Z', APRON)
+  + shape('M102 334 Q180 349 258 333 L259 347 Q180 363 101 348 Z', APRON_DK, 3.5)
+  + line('M126 362 q-4 18 -12 34 M238 360 q3 16 12 30', 3.5, APRON_DK)
+  + shape('M121 347 C108 356 112 372 106 384 L117 386 C120 372 126 362 129 350 Z', APRON_DK, 3)
+  + shape('M128 348 C130 362 138 368 136 380 L146 377 C144 364 138 356 136 346 Z', APRON_DK, 3)
+  + shape('M119 339 Q129 332 139 340 Q141 353 129 353 Q117 352 119 339 Z', APRON, 3)
   + g('by-stub', shape('M191 332 L201 332 L201 364 L191 364 Z', GOLD, 2.5) + shape('M191 326 L201 326 L201 333 L191 333 Z', '#e8857f', 2.5)
       + line('M191 336 L201 336', 2.5, CHROME))
-  + shape('M148 356 L212 356 L208 388 Q180 396 152 388 Z', APRON_DK, 3.5)
-  + `<ellipse cx="157" cy="296" rx="9" ry="6" fill="${APRON_DK}" opacity=".7"/><circle cx="170" cy="305" r="3" fill="${APRON_DK}" opacity=".7"/>`
-  + `<ellipse cx="214" cy="373" rx="6" ry="10" fill="#6f2117" opacity=".6"/>`
-  + `<path d="M118 289 q9 -6 13 2 q-2 9 -11 6 q-6 -3 -2 -8Z" fill="#8a6a2e" opacity=".32"/><circle cx="135" cy="300" r="2.5" fill="#8a6a2e" opacity=".32"/>`
-  // buttons of the apron straps
-  + `<circle cx="143" cy="265" r="5" fill="${GOLD}" stroke="${INK}" stroke-width="2.5"/><circle cx="217" cy="265" r="5" fill="${GOLD}" stroke="${INK}" stroke-width="2.5"/>`;
+  + shape('M148 364 L212 364 L208 394 Q180 402 152 394 Z', APRON_DK, 3.5)
+  + `<ellipse cx="162" cy="362" rx="7" ry="4" fill="#6f2117" opacity=".6"/><circle cx="173" cy="368" r="2.5" fill="#6f2117" opacity=".6"/>`
+  + `<ellipse cx="226" cy="378" rx="6" ry="10" fill="#6f2117" opacity=".6"/>`
+  + `<path d="M124 374 q9 -6 13 2 q-2 9 -11 6 q-6 -3 -2 -8Z" fill="#8a6a2e" opacity=".4"/>`;
 
 const eye = at(153, 133,
   `<ellipse rx="15" ry="13" fill="#fff" stroke="${INK}" stroke-width="3.5"/>`
@@ -183,9 +228,9 @@ const SCRIPTS = {
     extra: [['.by-ding', [[0, 0], [.29, 0], [.32, 1], [.4, 0], [.51, 0], [.54, 1], [.75, 0], [1, 0]], 'opacity']],
   },
   write: {
-    ms: 1500, show: ['pad', 'pencil'], hide: ['tool'], key: { ls: 18, le: -114, rs: -18, re: 114 },
-    ls: hold(18, .14, .88), le: hold(-114, .14, .88), rs: hold(-18, .14, .88),
-    re: flip([114, 104, 118, 106, 120, 108, 116, 102, 114]),
+    ms: 1500, show: ['pad', 'pencil'], hide: ['tool'], key: { ls: 18, le: -62, rs: -18, re: 62 },
+    ls: hold(18, .14, .88), le: hold(-62, .14, .88), rs: hold(-18, .14, .88),
+    re: flip([62, 52, 66, 54, 68, 56, 64, 50, 62]),
   },
   point: {
     ms: 1100, show: ['pointhand'], hide: ['hand-r'], key: { rs: -25, re: 152 },
