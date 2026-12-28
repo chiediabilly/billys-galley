@@ -1,9 +1,9 @@
 // Dinner and the calls: what is due, what goes on the table, what he remembers.
 import { VARIANTS, byNameOnly, isSafe, labelled, pick, stumped, unknownAllergies, words } from "./billy";
 import { hadLunch } from "./nudge";
-import { balance, greenPlate, judge, judgeDinner, matchRecipe, RECIPES, score, whyFor, type Recipe } from "./recipes";
+import { balance, figures, greenPlate, judge, judgeDinner, matchRecipe, RECIPES, score, whyFor, type Recipe } from "./recipes";
 import { LEAN_NOTE, TONIGHT, goalOf, selfName, slowing } from "./goals";
-import { isEating } from "./tally";
+import { isEating, tally } from "./tally";
 import type { Dinner, Mood, Nah, Visit } from "./store";
 
 const WAKING = [8 * 60, 22 * 60] as const;
@@ -110,6 +110,26 @@ function unhad(plates: string[], visit: Visit): string[] {
   return [...plates].sort((a, b) => recent.lastIndexOf(a.toLowerCase()) - recent.lastIndexOf(b.toLowerCase())).slice(0, 1);
 }
 
+// On fumes, only real protein on a big plate stands; a table that has none takes the nearest there is.
+const HEARTY = [{ protein: 30, kcal: 550 }, { protein: 25, kcal: 500 }];
+function heartyOf(plates: string[], visit: Visit): string[] {
+  // Only their own plates, none of them ours: nothing is known about those, so they keep them.
+  if (!plates.some((p) => matchRecipe(p, visit.profile))) return plates;
+  const all = [...plates, ...RECIPES.map((r) => r.name).filter((p) => fits(p, visit))];
+  for (const least of HEARTY) {
+    const big = (plate: string) => {
+      const recipe = matchRecipe(plate, visit.profile);
+      if (!recipe) return false;
+      const f = figures(recipe);
+      return f.protein >= least.protein && f.kcal >= least.kcal;
+    };
+    // What they like first; else any recipe that fills.
+    const found = plates.some(big) ? plates.filter(big) : all.filter(big);
+    if (found.length) return found;
+  }
+  return plates;
+}
+
 // The ones that best fill what the day is short of. A liked plate with no recipe takes its turn among them.
 function best(plates: string[], visit: Visit, day: ReturnType<typeof balance>): string[] {
   const scored = plates.map((plate) => ({ plate, recipe: matchRecipe(plate, visit.profile) }))
@@ -128,8 +148,17 @@ export function chooseDinner(visit: Visit, minutes: number): Dinner | null {
     const recipe = matchRecipe(p, visit.profile);
     return recipe ? greenPlate(recipe) : GREEN.test(p);
   }) : [];
-  const day = balance(visit, minutes);
-  const from = best(unhad(green.length ? green : plates, visit), visit, day);
+  const fumes = tally(visit, minutes).word === "Runnin' on fumes";
+  let pool = green.length ? green : plates;
+  let day = balance(visit, minutes);
+  if (fumes) {
+    pool = heartyOf(pool, visit);
+    // They all fill: the greens decide between them.
+    const leafy = day.short.includes("green") ? pool.filter((p) => { const r = matchRecipe(p, visit.profile); return r && greenPlate(r); }) : [];
+    if (leafy.length) pool = leafy;
+    day = { ...day, low: false };
+  }
+  const from = best(unhad(pool, visit), visit, day);
   let plate = from[Number(visit.day.replaceAll("-", "")) % from.length]!;
   let crossed: string | null = null;
   let why: string | undefined;

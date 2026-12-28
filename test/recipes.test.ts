@@ -82,7 +82,8 @@ describe("the pick", () => {
   });
   test("not the same as the last five", () => {
     for (const plates of [[], ["Burgers", "Tacos", "Pizza", "Curry", "Ramen", "Pancakes"]]) {
-      const v = visit(profile({ plates }));
+      const lunch = { id: 1, at: "12:00", who: "Sam", what: "lunch", kcal: 900, was: null, protein: 25, carbs: 100, fat: 35 };
+      const v = visit(profile({ plates }), { lines: [lunch] }); // fed: on fumes only the big plates stand
       const had: string[] = [];
       for (let n = 1; n <= 20; n++) {
         v.day = day(n);

@@ -52,9 +52,9 @@ describe("the allergen at the end of a long name", () => {
     const v = await table({ plates: [LONG] });
     await v.post("/api/bell", { at: "16:30" });
     expect((await v.state()).dinner.plate).not.toContain("leftover");
-    const long = await table({ allergies: [`${"the really very particular kind of ".repeat(2)}shrimp`], plates: ["shrimp", "bean soup"] });
+    const long = await table({ allergies: [`${"the really very particular kind of ".repeat(2)}shrimp`], plates: ["shrimp", "chicken and rice"] });
     await long.post("/api/bell", { at: "16:30" });
-    expect((await long.state()).dinner.plate).toBe("bean soup");
+    expect((await long.state()).dinner.plate).toBe("chicken and rice");
   });
 
   test("a corrected line keeps the whole name", async () => {
