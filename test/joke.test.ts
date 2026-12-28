@@ -1,6 +1,9 @@
 // Piece F2: two halves, always both. The brain's joke about what they had, and code's order with the right food.
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { openStore, type Profile } from "../lib/store";
 import { QUIPS, ORDERS, jokeOf } from "../lib/character";
 import { BITES } from "../lib/bites";
 import { READY, SAID } from "../public/judge.js";
@@ -154,5 +157,65 @@ describe("the judges' ready answers are written", () => {
     const r = await b.say("a bagel");
     expect(thought(b.g)).toBeGreaterThan(0);
     expect(r.say).toStartWith("The brain spoke. ");
+  });
+});
+
+describe("a written line never passes over an allergy", () => {
+  const profile = (allergies: string[]): Profile => ({
+    name: "Sam", table: [{ name: "Sam", kind: "me", nevers: [] }], plates: [], allergies, nevers: [],
+    loud: "loud", checkAfterHours: 4, dinnerAt: "16:00", tz: "UTC",
+  });
+  function seated(allergies: string[] | null) {
+    const g = gateway({ chat: [eat({ say: "The brain spoke." })] });
+    const path = join(mkdtempSync(join(tmpdir(), "joke-")), "billy.db");
+    const k = kitchen({ env: { ...g.env, BILLY_FOODS: REAL }, fetch: g.fake, db: path });
+    const jar = new Map<string, string>();
+    const call = async (url: string, body?: unknown) => {
+      const headers: Record<string, string> = { "content-type": "application/json", "x-seat": "judge" };
+      if (jar.size) headers.cookie = [...jar].map(([a, b]) => `${a}=${b}`).join("; ");
+      const res = await k.app.handle(new Request("http://billy.test" + url, { method: body === undefined ? "GET" : "POST", headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
+      for (const line of res.headers.getSetCookie()) { const [n, val] = line.split(";")[0]!.split("="); jar.set(n!, val!); }
+      return await res.json() as any;
+    };
+    const open = async () => {
+      await call("/api/judge", { do: "open" });
+      if (!allergies) return;
+      const store = openStore(path);
+      const id = jar.get("billy-judge")!;
+      store.save(id, { ...store.load(id)!, profile: profile(allergies) });
+    };
+    return { open, call, say: (text: string) => call("/api/talk", { text }), do: (what: string) => call("/api/judge", { do: what }) };
+  }
+
+  test("dairy: no cheddar line", async () => {
+    const b = seated(["dairy"]);
+    await b.open();
+    await b.do("skip");
+    await b.do("four");
+    const r = await b.say(READY[3][0]);
+    expect(r.say).not.toContain(SAID[READY[3][0]!]!);
+    expect(r.say.toLowerCase()).not.toContain("first one's yours");
+  });
+  test("a word he does not know: none of the written lines", async () => {
+    for (const [beat, ready] of [[1, READY[1][0]], [1, READY[1][1]], [3, READY[3][0]]] as const) {
+      const b = seated(["zorblax"]);
+      await b.open();
+      if (beat === 3) { await b.do("skip"); await b.do("four"); }
+      const r = await b.say(ready!);
+      expect(r.say).not.toMatch(/shopliftin|Forty plates|First one's yours|Bread/);
+    }
+  });
+  test("an allergy that the line does not touch keeps it", async () => {
+    const b = seated(["peanut"]);
+    await b.open();
+    await b.do("skip");
+    await b.do("four");
+    expect((await b.say(READY[3][0])).say).toBe(SAID[READY[3][0]!]!);
+  });
+  test("the seat takes no profile", async () => {
+    const b = seated(null);
+    await b.open();
+    await b.call("/api/profile", { profile: profile(["dairy"]) });
+    expect((await b.call("/api/state")).profile).toBeNull();
   });
 });

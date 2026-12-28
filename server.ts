@@ -42,7 +42,7 @@ const HOUSE = join(import.meta.dir, "data", "house.json");
 const COOKIE = "billy";
 // The guided path: its own cookie, so it never touches the visitor's own check.
 const SEAT = "billy-judge";
-const NOT_FOR_THE_SEAT = ["/api/reset", "/api/push"];
+const NOT_FOR_THE_SEAT = ["/api/reset", "/api/push", "/api/profile"];
 const SERVICE = 14 * 60; // just after the lunch rush
 const EVENING = 16 * 60;
 const NOTHING = /^(?:(?:um|uh|oh)[\s,.]+)*(?:nothing|nothin['’]?|not a thing|zilch|nada|i (?:didn['’]?t|did not) eat(?: anything)?|i haven['’]?t (?:eaten|had) anything)(?:[\s,]+(?:billy|chef|at all|yet|today))*[.!]*$/i;
@@ -1198,11 +1198,14 @@ export function createApp(options: Options = {}) {
     if (USUAL.test(heard)) return usual(id, heard);
     if (load(id).judge?.beat === 1 && NOTHING.test(heard)) {
       const visit = load(id);
-      const { say, mood } = ateNothing(id, visit);
-      const out = reply(id, visit, say, mood);
-      const mp3 = await speech(voiceLine(say, mood).spoken, "", id);
-      still(id);
-      return { heard, ...out, speech: mp3 };
+      const written = ateNothing(id, visit);
+      if (written) {
+        const { say, mood } = written;
+        const out = reply(id, visit, say, mood);
+        const mp3 = await speech(voiceLine(say, mood).spoken, "", id);
+        still(id);
+        return { heard, ...out, speech: mp3 };
+      }
     }
     const eaten = inTrouble(heard) ? null : await ateIt(id, heard, seat ?? selfName(load(id)));
     if (eaten) return { heard, ...eaten };
@@ -1222,7 +1225,7 @@ export function createApp(options: Options = {}) {
     // The judges' ready answers have their lines written: no brain, so they come at once.
     const step = earlier.judge?.beat;
     const plain = (t: string) => t.toLowerCase().replace(/[.!?\s]+$/, "");
-    const ready = trouble ? undefined : [step === 1 ? READY[1]![0]! : step === 3 ? READY[3]![0]! : ""].find((r) => r && plain(r) === plain(heard));
+    const ready = trouble ? undefined : [step === 1 ? READY[1]![0]! : step === 3 ? READY[3]![0]! : ""].find((r) => r && plain(r) === plain(heard) && mayBeSaid(SAID[r]!, earlier.profile));
     const thinks = !trouble && !ready && caps.think(id, now());
     const fact = low || !gateway?.chat || !thinks ? null : factFor(earlier);
     const who = seat ?? selfName(earlier);
@@ -1293,7 +1296,7 @@ export function createApp(options: Options = {}) {
       if (spoke) result.say = `${isKid(visit, who) ? LINES.kidGoal : goalAck[spoke.goal]} ${result.say}`;
     }
     const fixed = ready ? scripted(ready, visit) : null;
-    if (fixed) result = { ...result, say: fixed };
+    if (fixed) result = { ...result, say: labelled(fixed, visit.profile) };
     // Something new on the check: an undo from before it would take that away too.
     if (JSON.stringify(visit.lines) !== had) visit.undo = null;
     moveOn(visit);
@@ -1341,23 +1344,30 @@ export function createApp(options: Options = {}) {
       judge: { beat: 1, by: visit.judge!.by }, jump: { minutes: SERVICE, ms: now() } };
   }
 
+  // A written line is said only where nothing in it is off this table, and every allergy word is known.
+  const mayBeSaid = (line: string, profile: Profile | null) => !stumped(profile) && !judge(line, profile).rule;
+
   // A ready answer's line, with the bite the check shows; null when there is none to name.
   function scripted(ready: string, visit: Visit): string | null {
     const bite = visit.offer?.day === visit.day ? visit.offer.name : null;
     const line = SAID[ready]!;
     if (!bite && /BITE|EAT/.test(line)) return null;
     const verb = /\b(glass|smoothie|kefir)\b/.test(bite ?? "") ? "Drink" : "Eat";
-    return line.replace("BITE", () => capital(bite!)).replace("EAT", () => `${verb} ${bite}`);
+    const said = line.replace("BITE", () => capital(bite!)).replace("EAT", () => `${verb} ${bite}`);
+    return mayBeSaid(said, visit.profile) ? said : null;
   }
 
-  // «Nothing»: there is no line to write, so he goes straight to what to eat.
+  // «Nothing»: there is no line to write, so he goes straight to what to eat. Null when his written line may not
+  // be said at this table: then the normal path answers, and nothing here has been kept.
   function ateNothing(id: string, visit: Visit) {
-    caps.take(id, now());
     const bite = nextBite(visit, minutesNow(visit));
     if (bite) offer(visit, bite, visit.turns + 1);
+    const line = scripted(READY[1]![1]!, visit);
+    if (!line) return null;
+    caps.take(id, now());
     visit.turns++;
     reach(visit, 2);
-    const say = labelled(scripted(READY[1]![1]!, visit) ?? "Forty plates out, none in. Bread, somethin' on it. Move.", visit.profile);
+    const say = labelled(line, visit.profile);
     remember(visit, say);
     return { say, mood: "worried" as Mood };
   }
