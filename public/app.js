@@ -795,6 +795,7 @@ async function boot() {
     flicker();
   };
   const wipe = () => {
+    if (tour?.on) return; // the tour never touches their own table: the server refuses it too
     closeTable();
     order(async () => {
       const next = await post("/api/reset");
@@ -818,7 +819,7 @@ async function boot() {
     });
   };
   function openTable() {
-    if (!setup) return;
+    if (!setup || tour?.on) return;
     endSample();
     hush();
     dropOpen();
@@ -867,7 +868,7 @@ async function boot() {
   }
   function askAllergies(then) {
     // Without setup.js there is no sheet, and so no dinner call for a stranger.
-    if (!allergySheet || !el.overlay.hidden) return;
+    if (tour?.on || !allergySheet || !el.overlay.hidden) return;
     hush();
     el.host.replaceChildren();
     el.overlay.classList.add("gc-over");

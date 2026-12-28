@@ -27,12 +27,17 @@ function browser(app: App) {
   }
   return {
     jar,
-    own: { state: () => call(false, "/api/state"), say: (text: string) => call(false, "/api/talk", { text }), reset: () => call(false, "/api/reset", {}) },
+    own: {
+      state: () => call(false, "/api/state"), say: (text: string) => call(false, "/api/talk", { text }), reset: () => call(false, "/api/reset", {}),
+      profile: (profile: unknown) => call(false, "/api/profile", { profile }),
+    },
     seat: {
       do: (what: string) => call(true, "/api/judge", { do: what }),
       say: (text: string) => call(true, "/api/talk", { text }),
       nudge: (what: string) => call(true, "/api/nudge", { do: what }),
       state: () => call(true, "/api/state"),
+      profile: (profile: unknown) => call(true, "/api/profile", { profile }),
+      reset: () => call(true, "/api/reset", {}),
     },
   };
 }
@@ -186,6 +191,50 @@ describe("its own seat", () => {
     expect(after.nudge).toBeUndefined();
   });
 
+  test("no table and no wipe from the tour: refused, and nothing is written on either row", async () => {
+    const { app } = kitchen();
+    const b = browser(app);
+    const table = (allergies: string[]) => ({ name: "Sam", table: [{ name: "Sam", kind: "me", nevers: [] }], allergies });
+    await b.own.profile(table(["peanuts"]));
+    await b.own.say("two eggs and toast");
+    const kept = () => {
+      const v = app.peek(b.jar.get("billy")!)!;
+      return JSON.stringify([v.profile, v.lines]);
+    };
+    const before = kept();
+    expect(before).toContain("peanuts");
+    expect(app.peek(b.jar.get("billy")!)!.lines.length).toBeGreaterThan(0);
+
+    const tried = async () => {
+      const rows = () => JSON.stringify([...b.jar].map(([, id]) => app.peek(id)));
+      const were = rows(), cookies = JSON.stringify([...b.jar]);
+      for (const r of [await b.seat.profile(table([])), await b.seat.reset()]) {
+        expect([r.status, r.error]).toEqual([409, "on tour"]);
+        expect(r.say.length).toBeLessThan(80);
+      }
+      expect(rows()).toBe(were);
+      expect(JSON.stringify([...b.jar])).toBe(cookies);
+    };
+    await tried(); // before there is a seat
+    await b.seat.do("open");
+    await tried();
+    await b.seat.say(READY[1][0]);
+    await tried();
+    await b.seat.do("four");
+    await b.seat.say(READY[3][0]);
+    await tried();
+    await b.seat.nudge("off");
+    await tried();
+    expect(kept()).toBe(before);
+
+    // Off the tour both still work.
+    expect((await b.own.profile(table(["shrimp"]))).status).toBe(200);
+    expect(app.peek(b.jar.get("billy")!)!.profile!.allergies).toEqual(["shrimp"]);
+    const old = b.jar.get("billy")!;
+    expect((await b.own.reset()).status).toBe(200);
+    expect(app.peek(old)).toBeNull();
+  });
+
   test("the path's route is only for the seat", async () => {
     const { app } = kitchen();
     const res = await app.handle(new Request("http://billy.test/api/judge", { method: "POST", body: "{\"do\":\"again\"}" }));
@@ -268,6 +317,16 @@ describe("the page", () => {
     for (const over of [{ profile: {} }, { check: { lines: [{}] } }, { yesterday: {} }, { days: 2 }]) expect(isNew({ ...fresh, ...over })).toBe(false);
     expect(isNew(null)).toBe(false);
     expect(isNew(fresh, true)).toBe(false); // they have met him, and kept him
+  });
+
+  test("while the tour is on, the sheet, My table and Wipe stay shut", async () => {
+    const js = await Bun.file(new URL("../public/app.js", import.meta.url)).text();
+    for (const head of ["const wipe = () => {", "function openTable() {", "function askAllergies(then) {"]) {
+      const at = js.indexOf(head);
+      expect(at).toBeGreaterThan(0);
+      const first = js.slice(at + head.length).split("\n").map((l) => l.trim()).find((l) => l && !l.startsWith("//"));
+      expect(first).toContain("tour?.on");
+    }
   });
 
   test("no figure in anything he says or the strip says", () => {

@@ -42,7 +42,10 @@ const HOUSE = join(import.meta.dir, "data", "house.json");
 const COOKIE = "billy";
 // The guided path: its own cookie, so it never touches the visitor's own check.
 const SEAT = "billy-judge";
-const NOT_FOR_THE_SEAT = ["/api/reset", "/api/push", "/api/profile"];
+// The phone is the visitor's, not the seat's: messages stay on their own row on the tour too.
+const NOT_FOR_THE_SEAT = ["/api/push"];
+// Their own table and its wipe are not part of the tour: asked for from it, nothing is done.
+const SHUT_ON_TOUR = ["POST /api/profile", "POST /api/reset"];
 const SERVICE = 14 * 60; // just after the lunch rush
 const EVENING = 16 * 60;
 const NOTHING = /^(?:(?:um|uh|oh)[\s,.]+)*(?:nothing|nothin['’]?|not a thing|zilch|nada|i (?:didn['’]?t|did not) eat(?: anything)?|i haven['’]?t (?:eaten|had) anything)(?:[\s,]+(?:billy|chef|at all|yet|today))*[.!]*$/i;
@@ -1596,6 +1599,9 @@ export function createApp(options: Options = {}) {
   async function handle(req: Request): Promise<Response> {
     const url = new URL(req.url);
     if (!url.pathname.startsWith("/api/")) return file(url.pathname);
+    // Before any row is made or touched.
+    if (req.headers.get("x-seat") === "judge" && SHUT_ON_TOUR.includes(`${req.method} ${url.pathname}`))
+      return Response.json({ error: "on tour", say: "Tour's on. Your own table waits till we're done." }, { status: 409 });
 
     store.purge(now());
     const sent = cookieOf(req, COOKIE);
