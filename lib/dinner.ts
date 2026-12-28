@@ -1,5 +1,6 @@
 // Dinner and the calls: what is due, what goes on the table, what he remembers.
 import { VARIANTS, isSafe, labelled, pick, unknownAllergies, words } from "./billy";
+import { hadLunch } from "./nudge";
 import { LEAN_NOTE, TONIGHT, goalOf, selfName, slowing } from "./goals";
 import type { Dinner, Mood, Nah, Visit } from "./store";
 
@@ -16,7 +17,7 @@ export function kindsOfDay(visit: Visit, minutes: number): string[] {
   const kcal = visit.lines.reduce((sum, l) => sum + l.kcal, 0);
   const special =
     !between(11, 14) && between(14, 16) ? "late lunch"
-    : afternoon && !between(11, 15) ? "missed lunch"
+    : afternoon && !between(11, 15) && !hadLunch(visit) ? "missed lunch"
     : visit.lines.length >= 4 || kcal >= 2000 ? "big day"
     : afternoon && visit.lines.length <= 1 ? "quiet day"
     : null;

@@ -40,6 +40,8 @@ export function hintFor(state) {
   if (state?.check?.lines?.length) return "Or type: nah, half of that";
   return "Or type: two eggs and toast";
 }
+/** Which of the buttons under his bubble stand, for what the server says is open. */
+export const nudgeButtons = (nudge) => (nudge?.off ? ["back"] : nudge?.buttons ?? []);
 export function clockLabel(hhmm) {
   if (!hhmm) return "";
   const [h, m] = hhmm.split(":").map(Number);
@@ -75,7 +77,7 @@ async function boot() {
     table: $("gc-table"), overlay: $("gc-setup"), host: $("gc-setup-host"), skip: $("gc-skip"), brass: $("gc-brass"),
     chest: $("gc-chest"), fridge: $("gc-fridge"),
     carbon: $("gc-carbon"), free: $("gc-free"), mats: $("gc-mats"), undo: $("gc-undo"), sheet: $("gc-sheet"), card: $("gc-card"),
-    stage: $("gc-stage"), ding: $("gc-ding"), bug: $("gc-bug"), sign: document.querySelector(".gc-sign"),
+    nudge: $("gc-nudge"), later: $("gc-back"), stage: $("gc-stage"), ding: $("gc-ding"), bug: $("gc-bug"), sign: document.querySelector(".gc-sign"),
   };
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
   let state = null;
@@ -291,6 +293,7 @@ async function boot() {
     el.table.hidden = !setup;
     el.carbon.hidden = !next.yesterday?.lines?.length;
     el.undo.hidden = !next.canUndo;
+    paintNudge(next.nudge);
     billy.setPencil?.(pencilFor(next.days));
     setMood(mood || next.mood);
     paintHold();
@@ -318,6 +321,38 @@ async function boot() {
     painted = true;
     openChest(next.chest);
   }
+
+  /* ---------- three answers when he yells ---------- */
+  function paintNudge(nudge) {
+    const names = nudgeButtons(nudge);
+    for (const b of el.nudge.children) b.hidden = !names.includes(b.dataset.nudge);
+    el.nudge.hidden = !names.length;
+    el.stage.classList.toggle("gc-nudged", !!names.length);
+    const pencilled = !!nudge?.back && el.later.hidden;
+    el.later.hidden = !nudge?.back;
+    el.later.textContent = nudge?.back ? `Back at ${clockLabel(nudge.back)}` : "";
+    // The first-visit notice can push the slip out of sight: bring it up.
+    if (pencilled) el.scroll.scrollTo({ top: el.later.offsetTop - 20, behavior: "smooth" });
+    el.sign.classList.toggle("gc-86", !!nudge?.off);
+    if (nudge?.off) quiet(); // nothing he started stays in the tab's name
+    fitSay();
+  }
+  el.nudge.addEventListener("click", async (e) => {
+    const what = e.target.closest("[data-nudge]")?.dataset.nudge;
+    if (!what || busy) return;
+    unlock();
+    closeSheet();
+    await order(async () => {
+      const out = await post("/api/nudge", { do: what });
+      apply(out.state, out.mood);
+      if (out.say) show(out.say, out.speech);
+      if (out.ask) askBack();
+    });
+  });
+  /** «What was it?»: the mic is right there; a keyboard is already under a Mac's hands. */
+  const askBack = () => {
+    if (window.matchMedia("(pointer: fine)").matches) setTimeout(() => el.input.focus({ preventScroll: true }), 0);
+  };
 
   /* ---------- placemats ---------- */
   function sit(name) {
@@ -418,7 +453,7 @@ async function boot() {
   function setBusy(on) {
     busy = on;
     document.body.classList.toggle("gc-busy", on);
-    for (const b of [el.send, el.lunch, el.four, el.table, el.fridge, el.carbon, el.undo]) b.disabled = on;
+    for (const b of [el.send, el.lunch, el.four, el.table, el.fridge, el.carbon, el.undo, ...el.nudge.children]) b.disabled = on;
     paintHold();
   }
   /** One request at a time: a double tap never writes a line twice. */
@@ -445,12 +480,14 @@ async function boot() {
     const out = await api("/api/talk", options);
     apply(out.state, out.mood);
     show(out.say, out.speech, out.heard);
+    if (out.ask) askBack();
     if (out.open === "copy") openCopy();
     // A dinner named before he ever asked: ask now, and the server drops it if it is not safe.
     if (out.state.dinner && !out.state.profile) setTimeout(() => askAllergies(), 900);
   }
   function bellArrived(bell) {
     apply(bell.state, bell.mood);
+    if (bell.quiet) return; // 86'd: the clock moved, he did not
     play("hat", "ring");
     show(bell.say, bell.speech);
   }
@@ -871,9 +908,14 @@ async function boot() {
   async function listenForBell() {
     if (busy || take || !el.overlay.hidden) return;
     try {
+      // Midnight ends an 86 by itself: the stamp comes off without a touch.
+      if (state?.nudge?.off) {
+        const next = await api("/api/state");
+        if (!next.nudge?.off && !busy && !take) apply(next);
+      }
       const bell = await api("/api/bell");
-      const key = bell && `${new Date().toDateString()} ${bell.say}`;
-      if (!bell || busy || take || key === seenBell) return;
+      const key = bell && `${new Date().toDateString()} ${bell.state.clock} ${bell.say}`;
+      if (!bell || bell.quiet || busy || take || key === seenBell) return;
       seenBell = key;
       bellArrived(bell);
       bug(bell.say);
@@ -893,8 +935,9 @@ async function boot() {
     flicker();
     if (firstVisit(state, keep.get(MET), busy)) startSample();
     else if (busy) keep.set(MET, "1");
-    else show(state.profile ? "What are you eating? Don't say nothing." : "What're you having?");
-    if (state.profile) listenForBell();
+    else if (state.nudge?.off) show("Aye, Chef.");
+    else show(state.nudge?.say ?? (state.profile ? "What are you eating? Don't say nothing." : "What're you having?"));
+    if (state.profile || state.nudge) listenForBell();
   }
   paintHold();
   await start();

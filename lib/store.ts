@@ -26,7 +26,16 @@ export type Profile = {
 };
 export type Mood = "opening" | "taking" | "suspicious" | "fired" | "worried" | "soft";
 export type Day = { date: string; lines: Line[] };
+// Today's answers to his calls (lib/nudge.ts). A day that is not today's counts for nothing.
+export type Nudge = {
+  day: string;
+  off?: boolean; // 86'd until midnight
+  lunch?: boolean; // ate already, on their word
+  // The call still to be answered: `mark` is the next line's id when he made it.
+  open?: { kind: "missed" | "dinner"; say: string; mark: number; back?: number; last?: boolean };
+};
 export type Visit = {
+  nudge?: Nudge;
   profile: Profile | null;
   day: string;
   jump: null | { minutes: number; ms: number };

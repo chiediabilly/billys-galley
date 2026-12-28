@@ -12,6 +12,7 @@ import {
   CREDITS_PER_SECOND, DAY_CREDITS, LIE_SECONDS, MAX_BYTES, MAX_SECONDS, MONTH_CREDITS, VISITOR_CREDITS, openCaps, voiceCredits,
 } from "./lib/caps";
 import { recordingSeconds } from "./lib/length";
+import { NUDGE, answer as answerCall, callback, called, isOff, moveOn, nudgeSaid, shown as nudgeShown, waiting, type Answered } from "./lib/nudge";
 import { chooseDinner, dueCall, keepNah, makeDinner, platesFor, ring, seedMemory, unlean } from "./lib/dinner";
 import {
   GOALS, LEAN_NOTE, MEAL_SIZE, alreadyAte, asksSeconds, asksTotal, eitherWay, goalOf, goalSaid, isKid, picking, selfName, setGoal, slowing, total, wantsToSkip,
@@ -143,6 +144,7 @@ export function createApp(options: Options = {}) {
     if (visit.day) {
       const { day } = local(visit);
       if (visit.visited === visit.day) visit.visited = day;
+      if (visit.nudge?.day === visit.day) visit.nudge.day = day;
       visit.day = day;
     }
     store.save(id, visit);
@@ -159,6 +161,7 @@ export function createApp(options: Options = {}) {
       check: { lines: visit.lines, totals }, dinner: visit.dinner,
       canTalk: !deaf && caps.open(id, now()) && caps.voiceOpen(id, now()) && caps.earsOpen(id, now()),
       days: visit.days,
+      ...(nudgeShown(visit) ? { nudge: nudgeShown(visit) } : {}),
       ...(goalOf(visit) ? { goal: goalOf(visit) } : {}),
       fridge: visit.fridge,
       canUndo: !!visit.undo,
@@ -575,6 +578,34 @@ export function createApp(options: Options = {}) {
     return { text, who: body?.who };
   }
 
+  // Ate already, Ten minutes, 86 Billy, and letting him back in: no brain, one fixed line.
+  async function nudged(id: string, what: Answered) {
+    const visit = load(id);
+    const say = answerCall(what, visit, minutesNow(visit));
+    if (say === null) return { say: "", speech: null, mood: visit.mood, state: stateOf(id, visit) };
+    const mood: Mood = what === "off" ? "soft" : "taking";
+    remember(visit, say);
+    const out = reply(id, visit, say, mood, what === "ate" ? { ask: true } : {});
+    const mp3 = await speech(voiceLine(say, mood).spoken, "", id);
+    still(id);
+    return { ...out, speech: mp3 };
+  }
+
+  async function nudge(req: Request, id: string) {
+    const body = (await req.json().catch(() => null)) as { do?: unknown } | null;
+    if (!["ate", "later", "off", "back"].includes(body?.do as string)) throw new Refusal(400, "bad change", LINES.badRequest);
+    still(id);
+    return nudged(id, body!.do as Answered);
+  }
+
+  // Said or typed: only what there is something to answer with; the rest goes to the kitchen.
+  function answers(id: string, heard: string): Answered | null {
+    const what = nudgeSaid(heard);
+    if (!what) return null;
+    const visit = load(id);
+    return answerCall(what, visit, minutesNow(visit)) === null ? null : what; // a trial on a copy, nothing saved
+  }
+
   const yesterdayOf = (id: string, visit: Visit) => stateOf(id, visit).yesterday?.lines ?? [];
 
   // What a tap or a fixed line answers with: nothing is bought for it.
@@ -768,6 +799,8 @@ export function createApp(options: Options = {}) {
     if (seat && !people(load(id).profile).includes(seat)) throw new Refusal(400, "bad seat", LINES.badRequest);
     if ("text" in input && urgent(input.text, foods, load(id).profile)) return { heard: input.text, ...(await alarm(id)) };
     if ("text" in input && USUAL.test(input.text)) return usual(id, input.text);
+    const typed = "text" in input ? answers(id, input.text) : null;
+    if (typed) return { heard: (input as { text: string }).text, ...(await nudged(id, typed)) };
     const typeIt = (say: string = LINES.typeIt) => {
       still(id);
       const visit = load(id);
@@ -811,6 +844,8 @@ export function createApp(options: Options = {}) {
 
     if (urgent(heard, foods, load(id).profile)) return { heard, ...(await alarm(id)) };
     if (USUAL.test(heard)) return usual(id, heard);
+    const spokenAnswer = answers(id, heard);
+    if (spokenAnswer) return { heard, ...(await nudged(id, spokenAnswer)) };
 
     // «Can't breathe, ate so much» is a joke about dinner: the kitchen is given the dinner.
     const said = dinnerTalk(heard, foods, load(id).profile);
@@ -878,6 +913,7 @@ export function createApp(options: Options = {}) {
     if (moved) result = { ...result, say: moved };
     // Something new on the check: an undo from before it would take that away too.
     if (JSON.stringify(visit.lines) !== had) visit.undo = null;
+    moveOn(visit);
     visit.mood = result.mood;
     visit.turns++;
     visit.off = answer?.act === "chat" && answer !== napkins && !own ? visit.off + 1 : 0;
@@ -906,18 +942,41 @@ export function createApp(options: Options = {}) {
       if (!m) throw new Refusal(400, "bad time", LINES.badRequest);
       visit.jump = { minutes: Number(m[1]) * 60 + Number(m[2]), ms: now() };
     }
+    if (isOff(visit)) return quiet(id, visit);
     return call(id, visit, clockOf(visit) < "15:30" ? "missed" : "dinner");
   }
 
-  async function call(id: string, visit: Visit, kind: "missed" | "dinner") {
-    const out = ring(kind, visit, minutesNow(visit));
+  // 86'd: the clock may move, but he says nothing.
+  function quiet(id: string, visit: Visit) {
+    store.save(id, visit);
+    return { quiet: true, speech: null, mood: visit.mood, state: stateOf(id, visit) };
+  }
+
+  // What is owed now: the call they put off, else the one the clock brings. Nothing under 86.
+  function dueNow(visit: Visit): { kind: "missed" | "dinner"; again: boolean } | null {
+    const minutes = minutesNow(visit);
+    if (isOff(visit)) return null;
+    const due = dueCall(visit, minutes);
+    const promised = callback(visit, minutes);
+    if (due === "dinner") return { kind: due, again: false };
+    if (promised) return { kind: promised, again: true };
+    return due && !waiting(visit) ? { kind: due, again: false } : null;
+  }
+
+  async function call(id: string, visit: Visit, kind: "missed" | "dinner", again = false) {
+    const out = again
+      ? { say: kind === "missed" ? NUDGE.backMissed : NUDGE.backDinner, mood: (kind === "missed" ? "worried" : "fired") as Mood }
+      : ring(kind, visit, minutesNow(visit));
     visit.mood = out.mood;
     const line = voiceLine(out.say, out.mood);
     remember(visit, line.shown);
+    called(visit, kind, line.shown, again);
     store.save(id, visit); // marked as made before any waiting, so it is not made twice
     const paid = caps.take(id, now());
-    const mp3 = paid ? await speech(line.spoken, FIXED.has(line.shown) ? "" : id, id) : null;
+    const mp3 = paid ? await speech(line.spoken, again || FIXED.has(line.shown) ? "" : id, id) : null;
     still(id);
+    const after = store.load(id)!;
+    if (isOff(after)) return quiet(id, after); // 86'd while he was still clearing his throat
     return { kind, say: line.shown, speech: mp3, mood: out.mood, state: stateOf(id, visit) };
   }
 
@@ -928,7 +987,7 @@ export function createApp(options: Options = {}) {
     for (const id of store.ids()) {
       try {
         const visit = load(id, false);
-        if (visit.dinner || dueCall(visit, minutesNow(visit)) !== "dinner") continue;
+        if (visit.dinner || isOff(visit) || dueCall(visit, minutesNow(visit)) !== "dinner") continue;
         visit.dinner = chooseDinner(visit, minutesNow(visit));
         if (!visit.dinner) continue;
         store.save(id, visit);
@@ -993,10 +1052,11 @@ export function createApp(options: Options = {}) {
       return stateOf(id, visit);
     }
     if (route === "POST /api/bell") return bell(req, id);
+    if (route === "POST /api/nudge") return nudge(req, id);
     if (route === "GET /api/bell") {
       const visit = load(id);
-      const due = dueCall(visit, minutesNow(visit));
-      return due ? call(id, visit, due) : null;
+      const due = dueNow(visit);
+      return due ? call(id, visit, due.kind, due.again) : null;
     }
     if (route === "POST /api/reset") {
       const blank = { ...blankVisit(), zone: store.load(id)?.zone ?? "" };

@@ -47,12 +47,19 @@
           <span class="gc-heard" id="gc-heard"></span>
         </button>
         <button type="button" class="gc-ding" id="gc-ding" hidden><span aria-hidden="true">🔔</span> Tap to hear him</button>
+        <div class="gc-nudge" id="gc-nudge" role="group" aria-label="Answer Billy" hidden>
+          <button type="button" data-nudge="ate">Ate already</button>
+          <button type="button" data-nudge="later">Ten minutes</button>
+          <button type="button" data-nudge="off">86 Billy today</button>
+          <button type="button" data-nudge="back">Let him back in</button>
+        </div>
       </div>
     </div>
     <div class="gc-steam" aria-hidden="true"><i></i><i></i><i></i></div>
   </section>
 
   <main class="gc-scroll" id="gc-scroll">
+        <p class="gc-back" id="gc-back" hidden></p>
         <div class="gc-rail" id="gc-rail"></div>
     <div class="gc-mats" id="gc-mats" role="group" aria-label="Whose placemat"></div>
     <div class="gc-slot" aria-hidden="true"></div>

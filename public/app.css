@@ -55,6 +55,18 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--gc-lamp); o
   text-align: left; border: 0; border-radius: 18px 18px 18px 4px; padding: 10px 14px; background: #fffaf0; color: var(--gc-ink);
   overflow-wrap: anywhere; }
 .gc-ding { flex: none; min-height: 44px; padding: 6px 14px; border-radius: 999px; border: 2px solid #c9d3d4; background: #b32b26; color: #fff; font-weight: 700; }
+/* his three answers, under what he said */
+.gc-nudge { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 100%; }
+.gc-nudge button { flex: 1 0 auto; min-height: 44px; padding: 6px 12px; border-radius: 999px; border: 2px solid #d9b260;
+  background: var(--gc-room-2); font: 700 .82rem/1.2 var(--gc-diner); white-space: nowrap; box-shadow: 0 4px 10px rgba(0, 0, 0, .4); }
+/* «86'D», stamped across his name */
+.gc-sign { position: relative; justify-self: start; }
+.gc-sign.gc-86::after { content: "86'D"; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-11deg);
+  padding: 0 10px; border: 3px solid #9c2a22; border-radius: 6px; background: rgba(246, 237, 214, .94); color: #9c2a22;
+  font: 900 1.25rem/1.35 var(--gc-diner); letter-spacing: .08em; text-shadow: none; box-shadow: 0 2px 8px rgba(0, 0, 0, .45); }
+/* the time he promised, pencilled on a slip on the rail */
+.gc-back { width: max-content; max-width: 100%; margin: 10px auto 0; padding: 4px 16px; border-radius: 2px 2px 8px 8px; transform: rotate(-1.5deg);
+  background: var(--gc-cream); color: var(--gc-pencil); font: 1.2rem/1.4 var(--gc-hand); box-shadow: 0 6px 12px rgba(0, 0, 0, .35); }
 /* a tall stage: the whole cook stands on the counter, what he says floats above his face */
 @container (min-height: 270px) {
   .gc-scene { display: block; position: relative; }
@@ -239,7 +251,8 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--gc-lamp); o
 .gc-card .gc-off-check { color: #9c2a22; border-color: #9c2a22; }
 
 /* short phones: give the check some room */
-@media (max-height: 700px) { .gc-stage { height: 138px; } .gc-hold { min-height: 56px; } .gc-port { display: none; } }
+@media (max-height: 700px) { .gc-stage { height: 138px; } .gc-stage.gc-nudged { height: 196px; } .gc-nudged .gc-scene { grid-template-columns: 36% minmax(0, 1fr); }
+  .gc-nudge button { padding-inline: 7px; font-size: .76rem; } .gc-hold { min-height: 56px; } .gc-port { display: none; } }
 
 /* the keyboard is up: him and what he says, above the box. No transition: nothing slides about. */
 body.gc-typing .gc-room { position: fixed; left: 0; right: 0; top: var(--gc-seen-top); height: var(--gc-seen); }
