@@ -7,13 +7,19 @@ export const JUDGE = {
   rid: "Go on. Try and get ridda me.",
   bye: "I make sure you eat. You feed everybody else, I feed you.",
 };
+export const READY = { 1: ["Two forkfuls of my kid's spaghetti", "Nothing"], 3: ["Cheddar and crackers"] };
+// His written answers to the ready ones. BITE is what the check says next, EAT the same as an order.
+export const SAID = {
+  [READY[1][0]]: "Two forkfuls? That ain't lunch, that's shopliftin'. BITE. Now.",
+  [READY[1][1]]: "Forty plates out, none in. You're fired. EAT, you're hired back.",
+  [READY[3][0]]: "Cheddar on a cracker. First one's yours. I'll watch the grill.",
+};
 export const HOW = {
   1: "Hold and talk, type, or tap one.",
   2: "You forgot again.",
   3: "Tap it, or tell him yours.",
   4: "Now try to get rid of him.",
 };
-export const READY = { 1: ["Two forkfuls of my kid's spaghetti", "Nothing"], 3: ["Cheddar and crackers"] };
 
 /** Never ordered, never been back: the one who is offered the way in. */
 export const isNew = (state, met = false) => !met && !!state && !state.profile && !state.check?.lines?.length && !state.yesterday && (state.days || 1) <= 1;

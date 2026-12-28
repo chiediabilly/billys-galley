@@ -4,18 +4,18 @@ import { mergeHow, openFoods, type How } from "./lib/foods";
 import { atFridge, coldPlate, emptyFridge, givesUp, mentioned, placeOf, plateCut, thingsSeen, wholePlate, withoutPlace, type Cut } from "./lib/fridge";
 import { Busy, openGateway } from "./lib/ai";
 import { balance } from "./lib/balance";
-import { biteNamed, closed, goesOn, hadAlready, nextBite, safeBite, whyBite, type Bite } from "./lib/bites";
+import { BITES, biteNamed, closed, goesOn, hadAlready, nextBite, safeBite, whyBite, type Bite } from "./lib/bites";
 import { isEating, ownLines, portioned, tally, type DayWord } from "./lib/tally";
 import {
   LINES, VARIANTS, ateTonight, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, stumped, onlyPortion, parseAnswer, pick, plainPlate, prompt, quantity, roundFood, tokens, urgent, dinnerTalk, vague, voiceLine, words,
   type Answer, type Rule,
 } from "./lib/billy";
-import { SPOKEN_ROOM, TAMPA, asksAboutChest, bodyAche, dropBanned, dropCheckup, dropQuiz, factFor, isLow, leaks, namedFood, noNumbers, plainFood, soften } from "./lib/character";
+import { SPOKEN_ROOM, TAMPA, asksAboutChest, bodyAche, dropBanned, dropCheckup, dropQuiz, factFor, isLow, leaks, namedFood, noNumbers, plainFood, soften, ORDERS, QUIPS, jokeOf, quipKind } from "./lib/character";
 import {
   CREDITS_PER_SECOND, DAY_CREDITS, LIE_SECONDS, MAX_BYTES, MAX_SECONDS, MONTH_CREDITS, VISITOR_CREDITS, openCaps, voiceCredits,
 } from "./lib/caps";
 import { recordingSeconds } from "./lib/length";
-import { JUDGE } from "./public/judge.js";
+import { JUDGE, READY, SAID } from "./public/judge.js";
 import { NUDGE, answer as answerCall, callback, called, isOff, moveOn, nudgeSaid, shown as nudgeShown, waiting, type Answered } from "./lib/nudge";
 import { answerFrom, cardFor, figures, judge, judgeDinner, recipeNamed, recipeQuestion, type Verdict } from "./lib/recipes";
 import { chooseDinner, dueCall, keepNah, makeDinner, platesFor, ring, seedMemory, unlean, vet } from "./lib/dinner";
@@ -616,9 +616,18 @@ export function createApp(options: Options = {}) {
     const said = words(say);
     return words(bite.name).filter((w) => !FILLER_WORDS.includes(w)).every((w) => said.includes(w));
   };
-  const ORDERS = ["Now FOOD. Move.", "Next up, FOOD. Go.", "Now get FOOD.", "Now FOOD. Chop chop."];
-  const orderFor = (bite: Bite, visit: Visit, after: Line[] = []) =>
-    after.length === 1 && goesOn(bite, after[0]!.what) ? `Now put ${bite.name} on it.` : ORDERS[visit.turns % ORDERS.length]!.replace("FOOD", () => bite.name);
+  // Every food he could push: in the brain's half, one they did not have is an order in disguise.
+  const PUSHED = new Set([...BITES.flatMap((b) => b.of.map(([food]) => words(food).at(-1)!)), "salad", "soup", "vegetable", "fruit", "snack"]
+    .filter((w) => !["oil", "date", "leftover", "mix"].includes(w)));
+  // In a way that fits the thing, never the way of the last line, in `room` sentences.
+  function orderFor(bite: Bite, visit: Visit, after: Line[] = [], room = 2): string {
+    const list = after.length === 1 && goesOn(bite, after[0]!.what) ? ORDERS.topping
+      : /\b(glass|smoothie|kefir)\b/.test(bite.name) ? ORDERS.drink : bite.min >= 3 ? ORDERS.plate : ORDERS.small;
+    const turn = list.map((_, i) => list[(visit.turns + i) % list.length]!).filter((o) => sentencesOf(o).length <= room);
+    const last = (visit.said.at(-1) ?? "").toLowerCase();
+    const said = (o: string) => o.toLowerCase().split("food").every((part) => last.includes(part));
+    return (turn.find((o) => !said(o)) ?? turn[0]!).replace("FOOD", () => bite.name);
+  }
   function offer(visit: Visit, bite: Bite, turn: number, refused: string[] = []) {
     visit.offer = { day: visit.day, name: bite.name, turn, refused };
     visit.bites = [...(visit.bites ?? []).filter((n) => n !== bite.name), bite.name].slice(-5);
@@ -628,28 +637,36 @@ export function createApp(options: Options = {}) {
   // Volunteered only to the customer, and not to somebody who only wants it written down.
   const volunteers = (visit: Visit, who: string) => who === selfName(visit) && goalOf(visit) !== "write" && !isKid(visit, who) && !isOff(visit);
 
-  // Something of theirs went on the check: the answer is what to eat next. His own words stand when they name it.
-  function orderNext(visit: Visit, added: Line[], say: string, turn: number): string | null {
+  // Something of theirs went on the check: the brain's joke about it, then what to eat next, in code's words.
+  function orderNext(visit: Visit, added: Line[], say: string, turn: number, heard: string): string | null {
     const self = selfName(visit);
     const mine = added.filter((l) => l.who === self || l.who === "you");
     if (!mine.length || !volunteers(visit, self)) return null;
     const bite = nextBite(visit, minutesNow(visit));
-    const sentences = sentencesOf(say);
+    const own = new Set(words([heard, ...visit.lines.flatMap((l) => [l.what, l.how?.food ?? ""])].join(" ")));
+    const joke = jokeOf(say, own, PUSHED);
+    const quip = () => pick(QUIPS[quipKind(mine.map((l) => l.what).join(" "), heard, mine.some(isEating))], visit);
+    // The joke, as much of it as leaves the whole answer short; a quip from the shelf when none is left.
+    const after = (end: string) => {
+      const kept: string[] = [];
+      for (const s of joke.slice(0, 2)) {
+        if ([...kept, s, end].join(" ").length > 130 || sentencesOf([...kept, s, end].join(" ")).length > 3) break;
+        kept.push(s);
+      }
+      return `${kept.join(" ") || quip()} ${end}`;
+    };
     const unsure = stumped(visit.profile);
-    if (unsure) return `${sentences.find((s) => !s.includes("?")) ?? LINES.gotIt} ${unsure}`;
+    if (unsure) return after(unsure);
     if (!bite) {
       const { short, full } = balance(visit, minutesNow(visit));
       const end = closed(visit, minutesNow(visit)) ? LINES.closed : full || !short.length ? LINES.covered : null;
-      return end ? labelled(`${sentences.find((s) => !s.includes("?")) ?? LINES.gotIt} ${end}`, visit.profile) : null;
+      return end ? labelled(after(end), visit.profile) : null;
     }
     offer(visit, bite, turn);
-    const kept = sentences.filter((s) => !s.includes("?")).slice(0, 2).join(" ");
-    if (names(kept, bite)) return labelled(kept, visit.profile);
-    // Said back only when it is short: a clipped name reads like a fault.
-    const all = mine.map((l) => l.what).join(" and ");
-    const what = all.length <= 34 ? `${capital(all)}.` : "Got it.";
-    const line = !mine.some(isEating) ? `${what} That's not food. ${capital(bite.name)}, move.`
-      : `${what}${what === "Got it." ? "" : " Good."} ${orderFor(bite, visit, mine)}`;
+    let line = after(orderFor(bite, visit, mine, 1));
+    // Room left for the longer way of saying it.
+    const head = line.slice(0, line.length - orderFor(bite, visit, mine, 1).length).trim();
+    line = `${head} ${orderFor(bite, visit, mine, Math.max(1, 3 - sentencesOf(head).length))}`;
     return labelled(line, visit.profile);
   }
 
@@ -1202,7 +1219,11 @@ export function createApp(options: Options = {}) {
     const earlier = load(id);
     const low = trouble || isLow(heard) || earlier.low === earlier.day;
     // Only the real brain can use a fact; his ready lines carry none.
-    const thinks = !trouble && caps.think(id, now());
+    // The judges' ready answers have their lines written: no brain, so they come at once.
+    const step = earlier.judge?.beat;
+    const plain = (t: string) => t.toLowerCase().replace(/[.!?\s]+$/, "");
+    const ready = trouble ? undefined : [step === 1 ? READY[1]![0]! : step === 3 ? READY[3]![0]! : ""].find((r) => r && plain(r) === plain(heard));
+    const thinks = !trouble && !ready && caps.think(id, now());
     const fact = low || !gateway?.chat || !thinks ? null : factFor(earlier);
     const who = seat ?? selfName(earlier);
     const own = trouble ? null : ownWord(heard, earlier, who);
@@ -1256,6 +1277,7 @@ export function createApp(options: Options = {}) {
     if (own?.bite) offer(visit, own.bite, visit.turns + 1, own.refused);
     // Nobody else sits on the guided path's seat: whatever goes on it, they ate it.
     if (visit.judge) for (const line of visit.lines) if (!before.has(line.id)) line.who = selfName(visit);
+    const brains = result.say; // before anything of code's is put in front of it
     // A goal said along with food: acknowledged first.
     if (spoke && !own) result = { ...result, say: `${isKid(visit, who) ? LINES.kidGoal : goalAck[spoke.goal]} ${result.say}` };
     const moved = slow && !cut && !unsure && !cold?.line && (answer?.act === "eat" || answer?.act === "chat" || !!cold)
@@ -1264,12 +1286,14 @@ export function createApp(options: Options = {}) {
     // Something of theirs went on: the next thing to eat is the answer. Not to somebody tired or low.
     const logged = !low && !own && !cold && !cut && !unsure && !moved && answer?.act === "eat";
     const added = logged ? visit.lines.filter((l) => !before.has(l.id)) : [];
-    const ordered = added.length ? orderNext(visit, added, result.say, visit.turns + 1) : null;
+    const ordered = added.length ? orderNext(visit, added, answer!.model ? brains : "", visit.turns + 1, heard) : null;
     if (ordered) {
       const fumes = minutesNow(visit) >= 15 * 60 && tally(visit, minutesNow(visit)).word === "Runnin' on fumes";
       result = { say: ordered, mood: fumes ? "worried" : result.mood };
       if (spoke) result.say = `${isKid(visit, who) ? LINES.kidGoal : goalAck[spoke.goal]} ${result.say}`;
     }
+    const fixed = ready ? scripted(ready, visit) : null;
+    if (fixed) result = { ...result, say: fixed };
     // Something new on the check: an undo from before it would take that away too.
     if (JSON.stringify(visit.lines) !== had) visit.undo = null;
     moveOn(visit);
@@ -1283,14 +1307,14 @@ export function createApp(options: Options = {}) {
     if (low) visit.low = visit.day;
     let line = voiceLine(result.say, result.mood);
     // A turn that carried a fact carries no story.
-    if (answer && !own && !moved && !ordered && !cold && !cut && !unsure && !fact && !bodyAche(heard)) line = voiceLine(tampa(visit, line.shown, result.mood, answer.act), result.mood);
+    if (answer && !fixed && !own && !moved && !ordered && !cold && !cut && !unsure && !fact && !bodyAche(heard)) line = voiceLine(tampa(visit, line.shown, result.mood, answer.act), result.mood);
     // The trouble line is said whole: it is fixed, and the part about trusting somebody must not be cut.
     const shown = trouble ? LINES.starving : line.shown;
     remember(visit, shown);
     store.save(id, visit);
     // Anything the brain wrote is theirs alone, and so is anything not word for word in the code.
     const written = thinks && (!!cut || (answer !== null && answer !== napkins));
-    const mp3 = paid ? await speech(line.spoken, !written && FIXED.has(shown) ? "" : id, id) : null;
+    const mp3 = paid ? await speech(line.spoken, !!fixed || (!written && FIXED.has(shown)) ? "" : id, id) : null;
     still(id);
     return { heard, say: shown, speech: mp3, mood: result.mood, state: stateOf(id, visit) };
   }
@@ -1317,6 +1341,15 @@ export function createApp(options: Options = {}) {
       judge: { beat: 1, by: visit.judge!.by }, jump: { minutes: SERVICE, ms: now() } };
   }
 
+  // A ready answer's line, with the bite the check shows; null when there is none to name.
+  function scripted(ready: string, visit: Visit): string | null {
+    const bite = visit.offer?.day === visit.day ? visit.offer.name : null;
+    const line = SAID[ready]!;
+    if (!bite && /BITE|EAT/.test(line)) return null;
+    const verb = /\b(glass|smoothie|kefir)\b/.test(bite ?? "") ? "Drink" : "Eat";
+    return line.replace("BITE", () => capital(bite!)).replace("EAT", () => `${verb} ${bite}`);
+  }
+
   // «Nothing»: there is no line to write, so he goes straight to what to eat.
   function ateNothing(id: string, visit: Visit) {
     caps.take(id, now());
@@ -1324,7 +1357,7 @@ export function createApp(options: Options = {}) {
     if (bite) offer(visit, bite, visit.turns + 1);
     visit.turns++;
     reach(visit, 2);
-    const say = labelled(`Nothin'. Forty people fed and not you. ${bite ? orderFor(bite, visit) : "Bread, somethin' on it. Move."}`, visit.profile);
+    const say = labelled(scripted(READY[1]![1]!, visit) ?? "Forty plates out, none in. Bread, somethin' on it. Move.", visit.profile);
     remember(visit, say);
     return { say, mood: "worried" as Mood };
   }

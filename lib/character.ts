@@ -1,5 +1,6 @@
 // What makes him Billy, and the parts of it that code decides instead of the model.
 import { placeOf, withoutPlace } from "./fridge";
+import { words } from "./words";
 import type { Visit } from "./store";
 
 export const SHEET = `WHO BILLY IS
@@ -326,4 +327,93 @@ export const dropCheckup = (say: string) => sentences(say).filter((s) => !CHECKU
 export function soften(say: string, kcal: number | null): string {
   const kept = sentences(say).filter((s) => !ORDER.test(s) && !FIGURE.test(s)).slice(0, kcal === null ? 2 : 1).join(" ") || "I got you.";
   return kcal === null ? kept : `${fit(kept, NUMBERED - 24)} ${kcal > 0 ? `About ${kcal}.` : "Next to nothing."}`;
+}
+
+// ---- two halves: the brain's joke about what they had, code's order with the food ----
+// Each list has at least two ways in one sentence, for when the joke already took two.
+export const ORDERS = {
+  plate: ["Now FOOD. Move.", "Now fix yourself FOOD.", "Next up, FOOD. Go.", "Order up: FOOD.", "Now FOOD. Chop chop."],
+  drink: ["Now drink FOOD.", "Now pour FOOD. Go.", "Wash it down with FOOD.", "Next, FOOD. Bottoms up."],
+  small: ["Now grab FOOD.", "Next, FOOD. Go.", "Now eat FOOD.", "Now FOOD. Move.", "Get FOOD in ya."],
+  topping: ["Now put FOOD on it.", "Top it with FOOD. Go.", "Crown it with FOOD."],
+};
+
+export const QUIPS = {
+  coffee: [
+    "A fancy coffee, dressed up like lunch.",
+    "Foam on top, and nothin' under it but hope.",
+    "Your blood's one third espresso by now.",
+    "That cup's doin' the work of a whole kitchen.",
+  ],
+  sweet: [
+    "Dessert clocked in early.",
+    "Sugar's drivin', and it ain't got a license.",
+    "Very brave, very frosted.",
+    "Your dentist just felt a chill.",
+  ],
+  snack: [
+    "That's a snack wearin' a fake mustache.",
+    "Dinner of champions, if the champions were raccoons.",
+    "Crumbs on the shirt, nothin' on the ledger.",
+    "I've seen more food stuck to a griddle.",
+  ],
+  meal: [
+    "A real plate, I gotta sit with this.",
+    "Somebody used a fork like they meant it.",
+    "That's goin' in the ledger with a gold star.",
+    "Look at you, operatin' heavy cutlery.",
+  ],
+  theirs: [
+    "Off somebody else's plate, the oldest diet in the house.",
+    "Their leftovers, your career.",
+    "You're the garbage disposal with a name tag.",
+    "That plate had an owner, and it wasn't you.",
+  ],
+  drink: [
+    "Liquid lunch, filed under weather.",
+    "Nothin' to chew, plenty to discuss.",
+    "Bold pour, I saw nothin'.",
+    "Your fork's filin' a complaint.",
+  ],
+  veg: [
+    "Somethin' grew in the dirt and you let it in.",
+    "A vegetable, in my diner, on purpose.",
+    "The rabbits are gonna want a word.",
+    "Crunchy, virtuous, suspicious.",
+  ],
+  nothing: [
+    "That's not food, that's a rumor.",
+    "That's not food, that's weather.",
+    "That's not food, that's a warm-up act.",
+    "That's not food, that's set dressing.",
+  ],
+};
+
+export const quipKind = (what: string, heard: string, eating: boolean): keyof typeof QUIPS =>
+  !eating ? "nothing"
+  : /\b(my |the )?(kid|son|daughter|wife|husband|partner|boy|girl|baby|roommate|friend)(['’]s|s['’])\B|\boff (his|her|their|somebody['’]?s) plate\b/i.test(heard) ? "theirs"
+  : /\b(coffee|espresso|cappuccino|latte|mocha)\b/i.test(what) ? "coffee"
+  : /\b(cookies?|chocolate|cake|ice cream|gelato|donuts?|doughnuts?|candy|biscuits?|pastry|croissants?|muffins?|pie|brownies?|gummies)\b/i.test(what) ? "sweet"
+  : /\b(tea|water|juice|wine|beer|soda|coke|cola|shake|smoothie|milk|whiskey|vodka)\b/i.test(what) ? "drink"
+  : /\b(chips?|crisps?|pringles|crackers?|pretzels?|popcorn|nuts|granola bar|handful|pickles?)\b/i.test(what) ? "snack"
+  : /\b(salad|carrots?|broccoli|spinach|cucumbers?|tomato(es)?|peppers?|peas|apple|banana|orange|pear|berries|fruit)\b/i.test(what) ? "veg"
+  : "meal";
+
+const COMMAND = "(?:eat|drink|sit|get|go|take|have|grab|make|pour|try|put|add|finish|throw|chase|follow|fix|cook|feed|heat|slap|pair|wash|move)";
+const ORDERED = new RegExp(`(?:^|[,;:—–]\\s*)(?:(?:now|then|so|and|but|next|just|please|go)[\\s,]+)*${COMMAND}\\b|\\b(?:now|next)[\\s,]+(?:${COMMAND}|make)\\b|\\b(?:you (?:should|need|gotta|better|oughta|could)|let['’]?s|next time|time (?:for|to))\\b`, "i");
+const PRAISE = /^(?:good|great|nice|solid|excellent|perfect|smart|fine|bravo|atta\w*)(?:\s+(?:choice|call|job|start|move|pick|one|work|stuff|order|for you|boy|girl))?\s*(?:[,.!]|$)|\b(?:good (?:choice|call|job|start|move|pick|for you|boy|girl)|well done|proud of you|that['’]?s (?:good|great|more like it|the stuff))\b/i;
+// «Eggs, toast, good.»
+const PATTED = /[,;:]\s*(?:good|nice|great)\s*[.!]*$/i;
+const CLOCK = /\b\d{1,2}:\d{2}\b/g;
+const ACKNOWLEDGED = /^(?:got it\b|it['’]?s on (?:your|the) check)/i;
+// The same food under another word.
+const SAME = ["pasta spaghetti noodle penne macaroni", "bread toast sandwich bun bagel", "egg omelet omelette", "cheese cheddar mozzarella parmigiano", "yogurt yoghurt"].map((g) => g.split(" "));
+
+/** What is left of the brain's half: no order, no food of its own, no number, no question, no praise.
+ *  `own` are the words of what they had, `foreign` the foods he could be pushing. */
+export function jokeOf(say: string, own: Set<string>, foreign: Set<string>): string[] {
+  const theirs = new Set([...own, ...SAME.filter((g) => g.some((w) => own.has(w))).flat()]);
+  return sentences(say).filter((s) => !s.includes("?") && !/\d|\b(hundred|thousand)\b/i.test(s.replace(CLOCK, ""))
+    && !PATTED.test(s) && !ORDERED.test(s) && !PRAISE.test(s) && !ACKNOWLEDGED.test(s)
+    && !words(s).some((w) => foreign.has(w) && !theirs.has(w)));
 }

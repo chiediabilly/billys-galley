@@ -252,6 +252,7 @@ describe("money and a dead brain", () => {
     const path = join(mkdtempSync(join(tmpdir(), "judge-")), "billy.db");
     const b = browser(kitchen({ env: g.env, fetch: g.fake, db: path }).app);
     await play(b);
+    await b.seat.say("a bagel"); // their own words: the ready ones ask no brain
     const db = new Database(path);
     for (const table of ["turns", "thoughts", "visitor_credits"]) {
       const who = db.query(`SELECT DISTINCT visitor FROM ${table}`).all() as { visitor: string }[];

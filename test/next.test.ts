@@ -177,7 +177,7 @@ describe("the next bite comes with every log", () => {
   test("black coffee is not food, and makes no stroke", async () => {
     const { v } = home();
     const out = await raw(v, "a black coffee");
-    expect(out.say).toContain("That's not food.");
+    expect(out.say).toContain("That's not food");
     expect(out.state.tally.strokes).toBe(0);
   });
   test("«I don't have that» gives the next best, three in all, then asks what they have got", async () => {
@@ -207,7 +207,7 @@ describe("the next bite comes with every log", () => {
     const kid = (await other.v.raw("/api/talk", { text: "a yogurt", who: "Pip" })).body;
     expect(kid.state.missing).toBeNull();
   });
-  test("the brain's words stand when they name the food, else the fixed line", async () => {
+  test("the brain's joke stands, its order goes, and code's order names the food", async () => {
     const first = home();
     const bite = (await raw(first.v, "a yogurt")).state.missing as string;
     for (const [say, kept] of [[`Yogurt, lovely. Now eat ${bite}.`, true], ["Yogurt, about 150 calories. Want more?", false]] as const) {
@@ -270,7 +270,7 @@ describe("what the chef's day showed", () => {
     const { v } = home();
     const out = await raw(v, "two forkfuls of my kid's spaghetti bolognese from last night");
     expect(out.say).not.toContain("…");
-    expect(out.say).toStartWith("Got it.");
+    expect(out.say.length).toBeLessThanOrEqual(130);
   });
   test("a correction is not told what to eat next", async () => {
     const g = gateway({ chat: [eat({ lines: [{ who: "you", what: "a bagel", food: "bagel", amount: 1 }] }), JSON.stringify({ act: "fix", lines: [], factor: 0.5, id: 1, mood: "taking", say: "Half it is." })] });
