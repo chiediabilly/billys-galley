@@ -776,7 +776,7 @@ export function createApp(options: Options = {}) {
     }
     offer(visit, bite, turn);
     // A way of saying it that leaves room for the joke, when there is one.
-    const tight = front && joke[0] && joke[0].length + 1 + front.length + 2 + sayOf(bite, visit).length + 5 > room;
+    const tight = front && joke[0] && joke[0].length + 1 + front.length + 2 + sayOf(bite, visit).length + 12 > room;
     if (tight) front = front!.replace("day's food is in", "day's in");
     const most = front ? room - front.length - 2 - (joke[0] ? joke[0].length + 1 : 0) : Infinity;
     const short = orderFor(bite, visit, mine, 1, most);
