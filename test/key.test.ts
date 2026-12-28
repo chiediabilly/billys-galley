@@ -268,6 +268,68 @@ cookies and milk|320|420|2
 a coffee, a banana and a yogurt|200|310|3
 I just had a bottle of red wine|550|720|1
 um, I had like two eggs for breakfast|125|165|1
+two forkfuls of my kid's spaghetti|35|90|1
+a forkful of pasta|15|45|1
+two forkfuls of lasagna|40|80|1
+a spoonful of peanut butter|80|120|1
+a mouthful of cake|60|110|1
+a sip of red wine|10|30|1
+three sips of beer|15|45|1
+a nibble of cheese|25|60|1
+a splash of olive oil|60|130|1
+a drizzle of olive oil|60|130|1
+a dollop of cream|40|80|1
+a crumb of cake|1|15|1
+a splash of milk|10|25|1
+one pound of ground beef|1100|1300|1
+half a pound of ham|370|460|1
+a kilo of watermelon|270|330|1
+two hundred grams of chicken breast|320|390|1
+a hundred grams of almonds|560|650|1
+fifty grams of parmigiano|180|220|1
+a quarter pound of mortadella|290|360|1
+two hundred and fifty grams of gnocchi|300|380|1
+a quarter pounder|480|600|1
+two pounds of potatoes|750|900|1
+a turkey sandwich|280|400|1
+a prosciutto panino|320|430|1
+a piadina with prosciutto and squacquerone|470|650|1
+a slice of panettone|290|420|1
+a slice of pandoro|300|420|1
+a slice of colomba|300|420|1
+a piece of torrone|100|170|1
+some cotechino|250|380|1
+a piece of erbazzone|250|400|1
+some gnocco fritto|330|500|1
+some squacquerone|110|180|1
+some stracchino|120|200|1
+a spoonful of nduja|40|90|1
+two amaretti|80|130|1
+two cantucci|70|120|1
+a sfogliatella|300|430|1
+some porchetta|250|400|1
+some tigelle|220|350|1
+insalata russa|160|280|1
+pasta e fagioli|350|520|1
+tortelli di zucca|450|650|1
+some chiacchiere|150|260|1
+a cannoncino|110|220|1
+zuppa inglese|200|320|1
+a handful of candy|130|190|1
+some gummy bears|130|190|1
+a handful of candies|130|190|1
+a big can of energy drink|190|250|1
+a can of monster|200|260|1
+a big can of monster|200|260|1
+a can of red bull|90|130|1
+a mortadella panino|330|500|1
+a piece of zampone|100|180|1
+a bowl of tortellini in brodo|260|380|1
+a piece of porchetta|90|150|1
+a slice of cotechino|100|160|1
+some culatello|75|150|1
+a bar of dark chocolate|220|320|1
+two mouthfuls of risotto|55|100|1
 `.trim().split("\n").map((row) => row.split("|") as [string, string, string, string]);
 
 const eat = (text: string) => plainPlate(text, foods) ?? cannedAnswer(text, visit, foods).lines;

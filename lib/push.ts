@@ -27,9 +27,11 @@ export async function readSub(input: unknown, origin: string): Promise<Sub | nul
   const s = input as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } } | null;
   const endpoint = s?.endpoint, p256dh = s?.keys?.p256dh, auth = s?.keys?.auth;
   if (typeof endpoint !== "string" || typeof p256dh !== "string" || typeof auth !== "string" || !knownEndpoint(endpoint)) return null;
+  // Looked at as written first: decoding skips junk, so a padded key could be megabytes.
+  if (!/^[A-Za-z0-9_-]{87}=?$/.test(p256dh) || !/^[A-Za-z0-9_-]{22}(==)?$/.test(auth)) return null;
   if (unb64u(p256dh).length !== 65 || unb64u(auth).length !== 16) return null;
   try { await crypto.subtle.importKey("raw", unb64u(p256dh), EC, false, []); } catch { return null; } // not a point on the curve
-  return { endpoint, p256dh, auth, origin };
+  return { endpoint, p256dh: b64u(unb64u(p256dh)), auth: b64u(unb64u(auth)), origin };
 }
 
 // ---- RFC 8291: one aes128gcm record. `fixed` is for the test against the RFC's own example. ----

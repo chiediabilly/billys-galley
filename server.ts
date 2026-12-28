@@ -247,7 +247,12 @@ export function createApp(options: Options = {}) {
   }
 
   async function push(req: Request, id: string) {
-    const body = (await req.json().catch(() => null)) as { do?: unknown; sub?: unknown; endpoint?: unknown; from?: unknown; to?: unknown } | null;
+    const tooBig = () => new Refusal(413, "too big", LINES.badRequest);
+    if (Number(req.headers.get("content-length") ?? 0) > 4096) throw tooBig();
+    const raw = await req.text().catch(() => "");
+    if (raw.length > 4096) throw tooBig();
+    let body: { do?: unknown; sub?: unknown; endpoint?: unknown; from?: unknown; to?: unknown } | null = null;
+    try { body = JSON.parse(raw); } catch {}
     const bad = () => new Refusal(400, "bad change", LINES.badRequest);
     still(id);
     if (body?.do === "seen") return opened(id);
@@ -259,7 +264,7 @@ export function createApp(options: Options = {}) {
       store.locked(() => {
         // One phone, one counter: an address that moves over is taken off the old one.
         for (const other of store.phones()) {
-          if (other !== id) onPhone(other, (p) => { p.subs = p.subs.filter((s) => s.endpoint !== sub.endpoint); });
+          if (other !== id && phoneOf(other).subs.some((s) => s.endpoint === sub.endpoint)) onPhone(other, (p) => { p.subs = p.subs.filter((s) => s.endpoint !== sub.endpoint); });
         }
         const phone = phoneOf(id);
         if (!phone.subs.length) Object.assign(phone, { since: now(), unanswered: 0 });
@@ -418,6 +423,11 @@ export function createApp(options: Options = {}) {
   // The same words, the same number: plain food is read by code, amounts said win, and what only the brain could
   // read is kept the way it was read the first time. A correction is left alone and teaches nothing.
   function steady(id: string, heard: string, answer: Answer, visit: Visit): Answer {
+    // A food the table knows, said by itself, is a line, whatever the brain made of it.
+    if (foods.house && !/^\W*(?:no|nah|nope|not)\b/i.test(heard) && (answer.act === "chat" || (answer.act === "dinner" && !/\b(?:dinner|tonight|supper|let.?s|want|make)\b/i.test(heard)))) {
+      const alone = plainPlate(heard, foods);
+      if (alone) return { ...answer, act: "eat", id: null, factor: null, plate: null, lines: alone, say: LINES.gotIt };
+    }
     if (!foods.house || (answer.act !== "eat" && !(answer.act === "fix" && !visit.lines.length))) return answer;
     if (answer.id !== null && visit.lines.length) return answer;
     const plate = plainPlate(heard, foods);

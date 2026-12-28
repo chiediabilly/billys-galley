@@ -12,10 +12,10 @@ export type Entry = {
   name: string; also?: string[];
   per100: { kcal: number; protein: number; carbs: number; fat: number };
   portions: Record<string, number>; // grams in one of them
-  house?: true; dish?: boolean;
+  house?: true; dish?: boolean; kind?: string;
 };
 // Our own layer over the survey: the names people say, the portions they mean, the numbers from the survey or a named source.
-export type HouseEntry = { name: string; also?: string[]; usda?: string; per100?: Entry["per100"]; source?: string; portions: Record<string, number>; dish?: boolean };
+export type HouseEntry = { name: string; also?: string[]; usda?: string; per100?: Entry["per100"]; source?: string; portions: Record<string, number>; dish?: boolean; kind?: string };
 export type House = { foods: HouseEntry[]; kinds: Record<string, HouseEntry> };
 export type Count = { kcal: number; protein: number; carbs: number; fat: number; counted: string };
 
@@ -24,7 +24,9 @@ const MOST_GRAMS = 5000;
 const SIZES: Record<Size, number> = { small: 0.7, normal: 1, large: 1.4 };
 // Grams in a slice of something known only by its kind.
 const SLICE: Partial<Record<Kind, number>> = { bread: 40, sweet: 60, meat: 25, cheese: 20 };
-const MEASURES = new Set("piece slice scoop bite bit serving glass bowl plate cup tbsp tsp handful".split(" "));
+// What a mouthful of anything weighs: never a plate of it, whatever the food.
+const SMALL_GRAMS: Record<string, number> = { forkful: 20, mouthful: 25, sip: 20, nibble: 10, splash: 30, drizzle: 10, dollop: 30, crumb: 2 };
+const MEASURES = new Set(["piece", "slice", "scoop", "bite", "bit", "serving", "glass", "bowl", "plate", "cup", "tbsp", "tsp", "handful", "bar", ...Object.keys(SMALL_GRAMS)]);
 // What one container holds when the food does not say.
 const CONTAINERS: Record<string, number> = { bottle: 500, can: 330, pint: 473, shot: 40, jar: 350, tub: 400, pot: 400, box: 300, pack: 150, bag: 150, carton: 500, loaf: 400, bucket: 800 };
 // A name nobody has still says what sort of thing it is by its last word: never a whole plate of it.
@@ -81,7 +83,7 @@ export function openFoods(table: Entry[], house?: House) {
   const own = (h: HouseEntry): Entry => {
     const per100 = h.per100 ?? survey.get(h.usda ?? "")?.per100;
     if (!per100) throw new Error(`house.json: «${h.name}» points to «${h.usda}», which the table does not have`);
-    return { name: h.name, also: h.also, per100, portions: h.portions, house: true, dish: h.dish };
+    return { name: h.name, also: h.also, per100, portions: h.portions, house: true, dish: h.dish, kind: h.kind };
   };
   const ours = new Map<string, Entry>();
   const aliases: { entry: Entry; said: string[] }[] = [];
@@ -151,6 +153,8 @@ export function openFoods(table: Entry[], house?: House) {
     if (unit === null || self) return counted || self ? first("piece", "slice", "serving") : first("serving", "piece", "slice", "cup", "bowl");
     const own = has(unit);
     if (own) return own;
+    // A splash of oil or dressing is a spoonful of it, not a glass.
+    if (Object.hasOwn(SMALL_GRAMS, unit)) return [unit, unit === "splash" && entry.per100.fat > 20 ? 10 : SMALL_GRAMS[unit]!];
     const cup = p.cup;
     if (unit === "piece") return first("slice", "serving");
     if (unit === "slice") return first("piece");
@@ -188,11 +192,14 @@ export function openFoods(table: Entry[], house?: House) {
     if (!entry) return null;
     let unit = unitOf(how.unit);
     let amount = how.amount ?? 1;
-    const sized = SIZES[how.size ?? "normal"];
+    let sized = SIZES[how.size ?? "normal"];
     const size = how.size && how.size !== "normal" ? `${how.size} ` : "";
     const done = (grams: number, measure: string) => (grams > 0 && grams <= MOST_GRAMS ? { entry, grams, measure } : null);
     if (unit && Object.hasOwn(WEIGHTS, unit)) return done(amount * WEIGHTS[unit]!, unit === "g" ? "" : `${fmt(amount)} ${unit}`);
     if (!known) {
+      if (unit && Object.hasOwn(SMALL_GRAMS, unit)) return done(amount * SMALL_GRAMS[unit]! * sized, `${fmt(amount)} ${plural(unit, amount)}`);
+      // A measure nobody can weigh is never that many plates.
+      if (unit && !MEASURES.has(unit) && !Object.hasOwn(CONTAINERS, unit)) amount = Math.min(amount, 1);
       // A slice is a slice, however little is known about what was sliced.
       if (unit === "slice") return done(amount * (SLICE[kind as Kind] ?? 30) * sized, `counted as ${fmt(amount)} ${size}${plural("slice", amount)}`);
       // Three or more of something are small ones; one or two are plates.
@@ -208,10 +215,14 @@ export function openFoods(table: Entry[], house?: House) {
       // A measure nobody knows («a sleeve», «a tray») is never one serving of something small.
       if (each && unit && !MEASURES.has(unit)) each = Math.max(each, 100);
       weighed = each ? ["serving", each] : null;
+      // With a measure we cannot weigh, the number never multiplies plates.
+      if (unit) amount = Math.min(amount, 1);
       unit = null;
     }
     if (!weighed) return null;
-    const [found, each] = weighed;
+    let [found, each] = weighed;
+    // «the big can»: where the big one has its own size, that is it.
+    if (how.size === "large" && entry.portions.large && found !== "g") [each, sized] = [entry.portions.large, 1];
     // What they called it, unless they only named the food.
     unit = unit && !words(plain(how.food)).includes(unit) ? unit : found;
     return done(amount * each * sized, `${fmt(amount)} ${size}${plural(unit, amount)}`);
@@ -260,7 +271,7 @@ export function openFoods(table: Entry[], house?: House) {
     let unit = unitOf(how.unit);
     let amount = how.amount;
     if (unit && words(plain(how.food)).includes(unit)) [unit, amount] = ["piece", amount ?? 1];
-    if (unit && !Object.hasOwn(WEIGHTS, unit) && !MEASURES.has(unit) && !Object.hasOwn(CONTAINERS, unit) && !Object.hasOwn(entry?.portions ?? {}, unit)) unit = null;
+    if (unit && !Object.hasOwn(WEIGHTS, unit) && !MEASURES.has(unit) && !Object.hasOwn(CONTAINERS, unit) && !Object.hasOwn(entry?.portions ?? {}, unit)) [unit, amount] = [null, amount && Math.min(amount, 1)];
     const parts = how.parts?.slice(0, MOST_PARTS);
     let kept: (How | null)[] | undefined;
     if (parts?.length && parts.every((p) => one(p))) kept = parts.map((p) => (find(p.food, !!p.kind) ? plainly(p) : null));

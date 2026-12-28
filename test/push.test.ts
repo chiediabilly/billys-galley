@@ -360,3 +360,17 @@ describe("tapping it opens him asking", () => {
     expect((await s.v.post("/api/push", { do: "seen" })).body.say).toBeUndefined();
   });
 });
+
+describe("what a phone hands over is checked before it is decoded", () => {
+  test("padded keys and a huge body are refused", async () => {
+    const { readSub } = await import("../lib/push");
+    const d = await phone();
+    const endpoint = "https://fcm.googleapis.com/fcm/send/abc";
+    expect(await readSub({ endpoint, keys: { p256dh: d.p256dh, auth: d.auth } }, "https://billy.test")).not.toBeNull();
+    expect(await readSub({ endpoint, keys: { p256dh: d.p256dh + "!".repeat(100), auth: d.auth } }, "https://billy.test")).toBeNull();
+    expect(await readSub({ endpoint, keys: { p256dh: d.p256dh, auth: d.auth + " ".repeat(100) } }, "https://billy.test")).toBeNull();
+    const app = createApp({ env: { BILLY_FAKE: "1" }, db: ":memory:" });
+    const res = await visitor(app).post("/api/push", { do: "on", sub: { endpoint, keys: { p256dh: d.p256dh, auth: d.auth } }, pad: "x".repeat(5000) });
+    expect(res.status).toBe(413);
+  });
+});
