@@ -80,7 +80,7 @@ describe("what's in there", () => {
     const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
     await v.say("I'm at the fridge");
     const out = (await v.say("ham, pickle, cheese")).body;
-    expect(out.say).toBe("Ham, pickle, cheese. That's a plate. Go. About 100.");
+    expect(out.say).toBe("Ham, pickle, cheese. That's a plate. Go.");
     expect(out.state.check.lines[0].what).toBe("ham, pickle, cheese");
   });
 

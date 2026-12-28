@@ -146,6 +146,7 @@ describe("limits that suit a contest", () => {
     const b = brain();
     for (let i = 0; i < NEW_PER_HOUR; i++) await b.v().say("a bagel");
     const late = b.v();
+    await late.say("just write it down");
     const before = [b.thought(), b.spoke()];
     const { body } = await late.say("a bagel");
     expect(body.say).toContain("Real brain here.");
@@ -159,6 +160,7 @@ describe("limits that suit a contest", () => {
   test("the day's share of the voice: past it he writes, and tomorrow he talks again", async () => {
     const b = brain();
     const v = b.v();
+    await v.say("just write it down");
     await v.say("a bagel");
     new Database(b.db).run(`UPDATE day_credits SET used = ${DAY_CREDITS}`);
     const { body } = await v.say("a bagel");
@@ -171,6 +173,7 @@ describe("limits that suit a contest", () => {
   test("a backstop on the brain, so a script cannot drain it: then the ready lines", async () => {
     const b = brain();
     const v = b.v();
+    await v.say("just write it down");
     await v.say("a bagel");
     new Database(b.db).run(`UPDATE thoughts SET n = ${THOUGHTS_EACH}`);
     const before = b.thought();
@@ -184,6 +187,7 @@ describe("limits that suit a contest", () => {
   test("Wipe does not give a fresh share of the brain", async () => {
     const b = brain();
     const v = b.v();
+    await v.say("just write it down");
     await v.say("a bagel");
     new Database(b.db).run(`UPDATE thoughts SET n = ${THOUGHTS_EACH}`);
     await v.post("/api/reset", {});
@@ -207,7 +211,7 @@ describe("the same ready line is not given twice running", () => {
   });
 
   test("not even when every one was said lately", () => {
-    const said = VARIANTS.ate.map((s) => s.replace("WHAT", "Bagel").replace("KCAL", "300"));
+    const said = VARIANTS.ate.map((s) => s.replace("WHAT", "Bagel"));
     for (let nextId = 0; nextId < 8; nextId++) {
       const picked = pick(VARIANTS.ate, { ...blankVisit(), nextId, said });
       expect(picked).not.toBe(VARIANTS.ate.at(-1));
@@ -218,7 +222,8 @@ describe("the same ready line is not given twice running", () => {
     const { app, clock } = kitchen();
     const v = visitor(app);
     const told = (say: string) => TAMPA.some((s) => say.includes(s));
-    expect(told((await v.say("a bagel")).body.say)).toBe(false);
+    // An order for the next bite is told alone, with no story on it.
+    expect(told((await v.say("just write it down")).body.say)).toBe(false);
     expect(told((await v.say("a bagel")).body.say)).toBe(true);
     clock.ms = NOON;
   });

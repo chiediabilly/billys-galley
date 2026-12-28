@@ -32,7 +32,8 @@ describe("new words on a line", () => {
     const s = setUp();
     const first = await s.v.say("a bagel");
     await s.v.post("/api/line", { id: first.body.state.check.lines[0].id, text: "a roll" });
-    expect(voices(s.db).map((v) => v.visitor)).toEqual([idOf(first.set), idOf(first.set)]);
+    // The second is a fixed line now, with no figure in it: anybody may hear it from the file.
+    expect(voices(s.db).map((v) => v.visitor).sort()).toEqual(["", idOf(first.set)]);
   });
 
   for (const path of ["/v1/messages", "/text-to-speech/"]) {

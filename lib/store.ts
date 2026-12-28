@@ -5,6 +5,10 @@ export type Line = {
   id: number; at: string; who: string; what: string;
   kcal: number | null; was: null | number; // null: he would not put a number on it
   protein: number; carbs: number; fat: number;
+  fiber?: number;
+  wasWhat?: string; // the words before the last correction, struck on the check
+  rev?: number; // how many times it was corrected
+  base?: string; share?: number; // «half a bagel» is half of «a bagel»
   table?: string; // where they ate it, when they said
   copyOf?: string; // the line of an earlier day it was copied from
   plate?: boolean; // one cold plate from the fridge: its things can be taken off one by one
@@ -15,7 +19,7 @@ export type Dinner = {
   plate: string; for: number; pull: string; because: string; crossed: null | string;
   lean?: boolean; // picked while slowing somebody down
   recipe?: string; // its name in data/recipes.json
-  rough?: { kcal: number | null; protein: number; carbs: number; fat: number; how?: How; counted?: string }; // one portion, asked for once
+  rough?: { kcal: number | null; protein: number; carbs: number; fat: number; fiber?: number; how?: How; counted?: string }; // one portion, asked for once
 };
 export type Nah = { day: string; kinds: string[]; refused: string; wanted: string; seeded?: boolean };
 // What a grown-up wants him for. Nothing chosen is the same as «write».
@@ -37,6 +41,8 @@ export type Nudge = {
 };
 export type Visit = {
   nudge?: Nudge;
+  bites?: string[]; // the last things he told them to eat
+  offer?: { day: string; name: string; turn: number; refused: string[] }; // the one on the check now
   profile: Profile | null;
   day: string;
   jump: null | { minutes: number; ms: number };

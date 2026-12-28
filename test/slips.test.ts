@@ -110,7 +110,12 @@ describe("what comes with it is counted too", () => {
 });
 
 describe("no quiz after a log", () => {
-  const said = async (say: string) => (await table(answer([line("salami", "salami")], say)).v.say("salami")).body.say as string;
+  // Somebody who only wants it written down: with no order to give, his own words are what is left.
+  const said = async (say: string) => {
+    const { v } = table(answer([line("salami", "salami")], say));
+    await v.say("just write it down");
+    return (await v.say("salami")).body.say as string;
+  };
 
   for (const quiz of [
     "How much you eating, about 500?", "What's in it, and how big?", "How many slices we talkin'?", "What kind of salami?",

@@ -97,11 +97,11 @@ describe("the table", () => {
 });
 
 describe("slow me down", () => {
-  test("half now, once a day, with the rough number and no more", async () => {
+  test("half now, once a day, with no number and no more", async () => {
     const d = await fed();
     const r = await d.say("I'm having a burger");
     expect(r.say).toContain(LINES.halfNow);
-    expect(r.say).toContain("550");
+    expect(r.say).not.toMatch(/\d|calor/i);
     expect(r.state.check.lines.at(-1).kcal).toBe(550);
     d.clock.ms += HOUR;
     expect((await d.say("I'm having a burger")).say).not.toContain(LINES.halfNow);
@@ -128,10 +128,10 @@ describe("slow me down", () => {
     expect((await d.say("I'm at the fridge")).say).not.toContain(LINES.hungryOr);
   });
 
-  test("how am I doing: the rough total, plainly", async () => {
+  test("how am I doing: in words, never a total", async () => {
     const d = await fed();
     const r = await d.say("how am I doing?");
-    expect(r.say).toBe("About 550 so far. Roughly.");
+    expect(r.say).toStartWith("I don\'t do numbers.");
     expect(r.state.check.lines).toHaveLength(1);
   });
 
@@ -251,7 +251,7 @@ describe("lunch from before setup", () => {
   test("still counts once they have a name", async () => {
     const d = await fed();
     await d.v.post("/api/profile", { profile: profile() });
-    expect((await d.say("how am I doing?")).say).toBe("About 550 so far. Roughly.");
+    expect((await d.say("how am I doing?")).say).toStartWith("I don\'t do numbers.");
   });
 });
 
@@ -278,7 +278,7 @@ describe("late in the day", () => {
     expect((await (await big("bit of both", 19, 1))("I'm about to have a burger")).say).toContain("Half now");
     expect((await (await big("bit of both", 19, 0))("I'm about to have a burger")).say).not.toContain("Half now");
   });
-  test("how am I doing: the total in every mode", async () => {
-    expect((await (await big("just write it down", 16, 1))("how am I doing")).say).toBe("About 850 so far. Roughly.");
+  test("how am I doing: words in every mode", async () => {
+    expect((await (await big("just write it down", 16, 1))("how am I doing")).say).toStartWith("I don\'t do numbers.");
   });
 });

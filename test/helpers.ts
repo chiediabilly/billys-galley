@@ -23,13 +23,28 @@ export function kitchen(over: { env?: Record<string, string>; fetch?: typeof fet
 
 export function visitor(app: ReturnType<typeof createApp>) {
   let cookie = "";
-  async function send(path: string, init: RequestInit = {}) {
+  // The page is sent no figure. The tests of the count read them where they are kept, and put them back.
+  function hidden(body: any) {
+    const kept = app.peek(cookie.split("=")[1] ?? "");
+    const state = body?.state ?? body;
+    if (!kept || !state?.check) return;
+    const all = [...kept.lines, ...kept.past.flatMap((d) => d.lines)];
+    const fill = (l: any) => Object.assign(l, all.find((k) => k.id === l.id && k.at === l.at && k.what === l.what) ?? {});
+    state.check.lines.forEach(fill);
+    state.yesterday?.lines.forEach(fill);
+    state.chest?.days.forEach((d: any) => d.lines.forEach(fill));
+    state.check.totals = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
+    for (const l of kept.lines) for (const k of ["kcal", "protein", "carbs", "fat"] as const) state.check.totals[k] += l[k] ?? 0;
+    if (state.dinner && kept.dinner?.rough) state.dinner.rough = kept.dinner.rough;
+  }
+  async function send(path: string, init: RequestInit = {}, bare = false) {
     const headers = new Headers(init.headers);
     if (cookie) headers.set("cookie", cookie);
     const res = await app.handle(new Request("http://billy.test" + path, { ...init, headers }));
     const set = res.headers.get("set-cookie");
     if (set) cookie = set.split(";")[0]!;
     const body: any = res.headers.get("content-type")?.includes("json") ? await res.json() : await res.text();
+    if (!bare) hidden(body);
     return { status: res.status, body, set };
   }
   const post = (path: string, data: unknown) =>
@@ -41,7 +56,10 @@ export function visitor(app: ReturnType<typeof createApp>) {
     form.append("audio", new File([data], "a"));
     return send("/api/talk", { method: "POST", body: form });
   };
-  return { send, post, record, say: (text: string) => post("/api/talk", { text }), state: async () => (await send("/api/state")).body };
+  // As the page gets it.
+  const raw = (path: string, data: unknown) =>
+    send(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) }, true);
+  return { send, raw, post, record, say: (text: string) => post("/api/talk", { text }), state: async () => (await send("/api/state")).body };
 }
 
 export type Call = { url: string; path: string; headers: Headers; body: any };

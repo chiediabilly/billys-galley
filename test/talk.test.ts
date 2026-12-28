@@ -14,6 +14,7 @@ describe("the check", () => {
     expect(r.body).toEqual({
       profile: null, clock: "12:00", mood: "opening",
       check: { lines: [], totals: { kcal: 0, protein: 0, carbs: 0, fat: 0 } },
+      tally: { strokes: 0, word: "Runnin' on fumes" }, missing: null,
       dinner: null, canTalk: true,
       days: 1, yesterday: null, chest: null, fridge: false, canUndo: false,
     });
@@ -136,11 +137,12 @@ describe("the gateway", () => {
   test("the voice comes from BILLY_VOICE and the same line is bought once", async () => {
     const g = gateway({ chat: [eat()] });
     const v = visitor(kitchen({ env: { ...g.env, BILLY_VOICE: "george" }, fetch: g.fake }).app);
+    await v.say("just write it down"); // a fixed line, bought on its own
     await v.say("a bagel"); // the first of the day carries a line of the story
     await v.say("a bagel");
     const second = await v.say("a bagel");
     const tts = g.calls.filter((c) => c.path.includes("/text-to-speech/"));
-    expect(tts).toHaveLength(2);
+    expect(tts).toHaveLength(3);
     expect(g.calls.find((c) => c.path.includes("/text-to-speech/"))!.path).toBe("/v1/text-to-speech/george");
     expect(second.body.speech).toBeString();
   });

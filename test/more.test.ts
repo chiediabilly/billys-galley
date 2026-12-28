@@ -5,7 +5,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LINES } from "../lib/billy";
-import { TAMPA, isLow, withNumber } from "../lib/character";
+import { TAMPA, isLow } from "../lib/character";
 import { kitchen, visitor, gateway, eat, NOON } from "./helpers";
 
 const DAY = 86400_000;
@@ -71,32 +71,22 @@ describe("the character sheet", () => {
   });
 });
 
-describe("the number out loud", () => {
+describe("no number out loud", () => {
   const heard = async (say: string, lines: [string, number | null][]) => {
     const g = gateway({ chat: [eat({ say, lines: lines.map(([what, kcal]) => ({ what, kcal, protein: 0, carbs: 0, fat: 0 })) })] });
     const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
-    await v.say("hello there food");
-    await v.say("hello again food"); // the day's sentence of the story goes here: never on the first line
+    await v.say("just write it down");
+    await v.say("hello again food"); // the day's sentence of the story goes here
     return (await v.say("more food")).body.say as string;
   };
-  test("is added when the model leaves it out, all foods together", async () => {
-    expect(await heard("Chili. Bold.", [["chili", 400], ["bread", 150]])).toBe("Chili. Bold. About 550.");
-  });
-  test("is not said twice", async () => {
-    expect(await heard("Chili. About 400.", [["chili", 400]])).toBe("Chili. About 400.");
-  });
-  test("a figure that is not the check's is put right", async () => {
-    expect(await heard("Chili, about 380. Bold.", [["chili", 400]])).toBe("Chili, about 400. Bold.");
-    expect(await heard("Chili. About three hundred.", [["chili", 400]])).toBe("Chili. About 400.");
-  });
-  test("tiny is «next to nothing», and «?» stays unsaid", async () => {
-    expect(await heard("Celery. Daring.", [["celery", 5]])).toBe("Celery. Daring. Next to nothing.");
-    expect(await heard("Gravy. Mysterious.", [["chili", 400], ["gravy", null]])).toBe("Gravy. Mysterious.");
-  });
-  test("survives a long line", () => {
-    const out = withNumber("Very long sentence about lunch. ".repeat(6).trim(), 400);
-    expect(out.length).toBeLessThanOrEqual(140);
-    expect(out).toEndWith("About 400.");
+  test("none is added, and the brain's is taken out", async () => {
+    expect(await heard("Chili. Bold.", [["chili", 400], ["bread", 150]])).toBe("Chili. Bold.");
+    for (const say of ["Chili. About 400.", "Chili, about 380. Bold.", "Chili. About three hundred."]) {
+      const out = await heard(say, [["chili", 400]]);
+      expect(out).toContain("Chili");
+      expect(out).not.toMatch(/\d|hundred/);
+    }
+    expect(await heard("Celery. Daring.", [["celery", 5]])).toBe("Celery. Daring.");
   });
 });
 
@@ -117,7 +107,7 @@ describe("Tampa", () => {
     const v = visitor(app);
     for (let day = 0; day < TAMPA.length + 2; day++) {
       clock.ms = NOON + day * DAY;
-      if (!day) expect(told((await v.say("a bagel")).body.say)).toBe(-1); // never his first line
+      if (!day) expect(told((await v.say("just write it down")).body.say)).toBe(-1); // never his first line
       const first = (await v.say("a bagel")).body.say;
       const second = (await v.say("a bagel")).body.say;
       expect(told(first)).toBe(day < TAMPA.length ? day : -1);
@@ -266,7 +256,7 @@ describe("what real Haiku got wrong", () => {
       const r = await run("some crackers", answer({ say: `${leak} Crackers are fine.` }));
       expect(r.say).not.toMatch(/json|object|format|prompt|this turn|lines is/i);
       expect(r.lines).toHaveLength(1);
-      expect(r.say).toContain("150");
+      expect(r.say).not.toMatch(/\d/);
     }
   });
 
@@ -299,18 +289,17 @@ describe("what real Haiku got wrong", () => {
     expect(system).toMatch(/two short sentences at most/);
   });
 
-  test("a tiny food has one number, and it is «next to nothing»", async () => {
+  test("a tiny food has no number either", async () => {
     for (const say of ["Logged, about 16. Celery, very brave.", "Celery. About sixteen calories.", "About 16. Celery."]) {
       const r = await run("some celery", eat({ lines: [item("celery", 16)], say }));
-      expect(r.say).not.toMatch(/\d|sixteen/i);
-      expect(r.say.match(/next to nothing/gi)).toHaveLength(1);
+      expect(r.say).not.toMatch(/\d|sixteen|next to nothing/i);
       expect(r.say).toContain("elery");
     }
   });
 
-  test("a low customer: short, no orders, the number last", async () => {
+  test("a low customer: short, no orders, no number", async () => {
     const r = await run(tired, answer({ mood: "fired", say: "About 150. Crackers count. Eat a few, drink some water. Then go to bed." }));
-    expect(r.say).toBe("Crackers count. About 150.");
+    expect(r.say).toBe("Crackers count.");
     expect(r.body.mood).toBe("soft");
     const unknown = await run(tired, answer({ lines: [item("gravy", null)], say: "Gravy. Noted. Rest up. More words here." }));
     expect(unknown.say).toBe("Gravy. Noted.");
@@ -320,7 +309,7 @@ describe("what real Haiku got wrong", () => {
     for (const bad of ["Sit down.", "Sit, eat.", "Come on, really.", "Don't argue with me.", "Don’t argue with me."]) {
       const r = await run("a bagel", eat({ say: `Bagel, very formal. ${bad}` }));
       expect(r.say).not.toMatch(/sit|come on|argue/i);
-      expect(r.say).toContain("Bagel, very formal.");
+      expect(r.say).toContain("Bagel");
     }
     const only = await run("a bagel", eat({ say: "Come on." }));
     expect(only.say.length).toBeGreaterThan(10);

@@ -1,16 +1,17 @@
-// After a food or a fix, exactly one calorie amount is said: the check's own.
+// He says no amount at all: whatever the brain writes with one in it loses it.
 import { describe, expect, test } from "bun:test";
-import { oneNumber, withNumber } from "../lib/character";
+import { noNumbers, oneNumber } from "../lib/character";
 import { prompt } from "../lib/billy";
 import { blankVisit } from "../lib/store";
 import { kitchen, visitor, gateway, eat } from "./helpers";
 
 const amounts = (s: string) => s.match(/\b(?:400|415|420|380|300|sixteen|four hundred|hundred|calories|kcal)\b/gi) ?? [];
 
-describe("one number", () => {
-  test("the one seen live", () => {
-    const out = withNumber("A whole plate of it, about 415. Eat it while it's still in the room. About 400.", 400);
-    expect(out).toBe("A whole plate of it, about 400. Eat it while it's still in the room.");
+describe("no number", () => {
+  const left = (say: string) => noNumbers(say);
+
+  test("the one seen live: both go", () => {
+    expect(left("A whole plate of it, about 415. Eat it while it's still in the room. About 400.")).not.toMatch(/\d/);
   });
 
   for (const say of [
@@ -23,18 +24,12 @@ describe("one number", () => {
     "Burrito, about four hundred. Fine. That's about 415 on the books.",
   ]) {
     test(`«${say}»`, () => {
-      const out = withNumber(say, 400);
+      const out = left(say);
       expect(out).toContain("Burrito");
-      expect(amounts(out)).toEqual(["400"]);
+      expect(amounts(out)).toEqual([]);
       expect(out).not.toMatch(/(^|[.!?] )(of|give|to)\b|,\s*[.!?]|\bnear of\b|\bnear\./i);
     });
   }
-
-  test("several foods: every part goes, the total is said once", () => {
-    const out = withNumber("Burger's about 550, fries about 300. Big day.", 850, false);
-    expect(out.match(/\d+/g)).toEqual(["850"]);
-    expect(out).toContain("Big day.");
-  });
 
   test("counts, times, years and jokes stay", () => {
     for (const keep of [
@@ -51,7 +46,7 @@ describe("one number", () => {
     expect(oneNumber("Burger, about 550. And the eggplant thing.", null).say).toBe("Burger. And the eggplant thing.");
   });
 
-  test("through the server: a food, several foods and a fix", async () => {
+  test("through the server: a food and a fix", async () => {
     const two = eat({
       lines: [{ who: "you", what: "burger", kcal: 550, protein: 30, carbs: 40, fat: 30 }, { who: "you", what: "fries", kcal: 300, protein: 4, carbs: 40, fat: 15 }],
       say: "Burger, about 550. Fries, three hundred calories. Bold.",
@@ -60,9 +55,9 @@ describe("one number", () => {
     const g = gateway({ chat: [two, fix] });
     const k = kitchen({ env: g.env, fetch: g.fake });
     const v = visitor(k.app);
-    expect((await v.say("a burger and fries")).body.say).toStartWith("Burger. Fries. Bold. About 850.");
+    expect((await v.say("a burger and fries")).body.say).not.toMatch(/\d|calor|hundred/i);
     const out = (await v.say("half the burger")).body;
-    expect(out.say.match(/\d+/g)).toEqual([String(out.state.check.lines[0].kcal)]);
+    expect(out.say).not.toMatch(/\d|calor|hundred/i);
   });
 
   test("the brain is asked to be short", () => {

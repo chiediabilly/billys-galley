@@ -23,7 +23,7 @@ describe("taking one thing off a fridge plate", () => {
       const { v } = await plated("ham, pickle, cheese", food(260));
       const out = (await v.say(said)).body;
       expect(out.state.check.lines.map((l: any) => [l.what, l.kcal, l.was, l.table])).toEqual([["pickle, cheese", 250, 450, "Refrigerator Room"]]);
-      expect(out.say).toBe("Ham's off. Pickle, cheese. About 250.");
+      expect(out.say).toBe("Ham's off. Pickle, cheese.");
     });
   }
 
@@ -41,7 +41,7 @@ describe("taking one thing off a fridge plate", () => {
     await v.say("half an avocado and rice");
     const out = (await v.say("take the avocado off")).body;
     expect(whats(out)).toEqual(["rice"]);
-    expect(out.say).toBe("Half an avocado's off. Rice. About 300.");
+    expect(out.say).toBe("Half an avocado's off. Rice.");
   });
 
   test("a list that starts «half an avocado» is still a plate, not a correction", async () => {
@@ -62,7 +62,7 @@ describe("taking one thing off a fridge plate", () => {
     const { v } = await plated("ham, pickle, cheese", answer({ act: "fix", factor: 0 }), food(260));
     const out = (await v.say("the ham was never in there")).body;
     expect(whats(out)).toEqual(["pickle, cheese"]);
-    expect(out.say).toBe("Ham's off. Pickle, cheese. About 250.");
+    expect(out.say).toBe("Ham's off. Pickle, cheese.");
   });
 
   test("a model that drops it over a thing not on it keeps the plate and asks", async () => {

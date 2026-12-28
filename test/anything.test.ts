@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { checkModel, checkHTML } from "../public/check.js";
 import { kitchen, visitor, gateway, eat } from "./helpers";
 
+import { LINES } from "../lib/billy";
 const fresh = () => visitor(kitchen().app);
 const lines = (r: any) => r.body.state.check.lines;
 const food = (what: string, kcal: number | null, protein: number | null = 0, carbs: number | null = 0, fat: number | null = 0) =>
@@ -20,7 +21,7 @@ describe("without the real brain", () => {
     const r = await v.say("I also had some quince for some reason");
     expect(lines(r)[1]).toMatchObject({ what: "quince", kcal: null, protein: 0, carbs: 0, fat: 0 });
     expect(r.body.state.check.totals).toEqual({ kcal: 350, protein: 10, carbs: 70, fat: 0 });
-    expect(r.body.say).toContain("Can't put a number on it right now");
+    
     expect(r.body.say).not.toMatch(/\d/);
   });
 
@@ -50,7 +51,7 @@ describe("without the real brain", () => {
     const r = await v.say("nah, half of that");
     expect(lines(r)).toHaveLength(1);
     expect(lines(r)[0]).toMatchObject({ kcal: null, was: null });
-    expect(r.body.say).toContain("no number");
+    expect(r.body.say).toStartWith(LINES.stillNoNumber);
   });
 
   test("a correction by name lands on that line", async () => {
@@ -86,50 +87,32 @@ describe("without the real brain", () => {
     const r = await v.say("some quince");
     expect(r.status).toBe(200);
     expect(lines(r)[0]).toMatchObject({ what: "quince", kcal: null });
-    expect(r.body.say).toContain("Can't put a number");
+    expect(r.body.say).not.toMatch(/\d|calor/i);
   });
 });
 
 describe("tiny foods", () => {
-  test("read next to nothing, on the check and in his mouth, with no small macros", async () => {
+  test("are written down, with no figure on the check or in his mouth", async () => {
     const { v } = brain(eat({ lines: [food("celery", 6, 0.3, 1, 0.1)], say: "Celery. About 0 calories. Eat somethin' real." }));
     const r = await v.say("some celery");
     expect(lines(r)[0]).toMatchObject({ kcal: 0, protein: 0, carbs: 0, fat: 0 });
-    expect(r.body.say).toContain("Next to nothing");
     expect(r.body.say).not.toMatch(/\b0\b|zero/i);
     const html = paint(r.body.state);
-    expect(html).toContain("next to nothing");
+    expect(html).toContain("celery");
     expect(html).not.toMatch(/about 0|Protein|Carbs|Fat/);
   });
 
-  test("a macro under 5 g is left off, the others stay", async () => {
-    // 100 g of «measured»: protein 5, carbs 10, fat 4. Without the rule the 4 would be printed as 5.
+  test("a macro under 5 g is kept as nothing, the others stay", async () => {
+    // 100 g of «measured»: protein 5, carbs 10, fat 4. Without the rule the 4 would be kept as 5.
     const { v } = brain(eat({ lines: [{ who: "you", what: "toast", food: "measured", amount: 100, unit: "g" }] }));
-    const html = paint((await v.say("toast")).body.state);
-    const line = html.slice(0, html.indexOf("gc-total"));
-    expect(line).toContain("Protein 5g");
-    expect(line).toContain("Carbs 10g");
-    expect(line).not.toMatch(/Fat/);
+    expect(lines(await v.say("toast"))[0]).toMatchObject({ protein: 5, carbs: 10, fat: 0 });
   });
 });
 
 describe("the check with no number", () => {
-  const state = (kcals: (number | null)[]) => ({
-    profile: null,
-    check: {
-      lines: kcals.map((kcal, i) => ({ id: i + 1, at: "12:00", who: "you", what: "x", kcal, was: null, protein: 0, carbs: 0, fat: 0 })),
-      totals: { kcal: kcals.reduce((a: number, k) => a + (k ?? 0), 0), protein: 0, carbs: 0, fat: 0 },
-    },
-  });
-  test("shows «?», and the total says what it leaves out", () => {
-    const html = paint(state([350, null]));
-    expect(html).toContain(">?</b>");
-    expect(html).toContain("So far, without the\u00a0?");
-    expect(html).toContain("about 350");
-  });
-  test("a check of only unknowns totals «?», never a figure", () => {
-    const html = paint(state([null]));
-    expect(html).not.toMatch(/about|next to nothing|null/);
+  test("a line he could not count looks like any other: no «?», no figure", () => {
+    const html = paint({ profile: null, check: { lines: [{ id: 1, at: "12:00", who: "you", what: "x", unknown: true }] } });
+    expect(html).not.toMatch(/>\?<|about \d|next to nothing|null|So far/);
   });
 });
 
@@ -178,7 +161,7 @@ describe("the real brain", () => {
     expect(lines(r)[0]).toMatchObject({ kcal: 350, was: 700 });
     expect(lines(r)[1]).toMatchObject({ kcal: 400, was: null });
     r = await v.say("take the fries off");
-    expect(lines(r).map((l: any) => l.what)).toEqual(["burrito"]);
+    expect(lines(r).map((l: any) => l.what)).toEqual(["half the burrito"]);
   });
 
   test("a corrected food replaces the named line", async () => {

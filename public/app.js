@@ -48,11 +48,6 @@ export function clockLabel(hhmm) {
   return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 }
 
-/** A figure on its way from one amount to another. Always a round 50, never "412". */
-export function rollValue(from, to, t) {
-  if (t >= 1) return to;
-  return Math.round((from + (to - from) * (1 - (1 - t) ** 3)) / 50) * 50;
-}
 export const BUG_TITLE = "BILLY: when did you eat?";
 
 /** What to show about messages on this device. An iPhone only takes them from the home-screen icon. */
@@ -257,38 +252,14 @@ async function boot() {
     { transform: "rotate(1.4deg)", offset: 0.6 }, { transform: "rotate(-.8deg)", offset: 0.76 },
     { transform: "rotate(.3deg)", offset: 0.89 }, { transform: "rotate(0deg)", offset: 1 },
   ], 900);
-  function roll(node, from, to) {
-    // "?" and "next to nothing" are words: nothing to count up to.
-    if (!node || !to || calm.matches || from === to || document.hidden) return;
-    const began = performance.now();
-    const tick = (now) => {
-      if (!node.isConnected) return;
-      const t = Math.min(1, (now - began) / 520);
-      node.textContent = `about ${rollValue(from, to, t)}`;
-      if (t < 1) requestAnimationFrame(tick);
-    };
-    node.textContent = `about ${from}`;
-    requestAnimationFrame(tick);
-  }
-
   /* ---------- paint ---------- */
   let painted = false;
-  const MET = "gc-met", MACROS = "gc-macros", SEAT = "gc-seat";
+  const MET = "gc-met", SEAT = "gc-seat";
   const keep = {
     get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
     set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
   };
-  let open = keep.get(MACROS) === "1";
   let seat = keep.get(SEAT); // whose placemat is up; null is everybody
-  el.paper.classList.toggle("gc-open", open);
-  el.paper.addEventListener("click", (e) => {
-    const more = e.target.closest(".gc-more");
-    if (!more) return;
-    open = !open;
-    keep.set(MACROS, open ? "1" : null);
-    el.paper.classList.toggle("gc-open", open);
-    more.setAttribute("aria-expanded", String(open));
-  });
   function apply(next, mood) {
     stopSample();
     const prev = state;
@@ -299,7 +270,7 @@ async function boot() {
     if (seat && (elsewhere || !names.includes(seat))) sit(null);
     paintMats();
     const model = checkModel(next, prev, seat);
-    el.paper.innerHTML = checkHTML(model, { open });
+    el.paper.innerHTML = checkHTML(model);
     const dinnerChanged = JSON.stringify(prev?.dinner) !== JSON.stringify(next.dinner);
     if (dinnerChanged) el.rail.innerHTML = dinnerHTML(next.dinner, painted ? (prev?.dinner ?? undefined) : null);
     if (dinnerChanged) tellAllergy(el.rail);
@@ -315,13 +286,6 @@ async function boot() {
 
     const changed = model.rows.find((r) => r.fresh || r.redone);
     const line = (id) => el.paper.querySelector(`[data-id="${CSS.escape(String(id))}"]`);
-    if (painted) {
-      for (const r of model.rows.filter((r) => r.fresh || r.redone)) {
-        const was = prev?.check.lines.find((l) => l.id === r.id);
-        roll(line(r.id)?.querySelector(".gc-num b"), was?.kcal ?? 0, r.kcal);
-      }
-      if (prev) roll(el.paper.querySelector(".gc-total b"), checkModel(prev, null, seat).totals.kcal, model.totals.kcal);
-    }
     if (changed) {
       if (changed.fresh) feed();
       if (changed.redone) play("patch", "write");
@@ -382,7 +346,7 @@ async function boot() {
     if (!tab) return;
     sit(tab.dataset.seat);
     paintMats();
-    el.paper.innerHTML = checkHTML(checkModel(state, state, seat), { open });
+    el.paper.innerHTML = checkHTML(checkModel(state, state, seat));
   });
 
   /* ---------- first laugh: he is already at work, then slides you a blank one ---------- */
@@ -397,7 +361,7 @@ async function boot() {
   function startSample() {
     el.paper.innerHTML = checkHTML(SAMPLE);
     el.paper.classList.add("gc-sample");
-    show("Waterfront table. About 250.");
+    show("Waterfront table. Very exclusive.");
     billy.act("write");
     sample = setTimeout(endSample, SAMPLE_MS);
   }
@@ -406,7 +370,7 @@ async function boot() {
     // The sample leaves as a copy, so the real check is there for a finger straight away.
     const gone = el.paper.cloneNode(true);
     stopSample();
-    el.paper.innerHTML = checkHTML(checkModel(state, state, seat), { open });
+    el.paper.innerHTML = checkHTML(checkModel(state, state, seat));
     keep.set(MET, "1");
     showSign();
     if (!calm.matches && el.paper.animate) {

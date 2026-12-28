@@ -17,51 +17,52 @@ export function checkModel(state, prev, seat = null) {
       ...l,
       who: many && !mine ? l.who : "",
       fresh: !!before && !old,
-      redone: !!old && old.kcal !== l.kcal,
+      redone: !!old && (old.what !== l.what || old.rev !== l.rev),
     };
   });
-  if (!mine) return { rows, totals: state.check.totals };
-  const totals = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
-  for (const l of lines) for (const k of Object.keys(totals)) totals[k] += l[k] ?? 0;
-  return { rows, totals, seat: mine };
+  // The tally, the word for the day and what is missing are the customer's own, on nobody else's placemat.
+  const own = !mine || mine === state.profile?.name;
+  const tally = (own && state.tally) || null;
+  const drawn = !!prev && !!tally && tally.strokes > (prev.tally?.strokes ?? 0);
+  return { rows, tally, drawn, missing: (own && state.missing) || null, ...(mine ? { seat: mine } : {}) };
 }
 
-const macros = (o) => [["Protein", o.protein], ["Carbs", o.carbs], ["Fat", o.fat]];
-const spans = (list) => list.map(([name, g]) => `<span class="gc-g">${name} ${esc(g)}g</span>`).join("");
-// A line leaves a macro of nothing off; the foot shows all three, or none when there is nothing at all.
-const grams = (o) => spans(macros(o).filter(([, g]) => g > 0));
-const footGrams = (o) => (macros(o).some(([, g]) => g > 0) ? spans(macros(o)) : "");
+/** Pencil strokes, one for each time they fed themselves, the fifth struck across the four. */
+function strokesHTML(n, drawn) {
+  const groups = [];
+  for (let i = 0; i < n; i += 5) {
+    const marks = Array.from({ length: Math.min(5, n - i) }, (_, k) => {
+      const cls = [k === 4 && "gc-slash", drawn && i + k === n - 1 && "gc-new"].filter(Boolean).join(" ");
+      return `<i${cls ? ` class="${cls}"` : ""}></i>`;
+    });
+    groups.push(`<span class="gc-five">${marks.join("")}</span>`);
+  }
+  return `<span class="gc-strokes" role="img" aria-label="Fed ${n} ${n === 1 ? "time" : "times"} today">${groups.join("")}</span>`;
+}
 
-export const amount = (kcal) =>
-  kcal == null ? "?" : kcal === 0 ? "next to nothing" : `about ${esc(kcal)}`;
+function tallyHTML(model) {
+  const t = model.tally;
+  const missing = model.missing ? `<p class="gc-missing">Missin': ${esc(model.missing)}</p>` : "";
+  if (!t || (!t.strokes && !t.word)) return missing;
+  return `<div class="gc-tally">${t.strokes ? strokesHTML(t.strokes, model.drawn) : ""}${t.word ? `<b class="gc-word">${esc(t.word)}</b>` : ""}</div>${missing}`;
+}
 
 function rowHTML(r) {
-  const was = !r.was ? "" : `<s class="gc-was"><span>${esc(r.was)}</span></s>`;
+  const was = !r.wasWhat ? "" : `<s class="gc-was">${esc(r.wasWhat)}</s> `;
   const cls = ["gc-line", r.fresh && "gc-fresh", r.redone && "gc-redone"].filter(Boolean).join(" ");
   return `<li class="${cls}" data-id="${esc(r.id)}" tabindex="0" role="button" aria-haspopup="dialog">
-<div class="gc-item"><span class="gc-what">${esc(r.what)}</span><span class="gc-num">${was}<b${r.kcal == null ? ' title="No number yet" aria-label="no number yet"' : ""}>${amount(r.kcal)}</b></span></div>
-<div class="gc-sub"><time>${esc(r.at)}</time>${r.who ? `<span>${esc(r.who)}</span>` : ""}${r.table ? `<span class="gc-place">${esc(r.table)}</span>` : ""}${grams(r)}</div>
+<div class="gc-item">${was}<span class="gc-what">${esc(r.what)}</span></div>
+<div class="gc-sub"><time>${esc(r.at)}</time>${r.who ? `<span>${esc(r.who)}</span>` : ""}${r.table ? `<span class="gc-place">${esc(r.table)}</span>` : ""}</div>
 </li>`;
 }
 
-export function checkHTML(model, { open = false } = {}) {
-  const head = `<header class="gc-head"><h2>Guest check</h2><span>calories are rough</span></header>`;
+export function checkHTML(model) {
+  const head = `<header class="gc-head"><h2>Guest check</h2></header>`;
   const foot = `<p class="gc-due">Amount due: somebody set the table</p>`;
   if (!model.rows.length)
-    return `${head}<p class="gc-empty">${model.seat ? `Nothing on ${esc(model.seat)}'s check.` : "Nothing on the check."} Say what you're about to eat.</p>${foot}`;
-  const t = model.totals;
-  // With a "?" on the check the total is only part of it, and says so.
-  const unknown = model.rows.filter((r) => r.kcal == null).length;
-  const sum = unknown === model.rows.length ? "?" : amount(t.kcal);
-  const soFar = unknown && sum !== "?" ? "So far, without the\u00a0?" : "So far";
-  // Protein, carbs and fat wait behind a tap on the total; the rough number is always up.
-  const grams = footGrams(t);
-  const row = `<span class="gc-item"><span>${soFar}</span><b>${sum}</b></span>`;
-  const total = grams
-    ? `<button type="button" class="gc-total gc-more" aria-expanded="${open}">${row}<span class="gc-sub">${grams}</span><span class="gc-hint">Protein, carbs, fat</span></button>`
-    : `<div class="gc-total">${row}</div>`;
+    return `${head}<p class="gc-empty">${model.seat ? `Nothing on ${esc(model.seat)}'s check.` : "Nothing on the check."} Say what you're about to eat.</p>${tallyHTML(model)}${foot}`;
   return `${head}<ol class="gc-lines">${model.rows.map(rowHTML).join("")}</ol>
-${total}${foot}`;
+${tallyHTML(model)}${foot}`;
 }
 
 /** A placemat tab per person, only when more than one is at the table. Names only: nobody is compared. */
@@ -74,8 +75,8 @@ export function placematsHTML(people, seat) {
 
 /** The check he is already writing when a stranger walks in. Nobody's: it never reaches the server. */
 export const SAMPLE = {
-  rows: [{ id: "sample", at: "", who: "", what: "Cereal over the sink", kcal: 250, was: null, protein: 0, carbs: 0, fat: 0 }],
-  totals: { kcal: 250, protein: 0, carbs: 0, fat: 0 },
+  rows: [{ id: "sample", at: "", who: "", what: "Cereal over the sink" }],
+  tally: { strokes: 1, word: "Somethin' in the tank" }, drawn: false, missing: null,
 };
 
 const day = (date) => {
@@ -86,12 +87,11 @@ const day = (date) => {
 
 /** A tapped line: half, double, other words, who ate it, off the check. */
 export function lineSheetHTML(line, people = []) {
-  const off = line.kcal == null ? " disabled" : "";
+  const off = line.unknown ? " disabled" : "";
   const who = people.length < 2 ? "" : `<p class="gc-label">Who ate it</p><div class="gc-row">${people.map((n) =>
     `<button type="button" data-who="${esc(n)}" aria-pressed="${n === line.who}">${esc(n)}</button>`).join("")}</div>`;
-  const how = line.counted && line.kcal != null ? `<p class="gc-counted">${esc(line.counted)}</p>` : "";
-  return `<h2 id="gc-sheet-title">${esc(line.what)} <span>${amount(line.kcal)}</span></h2>
-${how}<div class="gc-row"><button type="button" data-factor="0.5"${off}>Half</button><button type="button" data-factor="2"${off}>Double</button></div>
+  return `<h2 id="gc-sheet-title">${esc(line.what)}</h2>
+<div class="gc-row"><button type="button" data-factor="0.5"${off}>Half</button><button type="button" data-factor="2"${off}>Double</button></div>
 <form class="gc-words" autocomplete="off"><input name="words" type="text" maxlength="200" enterkeyhint="done" aria-label="Change the words" value="${esc(line.what)}"><button type="submit">Change</button></form>
 ${who}<button type="button" class="gc-off-check" data-do="remove">Take it off</button>
 <button type="button" data-do="close">Close</button>`;
@@ -100,7 +100,7 @@ ${who}<button type="button" class="gc-off-check" data-do="remove">Take it off</b
 /** Yesterday's carbon copy: every line ticked, untick what's different. */
 export function copySheetHTML(yesterday) {
   const rows = (yesterday?.lines ?? []).map((l) => `<li><label class="gc-tick">
-<input type="checkbox" value="${esc(l.id)}" checked><span>${esc(l.what)}</span><b>${amount(l.kcal)}</b></label></li>`).join("");
+<input type="checkbox" value="${esc(l.id)}" checked><span>${esc(l.what)}</span></label></li>`).join("");
   return `<h2 id="gc-sheet-title">Yesterday's copy</h2><ul class="gc-ticks">${rows}</ul>
 <button type="button" class="gc-big" data-do="copy">Copy it</button>
 <button type="button" class="gc-shut-sheet" data-do="close">Close</button>`;
@@ -122,7 +122,7 @@ export function chestHTML(chest) {
   const days = chest?.days ?? [];
   if (!days.length) return "";
   const card = (d, i) => `<li class="gc-old" style="--i:${Math.min(i, 6)}"><h3>${esc(day(d.date))}</h3><ul>${(d.lines ?? [])
-    .map((l) => `<li><span>${esc(l.what)}</span><b>${amount(l.kcal)}</b></li>`).join("")}</ul></li>`;
+    .map((l) => `<li><span>${esc(l.what)}</span></li>`).join("")}</ul></li>`;
   return `<div class="gc-trunk" aria-hidden="true"><i></i><b></b></div>
 <h2 id="gc-chest-title">He kept them.</h2><p>Every check you ever had.</p>
 <ol class="gc-fan">${days.map(card).join("")}</ol>

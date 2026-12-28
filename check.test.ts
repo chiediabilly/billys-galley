@@ -17,15 +17,12 @@ describe("the check", () => {
     const m = checkModel(state([line(), line({ id: 2 })]), state([line()]));
     expect(m.rows.map((r) => r.fresh)).toEqual([false, true]);
   });
-  test("a correction keeps the old number, crossed out, and re-pencils once", () => {
-    const after = state([line({ kcal: 100, was: 150 })]);
+  test("a correction keeps the old words, struck, and re-pencils once", () => {
+    const after = state([line({ what: "one egg", wasWhat: "Two eggs", rev: 1 })]);
     const m = checkModel(after, state([line()]));
-    expect(m.rows[0]).toMatchObject({ was: 150, kcal: 100, redone: true, fresh: false });
+    expect(m.rows[0]).toMatchObject({ redone: true, fresh: false });
     expect(checkModel(after, after).rows[0].redone).toBe(false);
-    const html = checkHTML(m);
-    expect(html).toContain("<s ");
-    expect(html).toContain("150");
-    expect(html).toContain("about 100");
+    expect(checkHTML(m)).toContain('<s class="gc-was">Two eggs</s>');
   });
   test("who is shown only when more than one eats here", () => {
     expect(checkModel(state([line()]), null).rows[0].who).toBe("");
@@ -33,15 +30,27 @@ describe("the check", () => {
     two.profile.table.push({ name: "Kit", kind: "kid", nevers: [] });
     expect(checkModel(two, null).rows[0].who).toBe("Sam");
   });
-  test("macros sit at the foot with the sign-off", () => {
-    const html = checkHTML(checkModel(state([line()]), null));
-    for (const s of ["Protein", "Carbs", "Fat", "about 150", "Amount due: somebody set the table"]) expect(html).toContain(s);
-    expect(html).not.toMatch(/left today|target|goal/i);
+  test("strokes, the word and the one missing thing sit at the foot, and no figure", () => {
+    const html = checkHTML(checkModel(state([line()], { tally: { strokes: 6, word: "Fed" }, missing: "an apple" }), null));
+    expect(html.match(/<i[ >]/g)).toHaveLength(6);
+    expect(html).toContain('class="gc-slash"');
+    for (const s of ["Fed", "Missin': an apple", "Amount due: somebody set the table"]) expect(html).toContain(s);
+    expect(html).not.toMatch(/about \d|calor|protein|carbs|left today|target|goal/i);
   });
-  test("an empty check says what to do and shows no totals", () => {
-    const html = checkHTML(checkModel(state(), null));
-    expect(html).toContain("Say what you're about to eat");
-    expect(html).not.toContain("Protein");
+  test("a new stroke is drawn in, an old one is not", () => {
+    const one = state([line()], { tally: { strokes: 1, word: "Fed" } });
+    const two = state([line()], { tally: { strokes: 2, word: "Fed" } });
+    expect(checkHTML(checkModel(two, one))).toContain("gc-new");
+    expect(checkHTML(checkModel(two, two))).not.toContain("gc-new");
+  });
+  test("somebody else's placemat carries no tally of yours", () => {
+    const s = state([line({ who: "Kit" })], { tally: { strokes: 1, word: "Fed" }, missing: "an egg" });
+    s.profile.table.push({ name: "Kit", kind: "kid", nevers: [] });
+    expect(checkHTML(checkModel(s, null, "Kit"))).not.toMatch(/gc-tally|Missin/);
+    expect(checkHTML(checkModel(s, null, "Sam"))).toContain("gc-tally");
+  });
+  test("an empty check says what to do", () => {
+    expect(checkHTML(checkModel(state(), null))).toContain("Say what you're about to eat");
   });
   test("nothing from the model becomes markup", () => {
     const html = checkHTML(checkModel(state([line({ what: '<img src=x onerror="a()">' })]), null));
@@ -83,16 +92,11 @@ describe("the counter", () => {
 });
 
 describe("the check and the door", () => {
-  test("protein, carbs and fat wait behind a button on the total; the number does not", () => {
-    const shut = checkHTML(checkModel(state([line()]), null));
-    expect(shut).toContain('aria-expanded="false"');
-    expect(shut).toContain("about 150");
-    expect(checkHTML(checkModel(state([line()]), null), { open: true })).toContain('aria-expanded="true"');
-  });
-  test("the sample is cereal over the sink, about 250, with nothing to open", () => {
+  test("the sample is cereal over the sink, one stroke, with nothing to open", () => {
     const html = checkHTML(SAMPLE);
     expect(html).toContain("Cereal over the sink");
-    expect(html).toContain("about 250");
+    expect(html).toContain("gc-strokes");
+    expect(html).not.toMatch(/about \d/);
     expect(html).not.toContain("<button");
   });
   test("the sample is for a stranger only", () => {

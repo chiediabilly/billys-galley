@@ -18,7 +18,9 @@ describe("he only asked about it", () => {
     ["here I am with a bowl of soup", "soup"],
   ] as const) {
     test(said, async () => {
-      const r = await table(asks).say(said);
+      const v = table(asks);
+      await v.say("just write it down");
+      const r = await v.say(said);
       expect(names(r)).toEqual([food]);
       expect(r.body.say).toContain("?");
     });

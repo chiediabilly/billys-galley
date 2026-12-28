@@ -20,8 +20,7 @@ describe("the numbers are the table's", () => {
     for (const reply of [answer({}), answer({ lines: [{ ...salami, kcal: 600 }] }), answer({ say: "Salame. 350 calories." })]) {
       const out = await table(reply).say("three slices of salame");
       expect(line(out)).toMatchObject({ what: "three slices of salame", kcal: 100, counted: "3 slices, about 30 g" });
-      expect(out.say).toContain("About 100.");
-      expect(out.say).not.toMatch(/350/);
+      expect(out.say).not.toMatch(/\d|calor/i);
     }
   });
 
@@ -48,14 +47,14 @@ describe("the numbers are the table's", () => {
     await t.say("three slices of salame");
     const out = (await t.v.post("/api/line", { id: 1, factor: 0.5 })).body;
     expect(line(out)).toMatchObject({ kcal: 50, was: 100, counted: "1.5 slices, about 15 g" });
-    expect(lineSheetHTML(line(out))).toContain("1.5 slices, about 15 g");
+    expect(lineSheetHTML(line(out))).not.toContain("about 15 g"); // grams are not shown
   });
 
   test("not in the table: no number, and no quiz", async () => {
     const out = await table(answer({ lines: [{ who: "you", what: "a zorblat", food: "zorblat", kcal: 500 }], say: "A zorblat. Bold." })).say("a zorblat");
     expect(line(out)).toMatchObject({ kcal: null });
     expect(line(out).counted).toBeUndefined();
-    expect(out.say).toStartWith("A zorblat. Bold.");
+    expect(out.say).toStartWith("A zorblat.");
     expect(out.say).not.toContain("?");
   });
 });

@@ -18,11 +18,11 @@ async function atFour(app = kitchen().app, profile: object = family) {
 const lines = (r: any) => r.body.state.check.lines;
 
 describe("claiming tonight's special", () => {
-  test("a line each for whoever is eating, with a rough number", async () => {
+  test("a line each for whoever is eating, and no number said", async () => {
     const v = await atFour();
     const r = await v.post("/api/claim", { who: ["Sam", "Robin"] });
     expect(lines(r).map((l: any) => [l.what, l.who, l.kcal])).toEqual([["Burgers", "Sam", 550], ["Burgers", "Robin", 550]]);
-    expect(r.body.say).toContain("550");
+    expect(r.body.say).not.toMatch(/\d|calor/i);
   });
 
   test("twice is once, and undo takes it back", async () => {

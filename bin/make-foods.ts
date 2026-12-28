@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Entry } from "../lib/foods";
 
 const NUTRIENTS = { kcal: "208", protein: "203", carbs: "205", fat: "204" } as const;
+const FIBER = "291"; // taken where the survey gives it; a food is never dropped for lacking it
 const UNITS: Record<string, string> = {
   slice: "slice", piece: "piece", tablespoon: "tbsp", teaspoon: "tsp", cup: "cup", glass: "glass", bowl: "bowl", plate: "plate",
   handful: "handful", serving: "serving",
@@ -42,6 +43,8 @@ export function makeFoods(survey: { SurveyFoods: any[] }): Entry[] {
     const per = Object.fromEntries(Object.entries(NUTRIENTS).map(([key, number]) =>
       [key, Number(food?.foodNutrients?.find((n: any) => String(n?.nutrient?.number) === number)?.amount)]));
     if (!full || !Object.values(per).every(Number.isFinite)) return [];
+    const fiber = Number(food?.foodNutrients?.find((n: any) => String(n?.nutrient?.number) === FIBER)?.amount);
+    if (Number.isFinite(fiber)) per.fiber = fiber;
     const name = full.replace(UNSPECIFIED, "").replace(/^[\s,]+|[\s,]+$/g, "");
     const generic = name !== full || !full.includes(",");
     // «cheese, cheddar» is also asked for as «cheddar cheese».

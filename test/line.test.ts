@@ -59,7 +59,7 @@ describe("a tap on a line", () => {
     expect(first(await v.post("/api/line", { id, text })).what).toBe(text);
   });
 
-  test("new words go to the real brain once, with one number said; half costs nothing", async () => {
+  test("new words go to the real brain once, with no number said; half costs nothing", async () => {
     const g = gateway({ chat: [eat({ say: "Bagel." }), eat({ lines: [{ who: "you", what: "toast of rye", kcal: 180, protein: 6, carbs: 30, fat: 2 }], say: "Rye, 415 calories." })] });
     const { v, id } = await bagel(kitchen({ env: g.env, fetch: g.fake }).app);
     const chats = () => g.calls.filter((c) => c.path.endsWith("/v1/messages")).length;
@@ -68,7 +68,7 @@ describe("a tap on a line", () => {
     const out = (await v.post("/api/line", { id, text: "rye toast" })).body;
     expect(chats()).toBe(2);
     expect([out.state.check.lines[0].what, out.state.check.lines[0].kcal]).toEqual(["rye toast", 200]);
-    expect(out.say.match(/\d+/g)).toEqual(["200"]);
+    expect(out.say).toBe(LINES.fixed);
   });
 
   test("new words that are trouble never reach the check", async () => {
@@ -85,12 +85,12 @@ describe("a tap on a line", () => {
   });
 
   test("the sheet: who ate it only at a table of more than one, no halving a «?»", () => {
-    const line = { id: 1, what: "<i>soup</i>", kcal: null, who: "Sam" };
+    const line = { id: 1, what: "<i>soup</i>", unknown: true, who: "Sam" };
     const alone = lineSheetHTML(line, ["Sam"]);
     expect(alone).not.toContain("Who ate it");
     expect(alone).toContain("&lt;i&gt;soup");
     expect(alone).toMatch(/data-factor="0.5" disabled/);
-    const two = lineSheetHTML({ ...line, kcal: 300 }, ["Sam", "Robin"]);
+    const two = lineSheetHTML({ ...line, unknown: false }, ["Sam", "Robin"]);
     expect(two).toContain('data-who="Robin"');
     expect(two).toMatch(/data-who="Sam" aria-pressed="true"/);
     expect(two).not.toContain("disabled");

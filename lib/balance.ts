@@ -1,0 +1,25 @@
+// What the day is short of, against an ordinary adult's day for this hour. Hidden: nothing here is ever shown.
+// EU reference intakes (Reg. 1169/2011 annex XIII): 2000 kcal, protein 50 g, carbs 260 g, fat 70 g. EFSA fiber: 25 g.
+import { dayGone, ownLines } from "./tally";
+import type { Line, Visit } from "./store";
+
+export type Nutrient = "protein" | "fiber" | "green" | "fat" | "carbs" | "energy";
+
+export const GREEN_FOOD = /\b(salad|vegetables?|veggies?|greens|spinach|broccoli|tomato(es)?|carrots?|peppers?|zucchini|cucumber|lettuce|kale|peas|avocado|apples?|bananas?|oranges?|pears?|peach(es)?|grapes|melon|fruit|berr(y|ies)|strawberr(y|ies)|blueberr(y|ies)|kiwis?|mandarins?|plums?|minestrone)\b/i;
+
+const green = (l: Line) =>
+  ["vegetables", "salad", "fruit"].includes(l.how?.kind ?? "")
+  || [l.what, l.how?.food ?? "", ...(l.how?.parts ?? []).map((p) => p.food), ...(l.how?.with ?? []).map((p) => p.food)].some((s) => GREEN_FOOD.test(s));
+
+export function balance(visit: Visit, minutes: number): { short: Nutrient[]; full: boolean } {
+  const lines = ownLines(visit);
+  const sum = (k: "kcal" | "protein" | "carbs" | "fat" | "fiber") => lines.reduce((n, l) => n + (l[k] ?? 0), 0);
+  const day = dayGone(minutes);
+  // In this order when two are as short as each other: what fills them first.
+  const have: [Nutrient, number][] = [
+    ["protein", sum("protein") / (50 * day)], ["energy", sum("kcal") / (2000 * day)],
+    ["green", lines.filter(green).length / 2], ["fiber", sum("fiber") / (25 * day)],
+    ["carbs", sum("carbs") / (260 * day)], ["fat", sum("fat") / (70 * day)],
+  ];
+  return { short: have.filter(([, got]) => got < 0.8).sort((a, b) => a[1] - b[1]).map(([n]) => n), full: sum("kcal") >= 2000 };
+}

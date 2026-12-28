@@ -59,10 +59,9 @@ describe("the check at a placemat", () => {
     check: { lines: [line(1, "Sam", 300), line(2, "Robin", 500), line(3, "Sam", null)], totals: { kcal: 800, protein: 30, carbs: 0, fat: 0 } },
   };
 
-  test("shows that person and their own total", () => {
+  test("shows that person and only their lines", () => {
     const model = checkModel(state, null, "Sam");
     expect(model.rows.map((r: any) => r.id)).toEqual([1, 3]);
-    expect(model.totals).toEqual({ kcal: 300, protein: 20, carbs: 0, fat: 0 });
     expect(checkModel(state, null, null).rows).toHaveLength(3);
     expect(checkModel(state, null, "Gone").rows).toHaveLength(3);
     expect(checkHTML(checkModel({ ...state, check: { lines: [], totals: {} } }, null, "Robin"))).toContain("Nothing on Robin's check");

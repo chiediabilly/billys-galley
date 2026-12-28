@@ -3,6 +3,7 @@ import { VARIANTS, isSafe, labelled, pick, unknownAllergies, words } from "./bil
 import { hadLunch } from "./nudge";
 import { balance, greenPlate, hasRecipe, matchRecipe, RECIPES, score, whyFor, type Recipe } from "./recipes";
 import { LEAN_NOTE, TONIGHT, goalOf, selfName, slowing } from "./goals";
+import { isEating } from "./tally";
 import type { Dinner, Mood, Nah, Visit } from "./store";
 
 const WAKING = [8 * 60, 22 * 60] as const;
@@ -166,7 +167,8 @@ export function seedMemory(visit: Visit) {
 
 // ---- when he speaks first ----
 function hungryFor(visit: Visit, minutes: number) {
-  const last = Math.max(WAKING[0], ...visit.lines.map((l) => minutesOf(l.at)));
+  // A black coffee is written down and nobody has eaten: the clock runs on.
+  const last = Math.max(WAKING[0], ...visit.lines.filter(isEating).map((l) => minutesOf(l.at)));
   return minutes - last >= (visit.profile?.checkAfterHours ?? 4) * 60;
 }
 

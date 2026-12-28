@@ -8,7 +8,7 @@ const AFTER_MS = 700; // a beat after the laugh
 export const NOTICE = "NOTICE FROM THE MANAGEMENT";
 export const INTRO = "Billy is a cartoon run by AI. He is not a doctor, a dietitian or a nurse. He once put a Band-Aid on a ham.";
 export const SERIOUS = [
-  "The numbers are guesses. Don't make medical decisions with them.",
+  "His count is a guess, kept out of sight. Don't make medical decisions with it.",
   "Allergies: he can get it wrong. Read the label, every time.",
   "If food or your health worries you, talk to a real person who went to school for it.",
 ];
@@ -18,7 +18,7 @@ export const ALLERGY_LINE = "He can get it wrong. Read the label, every time.";
 export const SMALL_PRINT = [
   "What you say or type is sent to AI services: ElevenLabs hears your voice and speaks his lines, Anthropic does the thinking.",
   "With it go your name and the names at your table, allergies and foods you never eat, today's check and his last few lines.",
-  "His numbers are rough: food tables from USDA FoodData Central (U.S.) and CREA (Italy), with our own names and portion sizes.",
+  "He keeps a rough count you never see: food tables from USDA FoodData Central (U.S.) and CREA (Italy), with our own names and portion sizes.",
   "This app does not store your recordings.",
   "If you turn on messages, the push service of your device (Apple, Google, Mozilla or Microsoft) carries them, sealed so it cannot read them. Its address for your device is kept until you turn them off, Wipe, or your counter is erased.",
   "No sign-up. A cookie with a random number keeps your counter yours.",

@@ -2,9 +2,9 @@
 // what the day is short of, and the recipe as it is shown. No figure here is ever said or shown.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { balance, type Nutrient } from "./balance";
 import { brokenRule, words, type Rule } from "./billy";
 import { openFoods, type Foods } from "./foods";
-import { selfName } from "./goals";
 import type { Dinner, Profile, Visit } from "./store";
 
 export type Ingredient = {
@@ -31,6 +31,8 @@ export const RECIPES: Recipe[] = file.recipes.map(({ use, ...r }) => ({
     return { ...item, g };
   }),
 }));
+
+export { balance, type Nutrient };
 
 // ---- which recipe a plate's name means ----
 const key = (name: string) => words(name).filter((w) => !["a", "an", "the", "some"].includes(w)).join(" ");
@@ -96,25 +98,7 @@ export function figures(recipe: Recipe): Figures {
 const FIGURES = new Map<Recipe, Figures>();
 const figured = (r: Recipe) => FIGURES.get(r) ?? (FIGURES.set(r, figures(r)), FIGURES.get(r)!);
 
-// ---- what the day is short of ----
-// A stand-in for lib/balance.ts (piece Y), with its interface. EU reference intakes, EFSA fiber.
-export type Nutrient = "protein" | "fiber" | "green" | "fat" | "carbs" | "energy";
-const GREEN_FOOD = /\b(salad|vegetables?|veggies?|greens|spinach|broccoli|tomato(es)?|carrots?|peppers?|zucchini|apple|banana|orange|fruit|berr(y|ies)|beans?|lentils|peas|kale|lettuce|cucumber|avocado)\b/i;
-
-export function balance(visit: Visit, minutes: number): { short: Nutrient[]; full: boolean } {
-  const self = selfName(visit);
-  const lines = visit.lines.filter((l) => l.who === self || l.who === "you");
-  const sum = (k: "kcal" | "protein" | "carbs" | "fat") => lines.reduce((n, l) => n + (l[k] ?? 0), 0);
-  const day = Math.min(1, Math.max(0.3, (minutes - 7 * 60) / (13 * 60))); // how much of a day has gone by
-  const greens = lines.filter((l) => ["vegetables", "salad", "fruit"].includes(l.how?.kind ?? "") || GREEN_FOOD.test(l.what)).length;
-  const have: [Nutrient, number][] = [
-    ["green", greens / 2], ["fiber", greens / 3],
-    ["protein", sum("protein") / (50 * day)], ["energy", sum("kcal") / (2000 * day)],
-    ["carbs", sum("carbs") / (260 * day)], ["fat", sum("fat") / (70 * day)],
-  ];
-  return { short: have.filter(([, got]) => got < 0.8).sort((a, b) => a[1] - b[1]).map(([n]) => n), full: sum("kcal") >= 2000 };
-}
-
+// ---- what the day is short of: lib/balance.ts ----
 const supplies: Record<Nutrient, (f: Figures) => number> = {
   protein: (f) => f.protein / 35, fiber: (f) => (f.fiber ? f.fiber / 10 : (f.green + f.rough) / 300),
   green: (f) => f.green / 200, fat: (f) => f.fat / 30, carbs: (f) => f.carbs / 80, energy: (f) => f.kcal / 700,

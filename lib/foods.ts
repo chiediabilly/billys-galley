@@ -10,16 +10,16 @@ export type Kind = (typeof KINDS)[number];
 export type How = { food: string; amount: number | null; unit: string | null; size: Size | null; parts?: How[]; kind?: Kind; told?: true; with?: How[]; per?: boolean };
 export type Entry = {
   name: string; also?: string[];
-  per100: { kcal: number; protein: number; carbs: number; fat: number };
+  per100: { kcal: number; protein: number; carbs: number; fat: number; fiber?: number };
   portions: Record<string, number>; // grams in one of them
   house?: true; dish?: boolean; kind?: string;
 };
 // Our own layer over the survey: the names people say, the portions they mean, the numbers from the survey or a named source.
 export type HouseEntry = { name: string; also?: string[]; usda?: string; per100?: Entry["per100"]; source?: string; portions: Record<string, number>; dish?: boolean; kind?: string };
 export type House = { foods: HouseEntry[]; kinds: Record<string, HouseEntry> };
-export type Count = { kcal: number; protein: number; carbs: number; fat: number; counted: string };
+export type Count = { kcal: number; protein: number; carbs: number; fat: number; fiber: number; counted: string };
 
-const MOST_PARTS = 6;
+export const MOST_PARTS = 6;
 const MOST_GRAMS = 5000;
 const SIZES: Record<Size, number> = { small: 0.7, normal: 1, large: 1.4 };
 // Grams in a slice of something known only by its kind.
@@ -231,7 +231,9 @@ export function openFoods(table: Entry[], house?: House) {
   function count(how: How): Count | null {
     // A set dish is counted as itself: the same words give the same number, whatever parts the model made of it.
     const set = !how.told && !!lookup(words(plain(how.food)))?.dish;
-    let pieces = !set && how.parts?.length ? how.parts.slice(0, MOST_PARTS).map((p) => ({ name: p.food, got: one(p) })) : null;
+    // More than he can count is never cut down to what he can.
+    if (!set && (how.parts?.length ?? 0) > MOST_PARTS) return null;
+    let pieces = !set && how.parts?.length ? how.parts.map((p) => ({ name: p.food, got: one(p) })) : null;
     let times = 1;
     if (pieces?.every((p) => p.got)) times = (how.amount ?? 1) * SIZES[how.size ?? "normal"];
     else pieces = null; // never the known half of a dish: the dish itself, or nothing
@@ -241,12 +243,12 @@ export function openFoods(table: Entry[], house?: House) {
       if (!got) return null;
       list.push({ name: how.food, ...got });
     }
-    const sum = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
+    const sum = { kcal: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 };
     let grams = 0;
     for (const item of list) {
       const g = item.grams * times;
       grams += g;
-      for (const k of ["kcal", "protein", "carbs", "fat"] as const) sum[k] += (item.entry.per100[k] * g) / 100;
+      for (const k of ["kcal", "protein", "carbs", "fat", "fiber"] as const) sum[k] += ((item.entry.per100[k] ?? 0) * g) / 100;
     }
     // What was put in or on it, weighed on its own and on the same line.
     const main = how.unit && Object.hasOwn(WEIGHTS, unitOf(how.unit) ?? "") ? 1 : how.amount ?? 1;
@@ -257,7 +259,7 @@ export function openFoods(table: Entry[], house?: House) {
       const g = got.grams * (extra.per ? main : Math.min(main, 1));
       grams += g;
       extras.push(`${extra.food} ${Math.round(g)} g`);
-      for (const k of ["kcal", "protein", "carbs", "fat"] as const) sum[k] += (got.entry.per100[k] * g) / 100;
+      for (const k of ["kcal", "protein", "carbs", "fat", "fiber"] as const) sum[k] += ((got.entry.per100[k] ?? 0) * g) / 100;
     }
     if (!(grams <= MOST_GRAMS)) return null;
     const measures = pieces ? list.map((i) => `${i.name} ${i.measure || `${Math.round(i.grams)} g`}`).join(", ") : list[0]!.measure;

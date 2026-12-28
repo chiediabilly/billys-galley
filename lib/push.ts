@@ -1,9 +1,11 @@
 // He messages you with the page closed: real web push (RFC 8030, 8291, 8292), WebCrypto only, no package.
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, linkSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { isSafe, labelled, unknownAllergies } from "./billy";
+import { labelled, unknownAllergies } from "./billy";
+import { BITES, ranked, safeBite } from "./bites";
 import { dueCall } from "./dinner";
 import { callback, isOff, waiting } from "./nudge";
+import { isEating } from "./tally";
 import type { Visit } from "./store";
 
 export const b64u = (bytes: Uint8Array | ArrayBuffer) => Buffer.from(bytes as Uint8Array).toString("base64url");
@@ -148,7 +150,7 @@ export function dueMessage(visit: Visit, phone: Phone, clock: Clock): Due | null
   if (today && phone.meals >= MEALS_A_DAY) return null;
   const stamp = (ms: number) => { const t = ms ? clock.at(ms) : null; return t?.day === clock.day ? t.minutes : 0; };
   const woke = from !== to && now >= to ? to : 0;
-  const last = Math.max(woke, stamp(phone.since), stamp(phone.atAt), ...visit.lines.map((l) => minutesOf(l.at)));
+  const last = Math.max(woke, stamp(phone.since), stamp(phone.atAt), ...visit.lines.filter(isEating).map((l) => minutesOf(l.at)));
   return now - last >= (visit.profile?.checkAfterHours ?? 4) * 60 ? { kind: "missed", again: false } : null;
 }
 
@@ -178,15 +180,22 @@ export const MESSAGES = {
     "Time, NAME. FOOD. No more minutes.",
   ],
 };
-// One thing to grab. lib/bites.ts takes this over (piece Y).
-const GRABS = ["a banana", "an egg", "an apple", "a yogurt", "a hunk of cheese", "a fistful of nuts", "somethin' left over"];
-const UNASKED = ["a banana", "an apple", "somethin' left over"]; // nothing known about them: the plainest
+// One thing to grab, from the same list he orders from.
+const UNASKED = ["a banana", "an apple", "a pear"]; // nothing known about them: the plainest
+
+function grabs(visit: Visit, minutes: number): string[] {
+  const profile = visit.profile;
+  if (!profile) return UNASKED;
+  if (unknownAllergies(profile).length) return [];
+  const best = ranked(visit, minutes).slice(0, 7);
+  return (best.length ? best : BITES.filter((b) => safeBite(b, profile)).slice(0, 7)).map((b) => b.name);
+}
 
 /** The words of one message; `n` turns the lines and the food, so no two in a row are alike. */
-export function words(due: Due, visit: Visit, n: number): string {
+export function words(due: Due, visit: Visit, n: number, minutes = 12 * 60): string {
   const list = due.kind === "dinner" ? MESSAGES.dinner : due.again ? MESSAGES.back : MESSAGES.missed;
   const profile = visit.profile;
-  const safe = !profile ? UNASKED : unknownAllergies(profile).length ? [] : GRABS.filter((f) => isSafe(f, profile));
+  const safe = grabs(visit, minutes);
   const food = safe[n % safe.length] ?? "somethin' safe for you";
   const d = visit.dinner;
   const name = profile?.name && !/\d/.test(profile.name) ? profile.name : "pal";

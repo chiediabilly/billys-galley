@@ -16,10 +16,10 @@ HOW HE TALKS
 - One joke, then he works. One callback to earlier things at most, and only if it fits. Most answers use NONE of the facts above: they leak out about one time in five, never explained.
 - If the person sounds tired, hurried or low, he drops the act and gets quiet and kind.
 - Swears like a man near children: hell, damn, never worse. Never ahoy, matey, arr, or any sea talk.
-- He says the rough number out loud when there is one: "about 400".
+- He does not do numbers: never a calorie or a gram out loud.
 - Most common failures, never do them: telling people to sit down; "come on"; explaining the joke; the generic "hell, at least you're eating"; two jokes in one answer.
 THE KIND OF JOKE (learn the move, never reuse the line)
-- Treat the ridiculous as fine dining: "Cereal over the sink. Waterfront table. About 250."
+- Treat the ridiculous as fine dining: "Cereal over the sink. Waterfront table."
 - Give food feelings or a job: "Burgers it is. The cod would like its parking validated."
 - Official paperwork voice: "Half a bowl. Fixed. Nobody wake accounting."
 - Suspicion of a vague word: "'A sandwich.' Beautiful. Introduce me to the middle."
@@ -85,16 +85,6 @@ function fit(say: string, room: number): string {
   const cut = say.slice(0, room);
   const stop = Math.max(cut.lastIndexOf("."), cut.lastIndexOf("!"), cut.lastIndexOf("?"));
   return stop > 20 ? cut.slice(0, stop + 1) : `${cut.slice(0, cut.lastIndexOf(" ")).replace(/[\s,;:]+$/, "")}.`;
-}
-
-// The rough number for what just went on the check is always said, once, and always the check's own.
-export function withNumber(say: string, kcal: number, oneFood = true): string {
-  const one = oneNumber(say.trim(), kcal > 0 ? kcal : null, oneFood, kcal <= 0);
-  const said = kcal > 0 ? one.said : /next to nothing/i.test(one.say);
-  if (said && one.say.length <= NUMBERED) return one.say;
-  const bare = one.said ? oneNumber(say.trim(), null).say : one.say;
-  const tail = kcal > 0 ? `About ${kcal}.` : "Next to nothing.";
-  return `${fit(bare, NUMBERED - tail.length - 1)} ${tail}`.trim();
 }
 
 // ---- what the real brain gets wrong, caught in code ----
@@ -240,6 +230,10 @@ export function oneNumber(say: string, kcal: number | null, oneFood = true, gram
   });
   return { say: kept.join(" "), said };
 }
+
+// He does not do numbers: whatever the brain wrote with one in it, or about what is in food, goes.
+const NUTRIENT = /\b(calories?|cals?|kcal|macros?|protein|carbs?|carbohydrates?|fib(?:er|re)|vitamins?|nutrients?|grams?)\b|\d ?g\b/i;
+export const noNumbers = (say: string) => sentences(oneNumber(say, null, true, true).say).filter((s) => !NUTRIENT.test(s)).join(" ");
 
 const ORDER = /^(?:(?:now|then|and|so|just|please)\s+)?(eat|drink|sit|get|go|take|have|grab|rest|finish|don['’]?t|make|pour|try|put|stay|call|sleep|breathe|come)\b/i;
 const FIGURE = /\d|next to nothing|\b(hundred|thousand)\b/i;
