@@ -44,6 +44,7 @@ export type Visit = {
   judge?: { beat: number; by: string };
   nudge?: Nudge;
   bites?: string[]; // the last things he told them to eat
+  picked?: { day: string; names: string[] }; // all of today's
   offer?: { day: string; name: string; turn: number; refused: string[] }; // the one on the check now
   profile: Profile | null;
   day: string;

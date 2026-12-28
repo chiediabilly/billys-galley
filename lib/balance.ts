@@ -11,7 +11,7 @@ const green = (l: Line) =>
   ["vegetables", "salad", "fruit"].includes(l.how?.kind ?? "")
   || [l.what, l.how?.food ?? "", ...(l.how?.parts ?? []).map((p) => p.food), ...(l.how?.with ?? []).map((p) => p.food)].some((s) => GREEN_FOOD.test(s));
 
-export function balance(visit: Visit, minutes: number): { short: Nutrient[]; full: boolean } {
+export function balance(visit: Visit, minutes: number): { short: Nutrient[]; full: boolean; empty?: boolean; low?: boolean } {
   const lines = ownLines(visit);
   const sum = (k: "kcal" | "protein" | "carbs" | "fat" | "fiber") => lines.reduce((n, l) => n + (l[k] ?? 0), 0);
   const day = dayGone(minutes);
@@ -21,5 +21,11 @@ export function balance(visit: Visit, minutes: number): { short: Nutrient[]; ful
     ["green", lines.filter(green).length / 2], ["fiber", sum("fiber") / (25 * day)],
     ["carbs", sum("carbs") / (260 * day)], ["fat", sum("fat") / (70 * day)],
   ];
-  return { short: have.filter(([, got]) => got < 0.8).sort((a, b) => a[1] - b[1]).map(([n]) => n), full: sum("kcal") >= 2000 };
+  const short = have.filter(([, got]) => got < 0.8).sort((a, b) => a[1] - b[1]).map(([n]) => n);
+  const full = sum("kcal") >= 2000;
+  // Running empty: protein and something to run on come before anything green.
+  const low = sum("kcal") < 2000 * day * 0.35; // on fumes, as the tally says it: dinner has to be a real one
+  if (sum("kcal") >= 2000 * day * 0.3) return { short, full, ...(low ? { low } : {}) };
+  const first = (["protein", "energy"] as const).filter((n) => short.includes(n));
+  return { short: [...first, ...short.filter((n) => n !== "protein" && n !== "energy")], full, ...(low ? { low } : {}), empty: true };
 }
