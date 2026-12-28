@@ -61,6 +61,14 @@ const MOST = { people: 12, rules: 60, ruleChars: 3000, plates: 40, things: 12 };
 const NO_RECIPE = "No recipe of mine for that one. Say nah and name another.";
 const USUAL = /^(?:(?:oh|um|uh|hey|billy|just|gimme|give me|i'?ll (?:have|take)|i'?m (?:having|eating)|i had)[\s,]+)*(?:(?:the )?same(?: thing)? (?:as )?(?:i (?:had|ate) )?yesterday|yesterday'?s again|(?:the|my) usual)(?:[\s,]+(?:please|billy|again|today))*[.!]*$/i;
 
+// How long a voice waits to be fetched, and how many may wait at once.
+const TICKET_MS = 2 * 60_000;
+const MOST_TICKETS = 500;
+
+// What the phone says it waited: which button, to the words, then to the sound. Anything else is dropped.
+const TOOK = /^(type|hold|fridge|fridge-asked),(\d{1,9}),(\d{0,9})$/;
+const LONGEST_MS = 600_000;
+
 // The recorder stops itself under 15 s; a second of slack for a slow one.
 const TOO_LONG = MAX_SECONDS + 1;
 
@@ -869,23 +877,23 @@ export function createApp(options: Options = {}) {
   const remember = (visit: Visit, say: string) => { visit.said = [...visit.said, say].slice(-6); };
 
   // ---- routes ----
-  async function readTalk(req: Request): Promise<({ text: string } | { audio: File }) & { who?: unknown }> {
+  async function readTalk(req: Request): Promise<({ text: string } | { audio: File }) & { who?: unknown; fridge?: boolean }> {
     if (Number(req.headers.get("content-length") ?? 0) > MAX_BYTES + 100_000) throw new Refusal(413, "too big", LINES.tooBig);
     if (req.headers.get("content-type")?.includes("multipart/form-data")) {
       const form = await req.formData().catch(() => null);
       const audio = form?.get("audio");
       if (!(audio instanceof File) || !audio.size) throw new Refusal(400, "no audio", LINES.empty);
       if (audio.size > MAX_BYTES) throw new Refusal(413, "too big", LINES.tooBig);
-      return { audio, who: form?.get("who") };
+      return { audio, who: form?.get("who"), fridge: form?.get("fridge") === "1" };
     }
-    const body = (await req.json().catch(() => null)) as { text?: unknown; who?: unknown } | null;
+    const body = (await req.json().catch(() => null)) as { text?: unknown; who?: unknown; fridge?: unknown } | null;
     const text = typeof body?.text === "string" ? whole(body.text.trim()) : "";
     if (!text) throw new Refusal(400, "nothing said", LINES.empty);
-    return { text, who: body?.who };
+    return { text, who: body?.who, fridge: body?.fridge === true };
   }
 
   // Ate already, Ten minutes, 86 Billy, and letting him back in: no brain, one fixed line.
-  async function nudged(id: string, what: Answered) {
+  async function nudged(id: string, what: Answered, apart = false) {
     const visit = load(id);
     const say = answerCall(what, visit, minutesNow(visit));
     if (say === null) return { say: "", speech: null, mood: visit.mood, state: stateOf(id, visit) };
@@ -895,9 +903,9 @@ export function createApp(options: Options = {}) {
     const mood: Mood = what === "off" ? "soft" : "taking";
     remember(visit, say);
     const out = reply(id, visit, say, mood, what === "ate" ? { ask: true } : {});
-    const mp3 = await speech(voiceLine(say, mood).spoken, "", id);
+    const voice = await voiced(apart, voiceLine(say, mood).spoken, "", id);
     still(id);
-    return { ...out, speech: mp3 };
+    return { ...out, ...voice };
   }
 
   async function nudge(req: Request, id: string) {
@@ -1085,7 +1093,7 @@ export function createApp(options: Options = {}) {
   }
 
   // Tonight's plate said as eaten: written from the recipe, with whatever else they named. No brain.
-  async function ateIt(id: string, heard: string, who: string) {
+  async function ateIt(id: string, heard: string, who: string, apart: boolean) {
     let visit = load(id);
     const ticket = visit.dinner;
     if (!ticket || judgeDinner(ticket, visit.profile).rule) return null;
@@ -1125,9 +1133,9 @@ export function createApp(options: Options = {}) {
     const { shown, spoken } = voiceLine(say, "taking");
     remember(visit, shown);
     const out = reply(id, visit, shown, "taking");
-    const mp3 = paid ? await speech(spoken, FIXED.has(shown) ? "" : id, id) : null;
+    const voice = paid ? await voiced(apart, spoken, FIXED.has(shown) ? "" : id, id) : { speech: null };
     still(id);
-    return { ...out, speech: mp3 };
+    return { ...out, ...voice };
   }
 
   // A real emergency: the one plain line, spoken plain, whatever the caps say. No model, nothing on the check.
@@ -1143,26 +1151,71 @@ export function createApp(options: Options = {}) {
     return { ...out, speech: mp3 };
   }
 
+  // ---- words before voice ----
+  // A ticket holds a voice already being bought. Its visitor's alone, and only for a little while.
+  const tickets = new Map<string, { id: string; at: number; mp3: Promise<string | null> }>();
+  async function voiced(apart: boolean, spoken: string, owner: string, id: string): Promise<{ speech: string | null; voice?: string }> {
+    if (!apart || !gateway?.speak) return { speech: await speech(spoken, owner, id) };
+    for (const [t, kept] of tickets) {
+      if (now() - kept.at <= TICKET_MS && tickets.size < MOST_TICKETS) break; // oldest first
+      tickets.delete(t);
+    }
+    const voice = crypto.randomUUID();
+    tickets.set(voice, { id, at: now(), mp3: speech(spoken, owner, id) }); // bought from now, not from when it is asked for
+    return { speech: null, voice };
+  }
+
+  async function ticketed(req: Request, id: string) {
+    const kept = tickets.get(new URL(req.url).searchParams.get("t") ?? "");
+    if (!kept || kept.id !== id || now() - kept.at > TICKET_MS) throw new Refusal(404, "no such voice", LINES.notHere);
+    const mp3 = await kept.mp3;
+    still(id);
+    return { speech: mp3 };
+  }
+
+  // The fridge line ahead of time, so the button can answer from the phone. No turn: nothing was said yet.
+  async function fridgeLine(id: string) {
+    const { shown, spoken } = voiceLine(LINES.whatsInThere, "taking");
+    const mp3 = await speech(spoken, "", id);
+    still(id);
+    return { say: shown, mood: "taking", speech: mp3 };
+  }
+
+  // The phone already said it: the fridge is opened as that turn would have, before their words are read.
+  function openFridge(id: string) {
+    const visit = load(id);
+    moveOn(visit);
+    visit.moves.asked = false;
+    Object.assign(visit, { fridge: true, mood: "taking", off: 0, turns: visit.turns + 1 });
+    remember(visit, LINES.whatsInThere);
+    store.save(id, visit);
+  }
+
   // One recording at a time each: the next waits its turn, and nothing is bought for it.
   const hearing = new Set<string>();
   async function talk(req: Request, id: string) {
     const input = await readTalk(req);
     still(id);
     answered(id);
-    if (!("audio" in input)) return turn(input, id);
+    const apart = req.headers.get("x-voice") === "apart";
+    const begin = () => {
+      if (input.fridge) openFridge(id);
+      return turn(input, id, apart);
+    };
+    if (!("audio" in input)) return begin();
     if (hearing.has(id)) {
       const visit = load(id);
       return { heard: "", say: LINES.busy, speech: null, mood: visit.mood, state: stateOf(id, visit) };
     }
     hearing.add(id);
     try {
-      return await turn(input, id);
+      return await begin();
     } finally {
       hearing.delete(id);
     }
   }
 
-  async function turn(input: Awaited<ReturnType<typeof readTalk>>, id: string) {
+  async function turn(input: Awaited<ReturnType<typeof readTalk>>, id: string, apart: boolean) {
     // Whose placemat was tapped before talking.
     const seat = typeof input.who === "string" && input.who ? input.who : null;
     if (seat && !people(load(id).profile).includes(seat)) throw new Refusal(400, "bad seat", LINES.badRequest);
@@ -1171,7 +1224,7 @@ export function createApp(options: Options = {}) {
     const recipeAsked = "text" in input ? fromRecipe(id, input.text) : null;
     if (recipeAsked) return recipeAsked;
     const typed = "text" in input ? answers(id, input.text) : null;
-    if (typed) return { heard: (input as { text: string }).text, ...(await nudged(id, typed)) };
+    if (typed) return { heard: (input as { text: string }).text, ...(await nudged(id, typed, apart)) };
     const typeIt = (say: string = LINES.typeIt) => {
       still(id);
       const visit = load(id);
@@ -1226,12 +1279,12 @@ export function createApp(options: Options = {}) {
         return { heard, ...out, speech: mp3 };
       }
     }
-    const eaten = inTrouble(heard) ? null : await ateIt(id, heard, seat ?? selfName(load(id)));
+    const eaten = inTrouble(heard) ? null : await ateIt(id, heard, seat ?? selfName(load(id)), apart);
     if (eaten) return { heard, ...eaten };
     const cooked = fromRecipe(id, heard);
     if (cooked) return cooked;
     const spokenAnswer = answers(id, heard);
-    if (spokenAnswer) return { heard, ...(await nudged(id, spokenAnswer)) };
+    if (spokenAnswer) return { heard, ...(await nudged(id, spokenAnswer, apart)) };
 
     // «Can't breathe, ate so much» is a joke about dinner: the kitchen is given the dinner.
     const said = dinnerTalk(heard, foods, load(id).profile);
@@ -1335,10 +1388,11 @@ export function createApp(options: Options = {}) {
     remember(visit, shown);
     store.save(id, visit);
     // Anything the brain wrote is theirs alone, and so is anything not word for word in the code.
-    const written = thinks && (!!cut || (answer !== null && answer !== napkins));
-    const mp3 = paid ? await speech(line.spoken, !!fixed || (!written && FIXED.has(shown)) ? "" : id, id) : null;
+    // The fridge's words are the code's own, never the brain's.
+    const written = thinks && (!!cut || (answer !== null && answer !== napkins && !cold));
+    const voice = paid ? await voiced(apart, line.spoken, !!fixed || (!written && FIXED.has(shown)) ? "" : id, id) : { speech: null };
     still(id);
-    return { heard, say: shown, speech: mp3, mood: result.mood, state: stateOf(id, visit) };
+    return { heard, say: shown, ...voice, mood: result.mood, state: stateOf(id, visit) };
   }
 
   // ---- the judges' 90 seconds, on its own seat ----
@@ -1538,6 +1592,8 @@ export function createApp(options: Options = {}) {
     if (route === "POST /api/judge" && store.load(id)?.judge) return guided(req, id);
     if (route === "GET /api/state") return counter(id, load(id));
     if (route === "POST /api/talk") return talk(req, id);
+    if (route === "GET /api/voice") return ticketed(req, id);
+    if (route === "GET /api/fridge") return fridgeLine(id);
     if (route === "POST /api/copy") return copy(req, id);
     if (route === "POST /api/undo") return undo(id);
     if (route === "POST /api/claim") return claim(req, id);
@@ -1612,6 +1668,8 @@ export function createApp(options: Options = {}) {
   const cookieOf = (req: Request, name: string) =>
     req.headers.get("cookie")?.match(new RegExp(`(?:^|;\\s*)${name}=([0-9a-f-]{36})`))?.[1];
 
+  const spent = new Map<string, number>(); // the last turn's time here, until the phone reports on it
+
   async function handle(req: Request): Promise<Response> {
     const url = new URL(req.url);
     if (!url.pathname.startsWith("/api/")) return file(url.pathname);
@@ -1638,6 +1696,15 @@ export function createApp(options: Options = {}) {
     }
     const zone = knownZone(req.headers.get("x-zone"));
     if (zone) rezone(id, zone);
+    // The phone's figures for its last turn, with what that turn took here. No words, no food.
+    const took = onSeat ? null : req.headers.get("x-took")?.match(TOOK);
+    if (took) {
+      const ms = (n: string) => (n ? Math.min(LONGEST_MS, Number(n)) : null);
+      const server = took[1] === "fridge" ? null : spent.get(own) ?? null; // the phone answered that one itself
+      spent.delete(own);
+      store.keepTiming(now(), own, took[1]!, ms(took[2]!), ms(took[3]!), server);
+    }
+    const began = performance.now();
     let response: Response;
     const ticket: { next?: string } = {};
     try {
@@ -1646,6 +1713,10 @@ export function createApp(options: Options = {}) {
       if (!(error instanceof Refusal)) console.error(error);
       const r = error instanceof Refusal ? error : new Refusal(502, "kitchen failed", LINES.broken);
       response = Response.json({ error: r.code, say: r.say }, { status: r.status });
+    }
+    if (!onSeat && req.method === "POST" && url.pathname === "/api/talk") {
+      if (spent.size >= MOST_TICKETS) spent.clear();
+      spent.set(own, Math.round(performance.now() - began));
     }
     // Sent every time, so the cookie lasts as long as the row does.
     const secure = url.protocol === "https:" || req.headers.get("x-forwarded-proto") === "https";

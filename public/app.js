@@ -10,6 +10,8 @@ const MIN_MS = 350;
 const SLIDE_PX = 80;
 const SAMPLE_MS = 3600;
 const AWAY_MS = 30000;
+const LATE_MS = 8000; // a voice this late gets a silent mouth instead
+const THINK_MS = 2100; // one round of his thinking move
 
 export function pickMime(supported) {
   return ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find(supported) ?? "";
@@ -149,19 +151,27 @@ async function boot() {
       billy.setMouth(Math.random() * 0.8);
     }, 110);
   }
+  let saying = 0; // a line still being decoded when something else happens is never started
   async function speak(text, speech) {
+    const mine = ++saying;
     el.ding.hidden = true;
-    if (!speech) return mime(text);
+    if (!speech) {
+      timed();
+      return mime(text);
+    }
     if (ctx && ctx.state !== "running")
       await Promise.race([ctx.resume().catch(() => {}), new Promise((done) => setTimeout(done, 250))]);
+    if (mine !== saying) return;
     // The browser will not play until a finger says so: the words are up, the bell plays them.
     if (!ctx || ctx.state !== "running") {
       el.ding.hidden = false;
+      timed();
       return mime(text);
     }
     try {
       const bytes = Uint8Array.from(atob(speech), (c) => c.charCodeAt(0));
       const buffer = await new Promise((ok, no) => ctx.decodeAudioData(bytes.buffer, ok, no)?.catch(() => {}));
+      if (mine !== saying) return;
       hush();
       const src = ctx.createBufferSource();
       const analyser = ctx.createAnalyser();
@@ -181,10 +191,68 @@ async function boot() {
       };
       src.onended = () => playing === p && hush();
       src.start();
+      timed(true);
       listen();
     } catch {
+      timed();
       mime(text);
     }
+  }
+
+  /* ---------- words first, then his voice ---------- */
+  let pondering = null; // the voice still on its way
+  let lines = 0; // which line is in the bubble
+  function stopPondering() {
+    if (!pondering) return;
+    clearInterval(pondering.loop);
+    clearTimeout(pondering.timer);
+    pondering = null;
+    billy.act("rest");
+  }
+  /** Something else is happening: nothing he was about to say may talk over it. */
+  function silence() {
+    saying++;
+    stopPondering();
+    hush();
+    timed();
+  }
+  function ponder(text, ticket) {
+    const mine = (pondering = { line: lines, late: false });
+    const think = () => billy.act("think", { still: true });
+    billy.setMouth(0);
+    think();
+    mine.loop = setInterval(think, THINK_MS);
+    mine.timer = setTimeout(() => {
+      stopPondering();
+      mine.late = true;
+      timed();
+      mime(text);
+    }, LATE_MS);
+    api(`/api/voice?t=${ticket}`).then((got) => got.speech, () => null).then((speech) => {
+      if (mine.line === lines) lastSpeech = speech; // still on screen: a tap on the bubble plays it
+      if (pondering !== mine) return;
+      stopPondering();
+      speak(text, speech);
+    });
+  }
+
+  /* ---------- how long he took ---------- */
+  let timing = null; // the turn under way
+  let report = ""; // the last one, sent along with the next request
+  /** The turn's figures are complete, or as complete as they will get. An unanswered turn is not one. */
+  function timed(sounded) {
+    if (timing?.words == null) return;
+    report = `${timing.kind},${timing.words},${sounded ? Math.round(performance.now() - timing.at) : ""}`;
+    timing = null;
+  }
+  function startClock(kind, from = performance.now()) {
+    timed();
+    timing = tour?.on ? null : { kind, from, words: null };
+  }
+  function wordsUp() {
+    if (!timing || timing.words != null) return;
+    timing.at = performance.now();
+    timing.words = Math.round(timing.at - timing.from);
   }
   /** Too long for its place: smaller type once, then the bubble scrolls. Billy's size never moves. */
   function fitSay() {
@@ -193,7 +261,10 @@ async function boot() {
     el.say.scrollTop = 0;
   }
   window.addEventListener("resize", fitSay);
-  function show(say, speech, heard) {
+  function show(say, speech, heard, ticket) {
+    saying++;
+    stopPondering();
+    lines++;
     el.heard.textContent = heard ? `You said: ${heard}` : "";
     el.say.textContent = say;
     fitSay();
@@ -201,11 +272,13 @@ async function boot() {
     void el.bubble.offsetWidth;
     el.bubble.classList.add("gc-pop");
     lastSpeech = speech || null;
-    speak(say, speech);
+    if (!ticket) return void speak(say, speech);
+    hush();
+    ponder(say, ticket);
   }
   const again = () => {
     unlock();
-    if (el.say.textContent) speak(el.say.textContent, lastSpeech);
+    if (!pondering && el.say.textContent) speak(el.say.textContent, lastSpeech);
   };
   el.bubble.addEventListener("click", again);
   el.ding.addEventListener("click", again);
@@ -413,8 +486,12 @@ async function boot() {
   /* ---------- server ---------- */
   // Every call says which time zone this is, so his clock is theirs before there is a profile.
   // The guided path has a seat of its own on the server: every call from it says so.
-  const zoned = (options = {}) => ({ ...options, headers: { ...options.headers, "x-zone": Intl.DateTimeFormat().resolvedOptions().timeZone || "",
-    ...(tour?.on ? { "x-seat": "judge" } : {}) } });
+  const zoned = (options = {}) => {
+    const took = report;
+    report = "";
+    return { ...options, headers: { ...options.headers, "x-zone": Intl.DateTimeFormat().resolvedOptions().timeZone || "",
+      ...(tour?.on ? { "x-seat": "judge" } : {}), ...(took ? { "x-took": took } : {}) } };
+  };
   // The first answer from the kitchen brings the cookie. A line sent before it waits, so it lands on the
   // same counter and the late answer cannot paint over it.
   let arrived;
@@ -446,7 +523,7 @@ async function boot() {
     if (busy) return false;
     dropOpen();
     setBusy(true);
-    hush();
+    silence();
     setMood("taking");
     play("think");
     try {
@@ -462,9 +539,12 @@ async function boot() {
   }
   async function talk(options, pending) {
     show(pending);
-    const out = await api("/api/talk", options);
+    // His voice is asked for apart, so the words do not wait for it. The tour keeps the old way.
+    const out = await api("/api/talk", tour.on ? options : { ...options, headers: { ...options.headers, "x-voice": "apart" } });
+    atDoor = false; // the kitchen knows now
     apply(out.state, out.mood);
-    show(out.say, out.speech, out.heard);
+    wordsUp();
+    show(out.say, out.speech, out.heard, out.voice);
     if (out.ask) askBack();
     if (out.open === "copy") openCopy();
     if (out.open === "recipe") openRecipe();
@@ -472,6 +552,7 @@ async function boot() {
     if (out.state.dinner && !out.state.profile) setTimeout(() => askAllergies(), 900);
   }
   function bellArrived(bell) {
+    atDoor = false;
     apply(bell.state, bell.mood);
     if (bell.quiet) return; // 86'd: the clock moved, he did not
     play("hat", "ring");
@@ -487,7 +568,7 @@ async function boot() {
     back?.focus?.({ preventScroll: true });
   }
   function openSheet(html, from) {
-    hush();
+    silence();
     dropOpen();
     back = from ?? null;
     el.card.innerHTML = html;
@@ -569,7 +650,10 @@ async function boot() {
   const store = { get: () => { try { return localStorage.getItem(DRAFT); } catch { return ""; } },
                   set: (v) => { try { localStorage.setItem(DRAFT, v); } catch {} } };
   el.input.value ||= store.get() || ""; // typed before this ran: left alone
-  el.input.addEventListener("input", () => store.set(el.input.value));
+  el.input.addEventListener("input", () => {
+    if (pondering) silence();
+    store.set(el.input.value);
+  });
   el.form.addEventListener("submit", async (e) => {
     e.preventDefault();
     unlock();
@@ -607,9 +691,34 @@ async function boot() {
   el.send.addEventListener("pointerdown", (e) => e.preventDefault());
 
   /** A line of words to him, typed or tapped. */
-  const tell = (text) => order(() =>
-    talk({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, ...(seat ? { who: seat } : {}) }) }, "Hang on..."));
-  el.fridge.addEventListener("click", () => { unlock(); tell("I'm at the fridge"); });
+  const tell = (text, kind = "type") => {
+    if (!busy) startClock(kind);
+    return order(() => talk({ method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text, ...(seat ? { who: seat } : {}), ...(atDoor && !tour.on ? { fridge: true } : {}) }) }, "Hang on..."));
+  };
+
+  /* ---------- the fridge: his question is on the phone already ---------- */
+  let ahead = null; // his line, mood and voice, fetched once the shop is open
+  let atDoor = false; // said here; the kitchen is told with the next thing they say
+  /** Somebody being slowed down gets more than the question: that one is the kitchen's to write. */
+  function slows() {
+    const mat = (state?.profile?.table ?? []).find((s) => (seat ? (s.kind === "me" ? state.profile.name || s.name : s.name) === seat : s.kind === "me"));
+    return ["slow", "both"].includes(mat?.goal ?? (!seat || mat?.kind === "me" ? state?.goal : undefined));
+  }
+  el.fridge.addEventListener("click", () => {
+    unlock();
+    const said = "I'm at the fridge";
+    if (tour.on || !ahead || slows()) return tell(said, "fridge-asked");
+    if (busy) return;
+    dropOpen();
+    closeSheet();
+    silence();
+    startClock("fridge");
+    atDoor = true;
+    setMood(ahead.mood);
+    wordsUp();
+    show(ahead.say, ahead.speech, said);
+  });
 
   /* ---------- hold to talk ---------- */
   const canRecord = !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
@@ -642,7 +751,7 @@ async function boot() {
     if (take?.open) return lift();
     if (busy || take) return;
     if (micOff()) return el.input.focus();
-    hush();
+    silence();
     const mine = (take = { y, slid: 0, released: false, recorder: null, pressed: Date.now(), open: false, ear: 0 });
     paintHold();
     session("play-and-record");
@@ -680,6 +789,8 @@ async function boot() {
       const form = new FormData();
       form.append("audio", blob, blob.type.includes("mp4") ? "take.mp4" : "take.webm");
       if (seat) form.append("who", seat);
+      if (atDoor && !tour.on) form.append("fridge", "1");
+      if (!busy) startClock("hold", mine.lifted);
       order(() => talk({ method: "POST", body: form }, "Hang on, I'm listening back..."));
     };
     const broke = () => {
@@ -729,6 +840,7 @@ async function boot() {
       return paintHold();
     }
     mine.released = true;
+    mine.lifted = performance.now();
     if (!mine.recorder) return; // press() is still waiting for the mic and will tidy up
     take = null;
     clearTimeout(mine.timer);
@@ -770,7 +882,7 @@ async function boot() {
   });
   el.hold.addEventListener("keyup", (e) => { if (e.key === " " || e.key === "Enter") lift(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && take) lift("cancel"); });
-  document.addEventListener("visibilitychange", () => { if (document.hidden) { lift("cancel"); hush(); } });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) { lift("cancel"); silence(); } });
 
   /* ---------- the judge's clock, out of the daily view ---------- */
   const showBrass = (on) => { el.brass.hidden = !on; el.skip.setAttribute("aria-expanded", String(on)); };
@@ -797,6 +909,7 @@ async function boot() {
   const wipe = () => {
     if (tour?.on) return; // the tour never touches their own table: the server refuses it too
     closeTable();
+    atDoor = false;
     order(async () => {
       const next = await post("/api/reset");
       state = null;
@@ -821,7 +934,7 @@ async function boot() {
   function openTable() {
     if (!setup || tour?.on) return;
     endSample();
-    hush();
+    silence();
     dropOpen();
     el.host.replaceChildren();
     el.overlay.hidden = false;
@@ -869,7 +982,7 @@ async function boot() {
   function askAllergies(then) {
     // Without setup.js there is no sheet, and so no dinner call for a stranger.
     if (tour?.on || !allergySheet || !el.overlay.hidden) return;
-    hush();
+    silence();
     el.host.replaceChildren();
     el.overlay.classList.add("gc-over");
     el.overlay.hidden = false;
@@ -996,6 +1109,7 @@ async function boot() {
       const out = await post("/api/push", { do: "seen" });
       if (!out.say || busy || take) return;
       closeSheet();
+      atDoor = false;
       apply(out.state, out.mood);
       show(out.say);
       askBack();
@@ -1043,7 +1157,7 @@ async function boot() {
     ring: () => play("hat", "ring"),
     clock: (hhmm) => { el.clock.textContent = clockLabel(hhmm); },
     // Another check is coming: nothing of the last one is compared with it.
-    fresh: () => { state = null; painted = false; seat = null; el.rail.innerHTML = ""; },
+    fresh: () => { state = null; painted = false; seat = null; atDoor = false; el.rail.innerHTML = ""; },
     // They keep him: the normal page, with no sample laid over their own check.
     keep: () => keep.set(MET, "1"),
   });
@@ -1060,6 +1174,7 @@ async function boot() {
     arrived();
     flicker();
     if (tour.on) return;
+    api("/api/fridge").then((got) => { if (got?.say) ahead = got; }).catch(() => {});
     initPush();
     if (firstVisit(state, keep.get(MET), busy)) startSample();
     else if (busy) keep.set(MET, "1");

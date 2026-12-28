@@ -454,7 +454,8 @@ export function createBilly(el) {
     q('.by-stub').style.transform = `translateY(${(1 - Math.min(1, Math.max(0, n))) * 23}px)`;
   }
 
-  function act(name) {
+  // {still}: the move with his mouth left as the mood has it, for waiting without seeming to talk
+  function act(name, { still: shut = false } = {}) {
     if (name === 'rest' || name === 'lean') {
       const was = cut();
       leant = name === 'lean';
@@ -513,6 +514,7 @@ export function createBilly(el) {
     if (s.clip && !calm) under.setAttribute('clip-path', `url(#${counter.id})`);
     else under.removeAttribute('clip-path');
     for (const [sel, frames, prop] of s.extra || []) {
+      if (shut && /by-(jaw|open|mouth|toothpick)/.test(sel)) continue;
       // reduced motion keeps the fades (mouths, props) and drops the movement
       if (calm && (prop !== 'opacity' || !s.calm)) continue;
       play(sel, frames.map(([offset, v]) => ({ offset, [prop]: v })), prop === 'opacity' ? 'linear' : EASE);

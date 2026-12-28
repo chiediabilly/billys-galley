@@ -115,8 +115,15 @@ export function openStore(path: string) {
   // Where to message them: their phones, quiet hours and what was already sent. Only the push code writes it.
   db.run("CREATE TABLE IF NOT EXISTS push (visitor TEXT PRIMARY KEY, data TEXT)");
 
+  // How long a turn took, on the phone and here: the newest 300. No words, no food.
+  db.run("CREATE TABLE IF NOT EXISTS timings (at INTEGER, visitor TEXT, kind TEXT, words_ms INTEGER, sound_ms INTEGER, server_ms INTEGER)");
+
   return {
     db,
+    keepTiming(at: number, visitor: string, kind: string, words: number | null, sound: number | null, server: number | null) {
+      db.run("INSERT INTO timings SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM visitors WHERE id = ?2)", [at, visitor, kind, words, sound, server]);
+      db.run("DELETE FROM timings WHERE rowid NOT IN (SELECT rowid FROM timings ORDER BY rowid DESC LIMIT 300)");
+    },
     phone(id: string): string | null {
       return (db.query("SELECT data FROM push WHERE visitor = ?").get(id) as { data: string } | null)?.data ?? null;
     },
@@ -135,6 +142,7 @@ export function openStore(path: string) {
       db.run("DELETE FROM visitors WHERE COALESCE((SELECT at FROM seen WHERE visitor = id), created) <= ?", [now - VISITOR_DAYS * 86400_000]);
       db.run("DELETE FROM seen WHERE visitor NOT IN (SELECT id FROM visitors)");
       db.run("DELETE FROM push WHERE visitor NOT IN (SELECT id FROM visitors)");
+      db.run("DELETE FROM timings WHERE visitor NOT IN (SELECT id FROM visitors)");
       db.run("DELETE FROM voice WHERE created <= ? OR (visitor != '' AND visitor NOT IN (SELECT id FROM visitors))", [now - KEEP_MS]);
       db.run("DELETE FROM turns WHERE day < ?", [new Date(now - KEEP_MS).toISOString().slice(0, 10)]);
       db.run("DELETE FROM visitor_credits WHERE day < ?", [new Date(now - KEEP_MS).toISOString().slice(0, 10)]);
@@ -193,6 +201,7 @@ export function openStore(path: string) {
       db.run("DELETE FROM voice WHERE visitor = ?", [id]);
       db.run("DELETE FROM readings WHERE visitor = ?", [id]);
       db.run("DELETE FROM push WHERE visitor = ?", [id]);
+      db.run("DELETE FROM timings WHERE visitor = ?", [id]);
       return next;
     }),
   };
