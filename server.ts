@@ -7,7 +7,7 @@ import { balance } from "./lib/balance";
 import { BITES, biteNamed, closed, goesOn, hadAlready, nextBite, safeBite, whyBite, type Bite } from "./lib/bites";
 import { isEating, ownLines, portioned, tally, type DayWord } from "./lib/tally";
 import {
-  LINES, VARIANTS, ateTonight, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, stumped, onlyPortion, parseAnswer, pick, plainPlate, prompt, quantity, roundFood, tokens, urgent, dinnerTalk, vague, voiceLine, words,
+  LINES, VARIANTS, ateTonight, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, stumped, onlyPortion, parseAnswer, pick, plainPlate, saidAlone, prompt, quantity, roundFood, tokens, urgent, dinnerTalk, vague, voiceLine, words,
   type Answer, type Rule,
 } from "./lib/billy";
 import { SPOKEN_ROOM, TAMPA, asksAboutChest, bodyAche, dropBanned, dropCheckup, dropQuiz, factFor, isLow, leaks, namedFood, noNumbers, plainFood, soften, ORDERS, QUIPS, jokeOf, quipKind } from "./lib/character";
@@ -91,6 +91,10 @@ export function createApp(options: Options = {}) {
   const fake = env.BILLY_FAKE === "1";
   const path = options.db ?? env.BILLY_DB ?? join(import.meta.dir, "billy.db");
   const store = openStore(path);
+  // The tour's seat has no table of its own: what it is read with is not saved on it either.
+  const keepRow = store.save;
+  const borrowed = new WeakSet<Profile>();
+  store.save = (id, visit) => keepRow(id, visit.profile && borrowed.has(visit.profile) ? { ...visit, profile: null } : visit);
   const vapid = openVapid(path);
   const limits = openCaps(store, Number(env.BILLY_VOICE_CREDITS ?? MONTH_CREDITS), Number(env.BILLY_VISITOR_CREDITS ?? VISITOR_CREDITS), Number(env.BILLY_DAY_CREDITS ?? DAY_CREDITS));
   // The guided path's seat spends out of its visitor's own day.
@@ -164,7 +168,17 @@ export function createApp(options: Options = {}) {
       changed = true;
     }
     if (changed) store.save(id, visit);
+    if (visit.judge) visit.profile = seatTable(visit) ?? visit.profile;
     return visit;
+  }
+
+  // Only the allergy words of whoever is taking the tour, read from their own row and never written to it.
+  function seatTable(visit: Visit): Profile | null {
+    const allergies = store.load(visit.judge!.by)?.profile?.allergies ?? [];
+    if (!allergies.length) return null;
+    const table: Profile = { name: "", table: [], plates: [], allergies, nevers: [], loud: "loud", checkAfterHours: 4, dinnerAt: "16:00", tz: visit.zone };
+    borrowed.add(table);
+    return table;
   }
 
   // A new zone renames today's date and moves nothing: the check is neither dropped nor doubled.
@@ -227,7 +241,7 @@ export function createApp(options: Options = {}) {
     const shownDinner = carded(visit);
     const { rough: _, ...dinner } = shownDinner ?? ({} as Dinner);
     return {
-      profile: visit.profile, clock: clockOf(visit), mood: visit.mood,
+      profile: visit.profile && borrowed.has(visit.profile) ? null : visit.profile, clock: clockOf(visit), mood: visit.mood,
       check: { lines: visit.lines.map(onPage) }, dinner: shownDinner ? (dinner as Dinner) : null,
       tally: tally(visit, minutesNow(visit)), missing: missing(visit),
       canTalk: !deaf && caps.open(id, now()) && caps.voiceOpen(id, now()) && caps.earsOpen(id, now()),
@@ -478,13 +492,15 @@ export function createApp(options: Options = {}) {
   // read is kept the way it was read the first time. A correction is left alone and teaches nothing.
   function steady(id: string, heard: string, answer: Answer, visit: Visit): Answer {
     // A food the table knows, said by itself, is a line, whatever the brain made of it.
-    if (foods.house && !/^\W*(?:no|nah|nope|not)\b/i.test(heard) && (answer.act === "chat" || (answer.act === "dinner" && !/\b(?:dinner|tonight|supper|let.?s|want|make)\b/i.test(heard)))) {
-      const alone = plainPlate(heard, foods);
-      if (alone) return { ...answer, act: "eat", id: null, factor: null, plate: null, lines: alone, say: LINES.gotIt };
+    const alone = saidAlone(heard, foods);
+    // A fix is left alone when what they named is on the check, or the words change an amount.
+    const onCheck = () => alone!.some((a) => visit.lines.some((l) => words(a.what).some((w) => words(l.what).includes(w))));
+    if (alone && (answer.act === "chat" || answer.act === "dinner" || (answer.act === "fix" && !onCheck() && !/\b(?:half|twice|double)\b/i.test(heard)))) {
+      return { ...answer, act: "eat", id: null, factor: null, plate: null, lines: alone, say: LINES.gotIt };
     }
     if (!foods.house || (answer.act !== "eat" && !(answer.act === "fix" && !visit.lines.length))) return answer;
     if (answer.id !== null && visit.lines.length) return answer;
-    const plate = plainPlate(heard, foods);
+    const plate = plainPlate(heard, foods) ?? alone;
     if (plate) return { ...answer, act: "eat", id: null, factor: null, lines: plate };
     if (answer.act !== "eat") return answer;
     const said = tokens(heard);
@@ -1435,7 +1451,7 @@ export function createApp(options: Options = {}) {
   // What is owed now: the call they put off, else the one the clock brings. Nothing under 86.
   function dueNow(visit: Visit): { kind: "missed" | "dinner"; again: boolean } | null {
     const minutes = minutesNow(visit);
-    if (isOff(visit)) return null;
+    if (isOff(visit) || visit.judge) return null;
     const due = dueCall(visit, minutes);
     const promised = callback(visit, minutes);
     if (due === "dinner") return { kind: due, again: false };

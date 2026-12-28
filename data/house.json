@@ -89,6 +89,7 @@
 {"name":"vegetables","also":["verdura","verdure","veggies","mixed vegetables","veg","contorno","greens"],"usda":"raw vegetable","portions":{"serving":180,"bowl":200,"handful":60},"kind":"vegetables"},
 {"name":"broccoli","also":[],"usda":"broccoli, cooked","portions":{"serving":150,"piece":30},"kind":"vegetables"},
 {"name":"spinach","also":["spinaci"],"usda":"spinach, cooked","portions":{"serving":150},"kind":"vegetables"},
+{"name":"green peas","also":["peas","piselli"],"usda":"green peas, cooked","portions":{"serving":150,"handful":60},"kind":"vegetables"},
 {"name":"green beans","also":["fagiolini"],"usda":"green beans, cooked","portions":{"serving":150},"kind":"vegetables"},
 {"name":"zucchini","also":["courgette","zucchine"],"usda":"summer squash, yellow or green, cooked","portions":{"serving":180,"piece":200},"kind":"vegetables"},
 {"name":"eggplant","also":["aubergine","melanzane"],"usda":"eggplant, cooked","portions":{"serving":150,"slice":55},"kind":"vegetables"},

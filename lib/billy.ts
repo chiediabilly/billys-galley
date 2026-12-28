@@ -585,6 +585,41 @@ export function plainPlate(text: string, foods: Foods): Food[] | null {
   return out.length ? out : null;
 }
 
+// ---- a food said alone: on the check whatever the brain calls it ----
+// What can stand in front of a food and change nothing; the second kind says it was eaten.
+const OPENING = /^(?:(?:u+m+|u+h+|oh|ok|okay|so|well|yeah|yes|and|also|then|just|only|billy)\b[\s,.]*|(?:nothing|nothin'?)\s+(?:but|except)\s+)/i;
+const HAD = /^(?:(?:(?:i|we)(?:'ve)?\s+)?(?:(?:have|just|only|also)\s+)*(?:had|ate|eaten)|(?:(?:i'?m|i am)\s+)?(?:(?:just|only)\s+)?(?:eating|having))\s+/i;
+const AFTER = /[\s,]+(?:billy|please|today|earlier|just now|so far|too|as well|a (?:minute|while|bit) ago|this (?:morning|afternoon)|last night|(?:for|at|with) (?:my )?(?:breakfast|lunch))$/i;
+// Said without «I had», this is a plan.
+const TONIGHT = /[\s,]+(?:(?:for|at|with) (?:my )?(?:dinner|supper)|tonight|this evening)$/i;
+const DENIED = /\b(?:not|no|nah|nope|never|didn'?t|don'?t)\b/i;
+
+// Everything they said is food the table knows, bare or behind a plain opening: its lines, or null.
+export function saidAlone(text: string, foods: Foods): Food[] | null {
+  if (!foods.house || text.includes("?")) return null;
+  let rest = text.replace(/’/g, "'").trim().replace(/[\s,.!…]+$/, "");
+  let ate = false;
+  for (let before = ""; before !== rest && !foods.named(rest); ) {
+    before = rest;
+    rest = rest.replace(OPENING, "").replace(AFTER, "");
+    if (HAD.test(rest)) [ate, rest] = [true, rest.replace(HAD, "")];
+    if (ate) rest = rest.replace(TONIGHT, "");
+  }
+  const line = (how: How) => {
+    const got = counted({ who: "you", what: rest, how }, foods);
+    return got.kcal === null ? null : [got];
+  };
+  // A name of the table's own is taken whole, whatever words are in it.
+  const name = () => line({ food: rest, amount: null, unit: null, size: null });
+  if (foods.named(rest)) return plainPlate(rest, foods) ?? name();
+  if (TONIGHT.test(rest) || DENIED.test(rest.replace(/\b(?:with no|without|no)\s+(?:sugar|milk)\b/gi, ""))) return null;
+  const plate = plainPlate(rest, foods);
+  if (plate) return plate;
+  if (foods.whole(rest)) return name();
+  const one = readOne(rest, foods).how;
+  return one.food && foods.whole(one.food) ? line(one) : null;
+}
+
 // The words a reading is kept under: what was eaten and how much, nothing about who. Vague words are never kept.
 const PADDING = new Set("a an the some my i ive im had ate have having eat eating just um uh oh billy and then also for please lunch breakfast dinner supper today now of".split(" "));
 const VAGUE = /\b(it|that|this|those|these|them|same|again|usual|leftovers?|more|another|things?|stuff|rest|other|what|whatever|something)\b/i;
