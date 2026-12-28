@@ -28,6 +28,16 @@
     <div class="gc-clockbar">
       <time class="gc-clock" id="gc-clock" aria-label="Galley clock"></time>
       <button type="button" class="gc-chip gc-skip" id="gc-skip" aria-expanded="false" aria-controls="gc-brass">Skip ahead</button>
+      <button type="button" class="gc-meet" id="gc-meet" hidden>Meet Billy: 90 seconds</button>
+      <div class="gc-tour" id="gc-tour" role="group" aria-label="Meet Billy" hidden>
+        <ol class="gc-punches" aria-label="Where you are">
+          <li data-punch="1">1</li><li data-punch="2">2</li><li data-punch="3">3</li><li data-punch="4">4</li>
+        </ol>
+        <button type="button" class="gc-chip gc-skipbeat" id="gc-skipbeat">Skip</button>
+        <p class="gc-how" id="gc-how" aria-live="polite"></p>
+        <div class="gc-ready" id="gc-ready"></div>
+        <button type="button" class="gc-jump" id="gc-jump" hidden>Jump to 4 PM</button>
+      </div>
       <div class="gc-brass" id="gc-brass" role="group" aria-labelledby="gc-judges" hidden>
         <span class="gc-judges" id="gc-judges">Judges: skip ahead</span>
         <button type="button" class="gc-chip" id="gc-lunch">I forgot lunch</button>
@@ -88,6 +98,20 @@
 </div>
 <div class="gc-sheet" id="gc-sheet" hidden>
   <div class="gc-card" id="gc-card" role="dialog" aria-modal="true" aria-labelledby="gc-sheet-title"></div>
+</div>
+<figure class="gc-picture" id="gc-picture" hidden>
+  <figcaption>A picture of the message, as it lands on your phone</figcaption>
+  <div class="gc-phone">
+    <img src="icon-64.png" alt="" width="36" height="36">
+    <p><b>Billy</b><span id="gc-picture-body"></span></p>
+  </div>
+</figure>
+<div class="gc-end" id="gc-end" hidden>
+  <div class="gc-endcard" role="dialog" aria-modal="true" aria-labelledby="gc-end-line">
+    <p id="gc-end-line"></p>
+    <button type="button" class="gc-keepit" id="gc-keepit">Keep him</button>
+    <button type="button" class="gc-again" id="gc-again">Again</button>
+  </div>
 </div>
 <div class="gc-chest" id="gc-chest" role="dialog" aria-modal="true" aria-labelledby="gc-chest-title" hidden></div>
 </body>

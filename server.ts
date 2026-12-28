@@ -15,6 +15,7 @@ import {
   CREDITS_PER_SECOND, DAY_CREDITS, LIE_SECONDS, MAX_BYTES, MAX_SECONDS, MONTH_CREDITS, VISITOR_CREDITS, openCaps, voiceCredits,
 } from "./lib/caps";
 import { recordingSeconds } from "./lib/length";
+import { JUDGE } from "./public/judge.js";
 import { NUDGE, answer as answerCall, callback, called, isOff, moveOn, nudgeSaid, shown as nudgeShown, waiting, type Answered } from "./lib/nudge";
 import { answerFrom, cardFor, figures, judge, judgeDinner, recipeNamed, recipeQuestion, type Verdict } from "./lib/recipes";
 import { chooseDinner, dueCall, keepNah, makeDinner, platesFor, ring, seedMemory, unlean, vet } from "./lib/dinner";
@@ -39,6 +40,12 @@ const SMALL_TABLE = join(import.meta.dir, "test", "foods.fixture.json");
 // Our everyday foods and portions, laid over the real table.
 const HOUSE = join(import.meta.dir, "data", "house.json");
 const COOKIE = "billy";
+// The guided path: its own cookie, so it never touches the visitor's own check.
+const SEAT = "billy-judge";
+const NOT_FOR_THE_SEAT = ["/api/reset", "/api/push"];
+const SERVICE = 14 * 60; // just after the lunch rush
+const EVENING = 16 * 60;
+const NOTHING = /^(?:(?:um|uh|oh)[\s,.]+)*(?:nothing|nothin['’]?|not a thing|zilch|nada|i (?:didn['’]?t|did not) eat(?: anything)?|i haven['’]?t (?:eaten|had) anything)(?:[\s,]+(?:billy|chef|at all|yet|today))*[.!]*$/i;
 const CHEST_AFTER_DAYS = 7;
 const KEPT_DAYS = 400;
 // Longer than anything sayable: what is checked for allergies is never cut short.
@@ -82,7 +89,19 @@ export function createApp(options: Options = {}) {
   const path = options.db ?? env.BILLY_DB ?? join(import.meta.dir, "billy.db");
   const store = openStore(path);
   const vapid = openVapid(path);
-  const caps = openCaps(store, Number(env.BILLY_VOICE_CREDITS ?? MONTH_CREDITS), Number(env.BILLY_VISITOR_CREDITS ?? VISITOR_CREDITS), Number(env.BILLY_DAY_CREDITS ?? DAY_CREDITS));
+  const limits = openCaps(store, Number(env.BILLY_VOICE_CREDITS ?? MONTH_CREDITS), Number(env.BILLY_VISITOR_CREDITS ?? VISITOR_CREDITS), Number(env.BILLY_DAY_CREDITS ?? DAY_CREDITS));
+  // The guided path's seat spends out of its visitor's own day.
+  const payer = (id: string) => store.load(id)?.judge?.by ?? id;
+  const caps: typeof limits = {
+    open: (id, now) => limits.open(payer(id), now),
+    earsOpen: (id, now) => limits.earsOpen(payer(id), now),
+    voiceOpen: (id, now) => limits.voiceOpen(payer(id), now),
+    lied: (id, now) => limits.lied(payer(id), now),
+    think: (id, now) => limits.think(payer(id), now),
+    take: (id, now) => limits.take(payer(id), now),
+    reserve: (credits, now, id) => limits.reserve(credits, now, id && payer(id)),
+    settle: (reserved, actual, now, id) => limits.settle(reserved, actual, now, id && payer(id)),
+  };
   const table = env.BILLY_FOODS || (existsSync(TABLE) ? TABLE : SMALL_TABLE);
   if (!env.BILLY_FOODS && table === SMALL_TABLE && !fake) console.warn("no data/foods.json: counting from the small test table");
   const foods = openFoods(JSON.parse(readFileSync(table, "utf8")), table === TABLE ? JSON.parse(readFileSync(HOUSE, "utf8")) : undefined);
@@ -133,6 +152,7 @@ export function createApp(options: Options = {}) {
     if (visit.day !== day) {
       putAway(visit);
       if (visit.day) Object.assign(visit, { lines: [], dinner: null, jump: null, mood: "opening", rang: {}, fridge: false, off: 0, undo: null, moves: {} });
+      if (visit.day && visit.judge) visit.judge.beat = 0; // yesterday's path starts over
       visit.day = day;
       changed = true;
     }
@@ -211,6 +231,7 @@ export function createApp(options: Options = {}) {
       days: visit.days,
       ...(nudgeShown(visit) ? { nudge: nudgeShown(visit) } : {}),
       ...(goalOf(visit) ? { goal: goalOf(visit) } : {}),
+      ...(visit.judge ? { judge: { beat: visit.judge.beat } } : {}),
       fridge: visit.fridge,
       canUndo: !!visit.undo,
       yesterday: yesterday ? pageDay(yesterday) : null,
@@ -828,6 +849,7 @@ export function createApp(options: Options = {}) {
     if (say === null) return { say: "", speech: null, mood: visit.mood, state: stateOf(id, visit) };
     answered(id);
     if (what === "ate") calledNow(id); // their word: the stretch starts again
+    if (visit.judge?.beat === 4) visit.judge.beat = 5;
     const mood: Mood = what === "off" ? "soft" : "taking";
     remember(visit, say);
     const out = reply(id, visit, say, mood, what === "ate" ? { ask: true } : {});
@@ -1105,6 +1127,14 @@ export function createApp(options: Options = {}) {
 
     if (urgent(heard, foods, load(id).profile)) return { heard, ...(await alarm(id)) };
     if (USUAL.test(heard)) return usual(id, heard);
+    if (load(id).judge?.beat === 1 && NOTHING.test(heard)) {
+      const visit = load(id);
+      const { say, mood } = ateNothing(id, visit);
+      const out = reply(id, visit, say, mood);
+      const mp3 = await speech(voiceLine(say, mood).spoken, "", id);
+      still(id);
+      return { heard, ...out, speech: mp3 };
+    }
     const cooked = fromRecipe(id, heard);
     if (cooked) return cooked;
     const spokenAnswer = answers(id, heard);
@@ -1170,6 +1200,8 @@ export function createApp(options: Options = {}) {
     if (cold?.line) visit.lines.push({ id: visit.nextId++, at: clockOf(visit), was: null, who: seat ?? (visit.profile?.name || "you"), ...cold.line });
     visit.fridge = own ? own.fridge ?? visit.fridge : cold?.waiting ?? false;
     if (own?.bite) offer(visit, own.bite, visit.turns + 1, own.refused);
+    // Nobody else sits on the guided path's seat: whatever goes on it, they ate it.
+    if (visit.judge) for (const line of visit.lines) if (!before.has(line.id)) line.who = selfName(visit);
     // A goal said along with food: acknowledged first.
     if (spoke && !own) result = { ...result, say: `${isKid(visit, who) ? LINES.kidGoal : goalAck[spoke.goal]} ${result.say}` };
     const moved = slow && !cut && !unsure && !cold?.line && (answer?.act === "eat" || answer?.act === "chat" || !!cold)
@@ -1187,6 +1219,10 @@ export function createApp(options: Options = {}) {
     // Something new on the check: an undo from before it would take that away too.
     if (JSON.stringify(visit.lines) !== had) visit.undo = null;
     moveOn(visit);
+    // On the path, something written moves it along; until then the fridge stays open.
+    const beat = visit.judge?.beat;
+    if ((beat === 1 || beat === 3) && visit.lines.some((l) => !before.has(l.id))) reach(visit, beat + 1);
+    else if (beat === 3) visit.fridge = true;
     visit.mood = result.mood;
     visit.turns++;
     visit.off = answer?.act === "chat" && answer !== napkins && !own ? visit.off + 1 : 0;
@@ -1203,6 +1239,77 @@ export function createApp(options: Options = {}) {
     const mp3 = paid ? await speech(line.spoken, !written && FIXED.has(shown) ? "" : id, id) : null;
     still(id);
     return { heard, say: shown, speech: mp3, mood: result.mood, state: stateOf(id, visit) };
+  }
+
+  // ---- the judges' 90 seconds, on its own seat ----
+  const PATH_SAYS: Record<number, [string, Mood]> = {
+    1: [JUDGE.start, "opening"], 3: [JUDGE.fridge, "taking"], 4: [JUDGE.rid, "suspicious"],
+  };
+
+  // Getting somewhere on the path, whether a beat was played or skipped.
+  function reach(visit: Visit, beat: number) {
+    visit.judge!.beat = beat;
+    if (beat === 3) Object.assign(visit, { fridge: true, jump: { minutes: EVENING, ms: now() } });
+    // He is standing there waiting: the three answers are the real ones.
+    if (beat === 4) {
+      delete visit.nudge;
+      called(visit, "missed", JUDGE.rid);
+    }
+  }
+
+  function freshPath(visit: Visit): Visit {
+    const { day } = local(visit);
+    return { ...blankVisit(), zone: visit.zone, day, first: day, visited: day, days: 1,
+      judge: { beat: 1, by: visit.judge!.by }, jump: { minutes: SERVICE, ms: now() } };
+  }
+
+  // «Nothing»: there is no line to write, so he goes straight to what to eat.
+  function ateNothing(id: string, visit: Visit) {
+    caps.take(id, now());
+    const bite = nextBite(visit, minutesNow(visit));
+    if (bite) offer(visit, bite, visit.turns + 1);
+    visit.turns++;
+    reach(visit, 2);
+    const say = labelled(`Nothin'. Forty people fed and not you. ${bite ? orderFor(bite, visit) : "Bread, somethin' on it. Move."}`, visit.profile);
+    remember(visit, say);
+    return { say, mood: "worried" as Mood };
+  }
+
+  // What he says on the path: the same words every time, so the voice is bought once and kept for everybody.
+  async function onPath(id: string, visit: Visit, say: string, mood: Mood, more: object = {}) {
+    remember(visit, say);
+    const out = reply(id, visit, say, mood, more);
+    const mp3 = await speech(voiceLine(say, mood).spoken, "", id);
+    still(id);
+    return { ...out, speech: mp3 };
+  }
+
+  async function guided(req: Request, id: string) {
+    const body = (await req.json().catch(() => null)) as { do?: unknown } | null;
+    still(id);
+    let visit = load(id);
+    const what = body?.do;
+    if (what === "again" || (what === "open" && !visit.judge!.beat)) {
+      visit = freshPath(visit);
+      return onPath(id, visit, JUDGE.start, "opening");
+    }
+    const beat = visit.judge!.beat;
+    if (what === "open") {
+      const [say, mood] = PATH_SAYS[beat] ?? ["", visit.mood];
+      return say ? onPath(id, visit, say, mood) : reply(id, visit, "", visit.mood);
+    }
+    if (what === "four" && beat === 2) {
+      reach(visit, 3);
+      const message = messageWords({ kind: "missed", again: false }, visit, 3, minutesNow(visit)); // line 3 stays true with food on the check
+      return onPath(id, visit, JUDGE.four, "fired", { picture: { title: "Billy", body: message } });
+    }
+    if (what === "skip" && beat >= 1 && beat <= 4) {
+      reach(visit, beat + 1);
+      const next = PATH_SAYS[beat + 1];
+      return next ? onPath(id, visit, ...next) : reply(id, visit, "", visit.mood);
+    }
+    // A second tap, or one that arrived late: where things stand.
+    return reply(id, visit, "", visit.mood);
   }
 
   async function bell(req: Request, id: string) {
@@ -1262,7 +1369,7 @@ export function createApp(options: Options = {}) {
       try {
         const visit = load(id, false);
         vet(visit);
-        if (visit.dinner || isOff(visit) || dueCall(visit, minutesNow(visit)) !== "dinner") continue;
+        if (visit.judge || visit.dinner || isOff(visit) || dueCall(visit, minutesNow(visit)) !== "dinner") continue;
         visit.dinner = chooseDinner(visit, minutesNow(visit));
         if (!visit.dinner) continue;
         store.save(id, visit);
@@ -1312,6 +1419,7 @@ export function createApp(options: Options = {}) {
 
   async function api(req: Request, path: string, id: string, ticket: { next?: string }): Promise<unknown> {
     const route = `${req.method} ${path}`;
+    if (route === "POST /api/judge" && store.load(id)?.judge) return guided(req, id);
     if (route === "GET /api/state") return counter(id, load(id));
     if (route === "POST /api/talk") return talk(req, id);
     if (route === "POST /api/copy") return copy(req, id);
@@ -1339,6 +1447,9 @@ export function createApp(options: Options = {}) {
       const blank = { ...blankVisit(), zone: store.load(id)?.zone ?? "" };
       const { day } = local(blank);
       ticket.next = store.wipe(id);
+      // Their seat on the guided path is theirs too.
+      const seat = cookieOf(req, SEAT);
+      if (seat && store.load(seat)?.judge?.by === id) store.wipe(seat);
       return stateOf(ticket.next, { ...blank, day, visited: day, first: day, days: 1 });
     }
     if (route === "POST /api/profile") {
@@ -1382,17 +1493,30 @@ export function createApp(options: Options = {}) {
     return found ? new Response(Bun.file(full)) : new Response("Not found", { status: 404 });
   }
 
+  const cookieOf = (req: Request, name: string) =>
+    req.headers.get("cookie")?.match(new RegExp(`(?:^|;\\s*)${name}=([0-9a-f-]{36})`))?.[1];
+
   async function handle(req: Request): Promise<Response> {
     const url = new URL(req.url);
     if (!url.pathname.startsWith("/api/")) return file(url.pathname);
 
     store.purge(now());
-    const sent = req.headers.get("cookie")?.match(/(?:^|;\s*)billy=([0-9a-f-]{36})/)?.[1];
+    const sent = cookieOf(req, COOKIE);
     // After a Wipe the new id has turns counted and no row yet.
     const known = sent && (store.load(sent) || store.counted(sent)) ? sent : null;
-    const id = known ?? store.create(now());
+    const own = known ?? store.create(now());
     if (known && !store.load(known)) store.create(now(), known);
-    store.touch(id, now());
+    store.touch(own, now());
+    // On the guided path every call is about the seat; the visitor's own row only pays.
+    const onSeat = req.headers.get("x-seat") === "judge" && !NOT_FOR_THE_SEAT.includes(url.pathname);
+    let id = own;
+    if (onSeat) {
+      const seat = cookieOf(req, SEAT);
+      id = seat && store.load(seat)?.judge?.by === own ? seat : store.create(now());
+      const visit = store.load(id)!;
+      if (!visit.judge) store.save(id, { ...visit, judge: { beat: 0, by: own } });
+      store.touch(id, now());
+    }
     const zone = knownZone(req.headers.get("x-zone"));
     if (zone) rezone(id, zone);
     let response: Response;
@@ -1407,8 +1531,11 @@ export function createApp(options: Options = {}) {
     // Sent every time, so the cookie lasts as long as the row does.
     const secure = url.protocol === "https:" || req.headers.get("x-forwarded-proto") === "https";
     // A reply that lands after a Wipe must not hand the old id back.
-    const keep = ticket.next ?? (store.load(id) ? id : null);
-    if (keep) response.headers.set("set-cookie", `${COOKIE}=${keep}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${VISITOR_DAYS * 86400}${secure ? "; Secure" : ""}`);
+    const bake = (name: string, value: string) =>
+      response.headers.append("set-cookie", `${name}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${VISITOR_DAYS * 86400}${secure ? "; Secure" : ""}`);
+    const keep = ticket.next ?? (store.load(own) ? own : null);
+    if (keep) bake(COOKIE, keep);
+    if (onSeat && store.load(id)) bake(SEAT, id);
     response.headers.set("cache-control", "no-store");
     return response;
   }

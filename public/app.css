@@ -41,6 +41,48 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--gc-lamp); o
 .gc-brass .gc-chip { border-color: #5d4414; }
 .gc-clock { white-space: nowrap; font: 700 1.05rem var(--gc-diner); color: var(--gc-lamp); font-variant-numeric: tabular-nums; }
 
+/* somebody new: one brass button where the two skips were */
+.gc-meet { flex: 1 1 0; min-height: 44px; padding: 8px 16px; border-radius: 12px; border: 1px solid #5d4414; color: #2a1c05; font: 700 1rem/1.2 var(--gc-diner);
+  background: linear-gradient(#f3d890, #c9983f 48%, #9a6f27 52%, #d9b260); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 2px 6px rgba(0, 0, 0, .35); }
+.gc-new :is(.gc-skip, .gc-brass) { display: none !important; }
+/* the guided path: the real page is the stage, and this strip stands where the brass was */
+.gc-touring :is(.gc-tools, .gc-skip, .gc-brass, .gc-meet, .gc-bug, .gc-pushline, .gc-carbon) { display: none !important; }
+.gc-tour { display: contents; }
+.gc-punches { display: flex; gap: 6px; margin: 0 0 0 auto; padding: 4px 10px; list-style: none; border-radius: 4px; background: var(--gc-cream); }
+.gc-punches li { position: relative; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 1.5px dashed #55665f;
+  color: var(--gc-ink); font: 700 .8rem/1 var(--gc-diner); }
+.gc-punches li.gc-now { border: 2px solid #9c2a22; color: #9c2a22; }
+.gc-punches li.gc-punched { border-color: transparent; color: transparent; }
+/* punched: a hole through the paper */
+.gc-punches li.gc-punched::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--gc-room);
+  box-shadow: inset 0 1px 3px #000; animation: gc-punch 260ms var(--gc-ease); }
+.gc-skipbeat { min-height: 44px; min-width: 56px; }
+.gc-how { flex-basis: 100%; text-align: center; font: 700 .95rem/1.3 var(--gc-diner); color: var(--gc-lamp); }
+.gc-ready { flex-basis: 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.gc-ready:empty { display: none; }
+.gc-answer, .gc-jump { min-height: 44px; padding: 8px 16px; border-radius: 999px; border: 2px solid #d9b260; background: var(--gc-cream); color: var(--gc-ink);
+  font: 700 .88rem/1.2 var(--gc-diner); box-shadow: 0 4px 10px rgba(0, 0, 0, .35); }
+.gc-jump { border-color: #c9d3d4; background: #b32b26; color: #fff; padding-inline: 28px; }
+/* a picture of a phone's lock screen: it comes down over the top and goes back up */
+.gc-picture { position: fixed; z-index: 15; top: 0; left: 50%; width: min(24rem, calc(100% - 24px)); padding: calc(10px + env(safe-area-inset-top)) 12px 12px;
+  border: 6px solid #2a2f31; border-top: 0; border-radius: 0 0 36px 36px; background: linear-gradient(#27395c, #4a3a52); box-shadow: 0 16px 40px rgba(0, 0, 0, .55);
+  transform: translate(-50%, -105%); transition: transform 320ms cubic-bezier(.32, .72, 0, 1); }
+.gc-picture.gc-down { transform: translate(-50%, 0); }
+.gc-picture figcaption { margin-bottom: 8px; text-align: center; font-size: .75rem; color: #e8e4f0; }
+.gc-phone { display: flex; gap: 10px; padding: 10px 12px; border-radius: 16px; background: rgba(246, 244, 240, .96); color: #1d2328; }
+.gc-phone img { flex: none; border-radius: 8px; }
+.gc-phone p { min-width: 0; font-size: .9rem; line-height: 1.3; overflow-wrap: anywhere; }
+.gc-phone b { display: block; }
+/* the last card */
+.gc-end { position: fixed; inset: 0; z-index: 25; display: grid; place-items: center; padding: 24px 16px calc(24px + env(safe-area-inset-bottom));
+  background: rgba(4, 16, 16, .6); }
+.gc-endcard { width: 100%; max-width: 22rem; display: grid; gap: 12px; padding: 24px 20px 20px; text-align: center; border-radius: 4px 4px 16px 16px;
+  background: var(--gc-cream); color: var(--gc-ink); box-shadow: 0 20px 50px rgba(0, 0, 0, .5); animation: gc-pop 250ms var(--gc-ease); }
+.gc-endcard p { font: 700 1.3rem/1.35 var(--gc-diner); text-wrap: balance; }
+.gc-endcard button { min-height: 48px; border-radius: 12px; border: 1px solid #2f6b47; font: 700 1.05rem var(--gc-diner); }
+.gc-keepit { background: #2f6b47; color: #fff; }
+.gc-again { background: none; color: #2f6b47; }
+
 /* the stage is sized by the screen alone, so nothing said or printed ever resizes him */
 .gc-stage { position: relative; flex: 0 0 auto; height: clamp(272px, 38dvh, 440px); min-height: 0; container-type: size; overflow: clip; }
 .gc-scene { height: 100%; display: grid; grid-template-columns: 46% minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 8px; padding: 6px 12px 0; }
@@ -287,6 +329,7 @@ body.gc-typing .gc-dock { padding-bottom: 10px; }
 @media (min-width: 62rem) and (min-height: 560px) {
   .gc-room { max-width: 76rem; display: grid; grid-template-columns: 1fr minmax(24rem, 30rem); grid-template-rows: auto minmax(0, 1fr) auto; column-gap: 24px; padding-inline: 16px; }
   .gc-top { grid-column: 1 / -1; grid-template-columns: auto 1fr auto; gap: 24px; padding-block: 12px; }
+  .gc-touring .gc-top { align-items: start; }
   .gc-clockbar { grid-column: 2; grid-row: 1; justify-content: center; }
   .gc-brass { flex: 0 0 auto; }
   .gc-clock { margin-right: 8px; }
@@ -298,6 +341,7 @@ body.gc-typing .gc-dock { padding-bottom: 10px; }
   .gc-chip:hover { border-color: var(--gc-lamp); }
 }
 
+@keyframes gc-punch { from { opacity: 0; transform: scale(1.6); } }
 @keyframes gc-pencil { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 @keyframes gc-lid { from { transform: rotateX(0); } }
 @keyframes gc-fanout { from { opacity: 0; transform: translateY(-60px) scale(.95); } }
@@ -321,6 +365,9 @@ body.gc-typing .gc-dock { padding-bottom: 10px; }
   .gc-old { animation: gc-fade 200ms ease both; }
   .gc-card { animation: gc-fade 200ms ease both; }
   .gc-hold.gc-live { transform: none; }
+  .gc-picture { transform: translate(-50%, 0); opacity: 0; transition: opacity 200ms ease; }
+  .gc-picture.gc-down { opacity: 1; }
+  .gc-endcard, .gc-punches li.gc-punched::after { animation: gc-fade 200ms ease both; }
 }
 @keyframes gc-fade { from { opacity: 0; } }
 @media (max-width: 392px) { .gc-clockbar { gap: 6px; } .gc-clockbar .gc-chip { padding-inline: 9px; font-size: .76rem; } .gc-top { padding-inline: 12px; } }

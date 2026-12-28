@@ -40,6 +40,8 @@ export type Nudge = {
   open?: { kind: "missed" | "dinner"; say: string; mark: number; back?: number; last?: boolean };
 };
 export type Visit = {
+  // The guided path's own seat: the beat it is on, and whose daily limits its lines count in.
+  judge?: { beat: number; by: string };
   nudge?: Nudge;
   bites?: string[]; // the last things he told them to eat
   offer?: { day: string; name: string; turn: number; refused: string[] }; // the one on the check now

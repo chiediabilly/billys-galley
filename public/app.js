@@ -3,6 +3,7 @@
 import { quicken, PACE, DEEP } from "./voice.js";
 import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, lineSheetHTML, claimSheetHTML, recipeSheetHTML, placematsHTML, SAMPLE } from "./check.js";
 import { showSign, forgetSign, tellAllergy } from "./sign.js";
+import { createTour } from "./judge.js";
 
 export const MAX_MS = 14500; // the server refuses more than 15 s
 const MIN_MS = 350;
@@ -92,6 +93,7 @@ async function boot() {
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
   let state = null;
   let busy = false;
+  let tour = null; // the judges' 90 seconds (judge.js)
 
   /* ---------- Billy ---------- */
   let billy = { setMood() {}, setMouth() {}, act() {} };
@@ -299,6 +301,7 @@ async function boot() {
     }
     painted = true;
     openChest(next.chest);
+    tour?.paint(next);
   }
 
   /* ---------- three answers when he yells ---------- */
@@ -409,7 +412,9 @@ async function boot() {
 
   /* ---------- server ---------- */
   // Every call says which time zone this is, so his clock is theirs before there is a profile.
-  const zoned = (options = {}) => ({ ...options, headers: { ...options.headers, "x-zone": Intl.DateTimeFormat().resolvedOptions().timeZone || "" } });
+  // The guided path has a seat of its own on the server: every call from it says so.
+  const zoned = (options = {}) => ({ ...options, headers: { ...options.headers, "x-zone": Intl.DateTimeFormat().resolvedOptions().timeZone || "",
+    ...(tour?.on ? { "x-seat": "judge" } : {}) } });
   // The first answer from the kitchen brings the cookie. A line sent before it waits, so it lands on the
   // same counter and the late answer cannot paint over it.
   let arrived;
@@ -426,13 +431,14 @@ async function boot() {
     if (!res.ok) throw { say: data?.say || "Something's on fire back here. Try that again." };
     return data;
   }
-  const post = (path, body) =>
-    api(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
+  const post = (path, body, first) =>
+    api(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) }, first);
 
   function setBusy(on) {
     busy = on;
     document.body.classList.toggle("gc-busy", on);
     for (const b of [el.send, el.lunch, el.four, el.table, el.fridge, el.carbon, el.undo, ...el.nudge.children]) b.disabled = on;
+    tour?.busy(on);
     paintHold();
   }
   /** One request at a time: a double tap never writes a line twice. */
@@ -767,9 +773,7 @@ async function boot() {
   document.addEventListener("visibilitychange", () => { if (document.hidden) { lift("cancel"); hush(); } });
 
   /* ---------- the judge's clock, out of the daily view ---------- */
-  const judge = new URLSearchParams(location.search).has("judge");
   const showBrass = (on) => { el.brass.hidden = !on; el.skip.setAttribute("aria-expanded", String(on)); };
-  showBrass(judge);
   el.skip.addEventListener("click", () => showBrass(el.brass.hidden));
   const ring = (at) => order(async () => bellArrived(await post("/api/bell", { at })));
   const jump = (at) => () => {
@@ -837,6 +841,20 @@ async function boot() {
       },
     });
     addMessages();
+    addSkips();
+  }
+  /** Somebody new has the way in where the skips were: the skips are kept here. */
+  function addSkips() {
+    const scroll = el.host.querySelector(".su-scroll");
+    if (!scroll || !document.body.classList.contains("gc-new")) return;
+    const skips = document.createElement("section");
+    skips.className = "gc-msgs";
+    const head = Object.assign(document.createElement("h3"), { className: "gc-msgs-head", textContent: "Skip ahead" });
+    const buttons = [["I forgot lunch", "13:30"], ["Make it 4 PM", "16:00"]].map(([textContent, at]) =>
+      Object.assign(document.createElement("button"), { type: "button", className: "gc-chip", textContent,
+        onclick: () => { closeTable(); jump(at)(); } }));
+    skips.append(head, ...buttons);
+    scroll.append(skips);
   }
   /** On, off and the quiet hours, under My table. */
   function addMessages() {
@@ -972,7 +990,7 @@ async function boot() {
     const url = new URL(location.href);
     const tapped = url.searchParams.has("call");
     if (tapped) { url.searchParams.delete("call"); history.replaceState(null, "", url); }
-    if (!tapped && !keep.get(PUSH)) return;
+    if (tour.on || (!tapped && !keep.get(PUSH))) return;
     try {
       const out = await post("/api/push", { do: "seen" });
       if (!out.say || busy || take) return;
@@ -1003,7 +1021,7 @@ async function boot() {
   /* ---------- open the shop ---------- */
   let seenBell = "";
   async function listenForBell() {
-    if (busy || take || !el.overlay.hidden) return;
+    if (busy || take || !el.overlay.hidden || tour.on) return;
     try {
       // Midnight ends an 86 by itself: the stamp comes off without a touch.
       if (state?.nudge?.off) {
@@ -1018,18 +1036,30 @@ async function boot() {
       bug();
     } catch {}
   }
+  tour = createTour({
+    apply, show, unlock, ding, order, tell, post, calm,
+    state: () => state,
+    ring: () => play("hat", "ring"),
+    clock: (hhmm) => { el.clock.textContent = clockLabel(hhmm); },
+    // Another check is coming: nothing of the last one is compared with it.
+    fresh: () => { state = null; painted = false; seat = null; el.rail.innerHTML = ""; },
+    // They keep him: the normal page, with no sample laid over their own check.
+    keep: () => keep.set(MET, "1"),
+  });
   async function start() {
     await Promise.all([billyReady, import("./setup.js").then((m) => { setup = m.openSetup; allergySheet = m.openAllergies; }).catch(() => {})]);
     try {
-      apply(await api("/api/state", {}, true));
+      if (tour.on) await tour.open();
+      else apply(await api("/api/state", {}, true));
     } catch (err) {
       el.say.textContent = err.say;
       arrived();
       return setTimeout(start, 4000);
     }
     arrived();
-    initPush();
     flicker();
+    if (tour.on) return;
+    initPush();
     if (firstVisit(state, keep.get(MET), busy)) startSample();
     else if (busy) keep.set(MET, "1");
     else if (state.nudge?.off) show("Aye, Chef.");
