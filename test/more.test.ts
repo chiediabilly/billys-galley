@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LINES } from "../lib/billy";
 import { TAMPA, isLow } from "../lib/character";
-import { kitchen, visitor, gateway, eat, NOON } from "./helpers";
+import { kitchen, visitor, gateway, eat, NOON, FIGURES } from "./helpers";
 
 const DAY = 86400_000;
 const file = () => join(mkdtempSync(join(tmpdir(), "billy-")), "billy.db");
@@ -256,7 +256,7 @@ describe("what real Haiku got wrong", () => {
       const r = await run("some crackers", answer({ say: `${leak} Crackers are fine.` }));
       expect(r.say).not.toMatch(/json|object|format|prompt|this turn|lines is/i);
       expect(r.lines).toHaveLength(1);
-      expect(r.say).not.toMatch(/\d/);
+      expect(r.say).not.toMatch(FIGURES);
     }
   });
 

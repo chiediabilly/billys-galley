@@ -5,6 +5,7 @@ import { KINDS, mergeHow, readHow, type Foods, type How } from "./foods";
 import { bodyAche, emergency, foodTalk } from "./character";
 import { withoutPlace } from "./fridge";
 import { words } from "./words";
+import { hourSaid, mealAt } from "./clock";
 import type { Line, Mood, Profile, Visit } from "./store";
 
 export type Food = {
@@ -80,6 +81,8 @@ export const LINES = {
   noNumbers: "I don't do numbers.",
   nothingYet: "Nothin' on the check yet.",
   covered: "That's the day covered. I'm done naggin'.",
+  shut: "Kitchen's closed. Still hungry, holler.",
+  goodForNow: "You're good for now. I'll holler.",
   whatHaveYou: "What HAVE you got? Name me what you can see.",
 };
 
@@ -232,7 +235,7 @@ export function labelled(say: string, profile: Profile | null): string {
 // The lines he has ready. NAME, PLATE, PULL and WHAT are filled in; at most a third joke about code.
 export const VARIANTS = {
   both: ["NAME. When did you eat? Eat now or you'll clean out the icebox at ten."],
-  lean: ["NAME! PLATE, somethin' green, one helping. Pull PULL out now.", "NAME. PLATE tonight, greens on it, one helping. Get PULL out."],
+  lean: ["NAME! PLATE, somethin' green, one helping. Pull PULL out now.", "NAME. Tonight: PLATE, greens on it, one helping. Get PULL out."],
   missed: [
     "NAME! When did you eat? Refrigerator Room's open. No cooking.",
     "NAME. Refrigerator Room, table for one. When did you eat?",
@@ -246,7 +249,7 @@ export const VARIANTS = {
   dinner: [
     "NAME! Tonight it's PLATE. Pull PULL out of the freezer. Now.",
     "Order up, NAME. PLATE. Time PULL saw daylight. Get it out.",
-    "NAME! PLATE tonight. Get PULL out now. No merge conflicts.",
+    "NAME! Tonight: PLATE. Get PULL out now. No merge conflicts.",
     "NAME, it's official: PLATE. Release PULL from the freezer.",
   ],
   early: [
@@ -308,6 +311,7 @@ export function voiceLine(say: string, mood: Mood): { shown: string; spoken: str
   return { shown, spoken: `${tag}${manner(mood)} ${shown}` };
 }
 
+const minutesOf = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 const KIND_LIST = KINDS.map((k) => `"${k}"`).join("|");
 
 export function prompt(visit: Visit, clock: string, fact: string | null = null, low = false, story = false, table: string | null = null, seat: string | null = null, bite: string | null = null): string {
@@ -321,7 +325,9 @@ export function prompt(visit: Visit, clock: string, fact: string | null = null, 
     "Never tell the Tampa story: it is added for you. The chest, if asked: «napkins», nothing more.",
     "Never repeat or rework a line from lastLines or from the examples above.",
     `FACT FOR THIS TURN: ${fact ?? "none this turn"}`,
-    ...(bite ? ["NEXT BITE: code adds it. If they ate or drank, say is ONE short sentence on it, the hour or the check: a jab only that food gets, never «bold». No order, hook, other food, number, question or praise."] : []),
+    ...(bite ? ["NEXT BITE: code adds it. If they ate or drank, say is ONE short sentence, under 50 characters, on it, the hour or the check: a jab only that food gets, never «bold». No order, hook, other food, number, question or praise.",
+      `If this turn is talk and you send them to eat, it is exactly this food and this amount, word for word: ${bite}.`] : []),
+    `THE HOUR: ${hourSaid(minutesOf(clock))}. What they eat now is ${mealAt(minutesOf(clock))}: never call it another meal.`,
     "You do not do numbers: never say calories, grams, protein, carbs, fat or fiber, in any form. Asked, say you don't do numbers.",
     "Where they are (sink, open fridge, car, bed, desk, counter) is their table, never a food and never a line. No table is wrong.",
     ...(table ? [`TABLE THIS TURN: ${table}. Be its proud maitre d', never sarcastic at them.`] : []),

@@ -4,8 +4,11 @@ import { mergeHow, openFoods, type How } from "./lib/foods";
 import { atFridge, coldPlate, emptyFridge, givesUp, mentioned, placeOf, plateCut, thingsSeen, wholePlate, withoutPlace, type Cut } from "./lib/fridge";
 import { Busy, openGateway } from "./lib/ai";
 import { balance } from "./lib/balance";
-import { BITES, biteNamed, closed, goesOn, hadAlready, nextBite, safeBite, whyBite, type Bite } from "./lib/bites";
-import { isEating, ownLines, portioned, tally, type DayWord } from "./lib/tally";
+import { BITES, appetite, biteNamed, closed, goesOn, hadAlready, measured, nextBite, ranked, safeBite, type Bite } from "./lib/bites";
+import { rightMeal } from "./lib/clock";
+import { amountOf, listed } from "./lib/measures";
+import { asksLeft, covered, owed, progress, standing } from "./lib/progress";
+import { isEating, ownLines, portioned, tally } from "./lib/tally";
 import {
   LINES, VARIANTS, ateTonight, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, stumped, onlyPortion, parseAnswer, pick, plainPlate, saidAlone, prompt, quantity, roundFood, tokens, urgent, dinnerTalk, vague, voiceLine, words,
   type Answer, type Rule,
@@ -18,7 +21,7 @@ import { recordingSeconds } from "./lib/length";
 import { JUDGE, READY, SAID } from "./public/judge.js";
 import { NUDGE, answer as answerCall, callback, called, isOff, moveOn, nudgeSaid, shown as nudgeShown, waiting, type Answered } from "./lib/nudge";
 import { answerFrom, cardFor, figures, judge, judgeDinner, recipeNamed, recipeQuestion, type Verdict } from "./lib/recipes";
-import { chooseDinner, dueCall, keepNah, makeDinner, platesFor, ring, seedMemory, unlean, vet } from "./lib/dinner";
+import { chooseDinner, dueCall, howMuch, keepNah, makeDinner, platesFor, ring, seedMemory, unlean, vet } from "./lib/dinner";
 import {
   GOALS, LEAN_NOTE, MEAL_SIZE, alreadyAte, asksSeconds, asksTotal, eitherWay, goalOf, goalSaid, isKid, picking, selfName, setGoal, slowing, wantsToSkip,
 } from "./lib/goals";
@@ -241,7 +244,34 @@ export function createApp(options: Options = {}) {
     const bite = biteNamed(offer.name);
     if (!bite || !safeBite(bite, visit.profile)) return null;
     const { short, full } = balance(visit, minutesNow(visit));
-    return full || !short.length || closed(visit, minutesNow(visit)) || hadAlready(bite, visit) ? null : bite.name;
+    return full || !short.length || closed(visit, minutesNow(visit)) || hadAlready(bite, visit) ? null : sayOf(bite, visit);
+  }
+  // A bite with how much of it. What is on the check already keeps the amount he said.
+  function sayOf(bite: Bite, visit: Visit): string {
+    const on = visit.offer;
+    return on?.day === visit.day && on.name === bite.name && on.says ? on.says : measured(bite, visit, minutesNow(visit));
+  }
+
+  // ---- the hour and how far along: first thing, after an hour, and at least every third answer ----
+  const overdue = (visit: Visit) => {
+    const t = visit.told;
+    return !t || t.day !== visit.day || Math.abs(minutesNow(visit) - t.minutes) >= 60 || now() - t.ms >= 3600_000 || t.n >= 2;
+  };
+  // Theirs alone, and not for somebody who only wants a pencil, threw him out, or is having a bad day.
+  const lead = (visit: Visit, who = selfName(visit)): string | null =>
+    who === selfName(visit) && goalOf(visit) !== "write" && !isOff(visit) && visit.low !== visit.day && overdue(visit) ? standing(visit, minutesNow(visit)) : null;
+  // An answer without it leaves it owed.
+  const noted = (visit: Visit, stamped: boolean) => {
+    visit.told = { day: visit.day, minutes: minutesNow(visit), ms: now(), n: stamped ? 0 : overdue(visit) ? 2 : visit.told!.n + 1 };
+  };
+  const ROOM = 140; // past this a spoken line is cut from its end
+  const roomFor = (visit: Visit) => ROOM - (labelled("", visit.profile) ? 17 : 0);
+  // In front of what he says; talk gives up its middle for it. Null when there is no room.
+  function led(visit: Visit, front: string, say: string, talk: boolean): string | null {
+    const parts = sentencesOf(say);
+    const ways = [say, ...(talk ? [[parts[0], parts.at(-1)].join(" "), parts.at(-1)!, parts[0]!] : [])];
+    const fits = ways.find((w) => front.length + 2 + w.length <= ROOM);
+    return fits === undefined ? null : `${front}. ${fits}`;
   }
 
   function stateOf(id: string, visit: Visit) {
@@ -251,7 +281,7 @@ export function createApp(options: Options = {}) {
     return {
       profile: visit.profile && borrowed.has(visit.profile) ? null : visit.profile, clock: clockOf(visit), mood: visit.mood,
       check: { lines: visit.lines.map(onPage) }, dinner: shownDinner ? (dinner as Dinner) : null,
-      tally: tally(visit, minutesNow(visit)), missing: missing(visit),
+      tally: tally(visit, minutesNow(visit)), missing: missing(visit), progress: progress(visit, minutesNow(visit)),
       canTalk: !deaf && caps.open(id, now()) && caps.voiceOpen(id, now()) && caps.earsOpen(id, now()),
       days: visit.days,
       ...(nudgeShown(visit) ? { nudge: nudgeShown(visit) } : {}),
@@ -484,8 +514,12 @@ export function createApp(options: Options = {}) {
     if (!volunteers(visit, who)) return null;
     const guess = cannedAnswer(text, visit, foods);
     if (guess.act === "fix") return null; // a correction is not something eaten
+    const pencilled = guess.act === "eat" ? null : biteNamed(missing(visit) ? visit.offer!.name : "");
+    if (pencilled) return sayOf(pencilled, visit);
     const eaten = guess.act !== "eat" ? [] : guess.lines.map((l) => ({ ...roundFood(l), id: 0, at: clockOf(visit), was: null }));
-    return nextBite({ ...visit, lines: [...visit.lines, ...eaten] }, minutesNow(visit))?.name ?? null;
+    const then = { ...visit, lines: [...visit.lines, ...eaten] };
+    const bite = nextBite(then, minutesNow(visit));
+    return bite && measured(bite, then, minutesNow(visit));
   }
 
   // The brain twice unreadable: the food still goes on the check, and talk that is no food stays talk.
@@ -594,8 +628,33 @@ export function createApp(options: Options = {}) {
   }
 
   // The fridge: the words are written here from what they named; the brain only guesses the figure.
-  type Turn = { say: string; mood: Mood; line?: Omit<Line, "id" | "at" | "was" | "who">; waiting: boolean };
-  async function fridge(heard: string, visit: Visit, thinks: boolean): Promise<Turn | null> {
+  type Turn = { say: string; mood: Mood; amounts?: string; line?: Omit<Line, "id" | "at" | "was" | "who">; waiting: boolean };
+  // One plate of what is there: how much of each, and the count of just that.
+  const NEAR = /^(?:jar|can|tin|bottle|tub|pot|box|pack|packet|bag|carton|loaf|bowl|plate|piece|bit|bite|cup|mug|glass|handful|serving|portion|chunk|hunk|slab|scoop|spoonful|spoon)$/;
+  async function plated(things: string[], visit: Visit, who: string, thinks: boolean): Promise<{ amounts: (width: number) => string; number: Figure }> {
+    const minutes = minutesNow(visit);
+    const share = [1, 1, 1, 0.85, 0.7][things.length] ?? 0.7;
+    const times = share * (isKid(visit, who) ? 0.6 : who === selfName(visit) ? appetite(visit, minutes) : 1);
+    const all = things.map((thing, i) => {
+      const q = quantity(thing);
+      const food = q.rest || thing;
+      // The capital of a sentence is not the food's own.
+      const as = i ? food : food.replace(/^[A-Z](?=[a-z])(?!reek|wiss|rench)/, (c) => c.toLowerCase());
+      // «two eggs», «a slice of pizza»: all there is. A jar of something is not one of it.
+      const most = q.amount !== null && !(q.unit && NEAR.test(q.unit)) ? q.amount : undefined;
+      const much = { times, most, kind: foods.whole(food)?.kind };
+      return { food, ...amountOf(food, much), short: (width: number) => amountOf(food, { ...much, as: excerpt(as, visit.profile, width) }).say };
+    });
+    // As anybody says it: what is counted first.
+    const amounts = (width: number) => capital(listed([...all.filter((a) => a.counted), ...all.filter((a) => !a.counted)].map((a) => a.short(width))));
+    const how: How = { food: things.join(", "), amount: null, unit: null, size: null, parts: all.map((a) => ({ food: a.food, amount: a.grams, unit: "g", size: null })) };
+    const got = all.every((a) => foods.whole(a.food)) ? foods.count(how) : null;
+    if (!got) return { amounts, number: await figure(things.join(", "), visit, thinks) };
+    const { who: _, what: __, ...number } = roundFood({ who: "", what: "", ...got, how });
+    return { amounts, number };
+  }
+
+  async function fridge(heard: string, visit: Visit, thinks: boolean, who = selfName(visit)): Promise<Turn | null> {
     const arrived = atFridge(heard);
     if (!arrived && !visit.fridge) return null;
     const seen = arrived ? arrived.seen : heard;
@@ -611,16 +670,31 @@ export function createApp(options: Options = {}) {
     const left = out.length ? ` Left off: ${out.map((t) => excerpt(t, visit.profile)).join(", ")}.` : "";
     if (!on.length) return { say: `Nothin' there goes on a plate at this table.${left} Name me somethin' else.`, mood: "worried", waiting: true };
     const what = on.join(", ");
-    const number = await figure(what, visit, thinks);
-    // What was left off goes first: a long line is cut from its end.
-    const say = `${left} ${what[0]!.toUpperCase()}${what.slice(1)}. That's a plate. Go.`.trim();
-    return { say: labelled(say, visit.profile), mood: "taking", line: { what, table: "Refrigerator Room", plate: true, ...number }, waiting: false };
+    const { amounts, number } = await plated(on, visit, who, thinks);
+    // What was left off goes first: a long line is cut from its end. No amount is, so the rest gives way.
+    const few = out.length ? ` Left off: ${excerpt(out[0]!, visit.profile, 20)}${out.length > 1 ? " and more" : ""}.` : "";
+    const plate = amounts(24);
+    const ways = [`${left} ${plate}. That's a plate. Go.`, `${left} ${plate}. Go.`, `${few} ${plate}. Go.`, `${few} ${amounts(16)}.`, `${few} ${amounts(10)}.`].map((s) => s.trim());
+    const say = ways.find((s) => s.length <= roomFor(visit)) ?? ways.at(-1)!;
+    return { say: labelled(say, visit.profile), mood: "taking", amounts: plate, line: { what, table: "Refrigerator Room", plate: true, ...number }, waiting: false };
   }
 
   // Things taken off a plate: the line is made again from what is left, and he says what the check shows.
   type Remade = Cut & { number: Awaited<ReturnType<typeof figure>> };
+  // The plate as he measured it, without what went; a plate he did not measure is counted again.
+  async function countLeft(cut: Cut, visit: Visit, thinks: boolean): Promise<Figure> {
+    const line = visit.lines.find((l) => l.id === cut.id);
+    const items = [...cut.gone, ...cut.left];
+    const parts = line?.how?.parts ?? [];
+    const kept = parts.filter((p) => cut.left.some((t) => (quantity(t).rest || t) === p.food));
+    const how: How = { food: cut.left.join(", "), amount: line?.how?.amount ?? null, unit: null, size: null, parts: kept };
+    const got = parts.length === items.length && kept.length === cut.left.length ? foods.count(how) : null;
+    if (!got) return figure(cut.left.join(", "), visit, thinks);
+    const { who: _, what: __, ...number } = roundFood({ who: "", what: "", ...got, how });
+    return number;
+  }
   const remake = async (cut: Cut, visit: Visit, thinks: boolean): Promise<Remade> =>
-    ({ ...cut, number: cut.left.length ? await figure(cut.left.join(", "), visit, thinks) : { kcal: null, protein: 0, carbs: 0, fat: 0, fiber: 0 } });
+    ({ ...cut, number: cut.left.length ? await countLeft(cut, visit, thinks) : { kcal: null, protein: 0, carbs: 0, fat: 0, fiber: 0 } });
 
   function takeOff(visit: Visit, cut: Remade): string {
     const line = visit.lines.find((l) => l.id === cut.id);
@@ -647,16 +721,18 @@ export function createApp(options: Options = {}) {
   const PUSHED = new Set([...BITES.flatMap((b) => b.of.map(([food]) => words(food).at(-1)!)), "salad", "soup", "vegetable", "fruit", "snack"]
     .filter((w) => !["oil", "date", "leftover", "mix"].includes(w)));
   // In a way that fits the thing, never the way of the last line, in `room` sentences.
-  function orderFor(bite: Bite, visit: Visit, after: Line[] = [], room = 2): string {
+  function orderFor(bite: Bite, visit: Visit, after: Line[] = [], room = 2, most = Infinity): string {
+    const says = sayOf(bite, visit);
     const list = after.length === 1 && goesOn(bite, after[0]!.what) ? ORDERS.topping
       : /\b(glass|smoothie|kefir)\b/.test(bite.name) ? ORDERS.drink : bite.min >= 3 ? ORDERS.plate : ORDERS.small;
     const turn = list.map((_, i) => list[(visit.turns + i) % list.length]!).filter((o) => sentencesOf(o).length <= room);
+    if (most < Infinity) turn.sort((a, b) => Number(a.length + says.length - 4 > most) - Number(b.length + says.length - 4 > most));
     const last = (visit.said.at(-1) ?? "").toLowerCase();
     const said = (o: string) => o.toLowerCase().split("food").every((part) => last.includes(part));
-    return (turn.find((o) => !said(o)) ?? turn[0]!).replace("FOOD", () => bite.name);
+    return (turn.find((o) => !said(o)) ?? turn[0]!).replace("FOOD", () => says);
   }
   function offer(visit: Visit, bite: Bite, turn: number, refused: string[] = []) {
-    visit.offer = { day: visit.day, name: bite.name, turn, refused };
+    visit.offer = { day: visit.day, name: bite.name, turn, refused, says: sayOf(bite, visit) };
     visit.bites = [...(visit.bites ?? []).filter((n) => n !== bite.name), bite.name].slice(-5);
     const today = visit.picked?.day === visit.day ? visit.picked.names : [];
     visit.picked = { day: visit.day, names: [...today.filter((n) => n !== bite.name), bite.name] };
@@ -665,47 +741,110 @@ export function createApp(options: Options = {}) {
   const volunteers = (visit: Visit, who: string) => who === selfName(visit) && goalOf(visit) !== "write" && !isKid(visit, who) && !isOff(visit);
 
   // Something of theirs went on the check: the brain's joke about it, then what to eat next, in code's words.
-  function orderNext(visit: Visit, added: Line[], say: string, turn: number, heard: string): string | null {
+  function orderNext(visit: Visit, added: Line[], say: string, turn: number, heard = "", full: string | null = null): string | null {
+    let front = full;
     const self = selfName(visit);
     const mine = added.filter((l) => l.who === self || l.who === "you");
     if (!mine.length || !volunteers(visit, self)) return null;
-    const bite = nextBite(visit, minutesNow(visit));
+    const minutes = minutesNow(visit);
+    const bite = nextBite(visit, minutes);
+    delete visit.offer; // they ate: the next amount is for the day as it now is
     const own = new Set(words([heard, ...visit.lines.flatMap((l) => [l.what, l.how?.food ?? ""])].join(" ")));
     const joke = jokeOf(say, own, PUSHED);
-    const quip = () => pick(QUIPS[quipKind(mine.map((l) => l.what).join(" "), heard, mine.some(isEating))], visit);
+    // The shelf's own line, one that leaves room when there is one; none rather than half an order.
+    const quip = (room: number) => {
+      const shelf = QUIPS[quipKind(mine.map((l) => l.what).join(" "), heard, mine.some(isEating))].map((q) => rightMeal(q, heard, minutes));
+      const short = shelf.filter((q) => q.length <= room);
+      return short.length ? pick(short, visit) : front ? "" : pick(shelf, visit);
+    };
+    const room = (front ? 140 : 130) - (labelled("", visit.profile) ? (front ? 17 : 8) : 0);
     // The joke, as much of it as leaves the whole answer short; a quip from the shelf when none is left.
-    const after = (end: string) => {
+    const after = (end: string, order = false) => {
+      const tail = !front ? end : order ? `${front}: ${end[0]!.toLowerCase()}${end.slice(1)}` : `${front}. ${end}`;
       const kept: string[] = [];
       for (const s of joke.slice(0, 2)) {
-        if ([...kept, s, end].join(" ").length > 130 || sentencesOf([...kept, s, end].join(" ")).length > 3) break;
+        if ([...kept, s, tail].join(" ").length > room || sentencesOf([...kept, s, tail].join(" ")).length > 3) break;
         kept.push(s);
       }
-      return `${kept.join(" ") || quip()} ${end}`;
+      return `${kept.join(" ") || quip(room - tail.length - 1)} ${tail}`.trim();
     };
     const unsure = stumped(visit.profile);
     if (unsure) return after(unsure);
     if (!bite) {
-      const { short, full } = balance(visit, minutesNow(visit));
-      const end = closed(visit, minutesNow(visit)) ? LINES.closed : full || !short.length ? LINES.covered : null;
+      const end = nothingMore(visit);
       return end ? labelled(after(end), visit.profile) : null;
     }
     offer(visit, bite, turn);
-    let line = after(orderFor(bite, visit, mine, 1));
+    // A way of saying it that leaves room for the joke, when there is one.
+    const tight = front && joke[0] && joke[0].length + 1 + front.length + 2 + sayOf(bite, visit).length + 5 > room;
+    if (tight) front = front!.replace("day's food is in", "day's in");
+    const most = front ? room - front.length - 2 - (joke[0] ? joke[0].length + 1 : 0) : Infinity;
+    const short = orderFor(bite, visit, mine, 1, most);
+    const line = after(short, true);
     // Room left for the longer way of saying it.
-    const head = line.slice(0, line.length - orderFor(bite, visit, mine, 1).length).trim();
-    line = `${head} ${orderFor(bite, visit, mine, Math.max(1, 3 - sentencesOf(head).length))}`;
-    return labelled(line, visit.profile);
+    const head = line.slice(0, line.length - short.length);
+    const long = orderFor(bite, visit, mine, Math.max(1, 3 - sentencesOf(head.slice(0, head.length - (front ? front.length + 2 : 0))).length), most);
+    const longer = `${head}${front ? long[0]!.toLowerCase() + long.slice(1) : long}`;
+    return labelled(front && longer.length > room ? line : longer, visit.profile);
+  }
+  // What he says when there is no bite to name; null when there should have been one.
+  function nothingMore(visit: Visit): string | null {
+    const minutes = minutesNow(visit);
+    const { short, full } = balance(visit, minutes);
+    if (closed(visit, minutes)) return covered(visit, minutes) ? LINES.closed : LINES.shut;
+    return full ? LINES.covered : !short.length ? LINES.goodForNow : null;
+  }
+
+  // Talk of the brain's that sends them to a food: code's food and code's amount, or none of it.
+  const SENT = /^(?:(?:now|so|then|and|but|next|just|please|go)[\s,]+)*(?:eat|have|grab|get|make|try|take|fix|pour|drink|go|start with)\b/i;
+  function measuredTalk(say: string, visit: Visit): { say: string; bite: Bite | null } {
+    const parts = sentencesOf(say);
+    const pushes = (s: string) => !s.includes("?") && SENT.test(s) && words(s).some((w) => PUSHED.has(w));
+    if (!parts.some(pushes)) return { say, bite: null };
+    const bite = biteNamed(missing(visit) ? visit.offer!.name : "") ?? nextBite(visit, minutesNow(visit));
+    const says = bite && sayOf(bite, visit);
+    let done = false;
+    const kept = parts.flatMap((s) => {
+      if (!pushes(s)) return [s];
+      if (!says || done) return [];
+      done = true;
+      return [s.includes(says) ? s : `Now ${says}.`];
+    });
+    return { say: labelled(kept.join(" ") || pick(VARIANTS.chat, visit), visit.profile), bite };
   }
 
   const REFUSED = /^(?:(?:nah|no|nope|um|uh|sorry|billy)[\s,.]+)*(?:i )?(?:(?:don['’]?t|do not|ain['’]?t) (?:have|got)(?: (?:that|any|it|those|them|one))?(?: (?:here|either|today))?|(?:am |['’]m )?(?:all )?out of (?:that|those|it|them))[.!]*$/i;
   const BARE_NO = /^(?:nah|no|nope)(?:[\s,]+(?:thanks|billy))?[.!]*$/i;
   const WHAT_NEXT = /^(?:(?:hey|billy|ok|okay|so|and|um)[\s,]+)*(?:what(?:['’]s| am i| else am i)? missing|what (?:should|do|can) i (?:eat|have|grab)(?: (?:now|next))?|what(?:['’]s| is)? next|what now|feed me)(?:[\s,]+(?:billy|now))?[?.!]*$/i;
   const NUMBERS_ASKED = /\bhow (?:many|much) (?:calories|cals|kcal|protein|carbs|fat|fib(?:er|re)|grams)\b|\b(?:what(?:['’]?s| is| are)|tell me|gimme) (?:my |the )?(?:calories|macros|protein|count)\b|^\W*(?:calories|macros)\??$/i;
-  const DAY_SAID: Record<DayWord, string> = {
-    "Runnin' on fumes": "You're runnin' on fumes.", "Somethin' in the tank": "Somethin' in the tank.",
-    "Fed": "You're fed.", "Fed, and then some": "You're fed, and then some.",
-  };
-  type Own = { say: string; mood: Mood; bite?: Bite; refused?: string[]; fridge?: boolean };
+  type Own = { say: string; mood: Mood; bite?: Bite; refused?: string[]; fridge?: boolean; stamped?: boolean };
+
+  // «What do I still have to eat?»: the hour, how far along, what is owed, and the one for now.
+  function whatIsLeft(visit: Visit): Own {
+    const minutes = minutesNow(visit);
+    const front = `${standing(visit, minutes)}.`;
+    const out = (say: string, bite?: Bite): Own => ({ say: labelled(`${front} ${say}`, visit.profile), mood: "taking", stamped: true, ...(bite ? { bite } : {}) });
+    if (stumped(visit.profile)) return out(stumped(visit.profile)!);
+    if (covered(visit, minutes)) return out(balance(visit, minutes).full ? LINES.covered : LINES.closed);
+    const room = roomFor(visit) - front.length - 1;
+    const pencilled = biteNamed(missing(visit) ? visit.offer!.name : "");
+    // What is on the check is the answer; else the first that leaves room to name two things more.
+    const others = ranked(visit, minutes).slice(0, 8);
+    const bites = pencilled ? [pencilled, ...others] : others;
+    const tries = [...(pencilled ? [[2, pencilled], [1, pencilled]] : []), ...[2, 1].flatMap((n) => others.map((b) => [n, b]))] as [number, Bite][];
+    for (const [least, bite] of tries) {
+      const left = owed(visit, minutes, bite);
+      for (let n = left.length; n >= Math.min(least, left.length) && n > 0; n--) {
+        const still = `Still owed: ${listed(left.slice(0, n))}. `;
+        const order = orderFor(bite, visit, [], 1, room - still.length);
+        if (still.length + order.length <= room) return out(still + order, bite);
+      }
+    }
+    if (bites[0]) return out(orderFor(bites[0], visit, [], 1, room), bites[0]);
+    // The kitchen would be closed, and they are not fed.
+    const [first, ...rest] = owed(visit, minutes);
+    return out(first ? `${rest.length ? `Still owed: ${listed(rest)}. ` : ""}Now ${first}.` : LINES.askFood);
+  }
 
   // «I don't have that», «what should I eat?», «how many calories?»: his own to answer, no brain.
   function biteWord(heard: string, visit: Visit, who: string): Own | null {
@@ -719,19 +858,19 @@ export function createApp(options: Options = {}) {
       return bite ? { say: labelled(`Fine. ${orderFor(bite, visit)}`, visit.profile), mood: "taking", bite, refused }
         : { say: LINES.whatHaveYou, mood: "taking", fridge: true };
     }
-    const numbers = NUMBERS_ASKED.test(heard) || asksTotal(heard);
-    if (!numbers && !WHAT_NEXT.test(heard)) return null;
+    const numbers = NUMBERS_ASKED.test(heard);
+    const left = !numbers && (asksLeft(heard) || asksTotal(heard));
+    if (!numbers && !left && !WHAT_NEXT.test(heard)) return null;
     const mine = who === selfName(visit);
+    if (left) return mine ? whatIsLeft(visit) : { say: isKid(visit, who) ? LINES.kidGoal : LINES.askFood, mood: "taking" };
     // What is already pencilled on the check is the answer: two answers to one question help nobody.
-    const pencilled = biteNamed(missing(visit) ?? "");
+    const pencilled = biteNamed(missing(visit) ? visit.offer!.name : "");
     const fed = !pencilled && /^Fed/.test(tally(visit, minutes).word ?? "") && visit.picked?.day === visit.day;
     const bite = mine && !isKid(visit, who) && !fed ? pencilled ?? nextBite(visit, minutes) : null;
-    const word = mine && ownLines(visit).length ? tally(visit, minutes).word : null;
-    const { short, full } = balance(visit, minutes);
-    const next = bite ? (/missing/i.test(heard) ? `${whyBite(visit, minutes, bite)} Go get ${bite.name}.` : orderFor(bite, visit)) : mine && stumped(visit.profile) ? stumped(visit.profile)! : mine && (fed || closed(visit, minutes)) ? LINES.closed : full || !short.length ? LINES.covered : "";
-    const lead = !numbers ? [] : [LINES.noNumbers, word ? DAY_SAID[word] : LINES.nothingYet];
-    const say = [...lead, next].filter(Boolean).join(" ") || LINES.askFood;
-    return { say: labelled(say, visit.profile), mood: "taking", ...(bite ? { bite } : {}) };
+    const next = bite ? orderFor(bite, visit) : mine && stumped(visit.profile) ? stumped(visit.profile)! : mine && fed ? LINES.closed : nothingMore(visit) ?? "";
+    const front = !numbers ? [] : [LINES.noNumbers, mine ? `${standing(visit, minutes)}.` : LINES.nothingYet];
+    const say = [...front, next].filter(Boolean).join(" ") || LINES.askFood;
+    return { say: labelled(say, visit.profile), mood: "taking", stamped: numbers && mine, ...(bite ? { bite } : {}) };
   }
 
   // ---- what an answer does to the check ----
@@ -759,6 +898,7 @@ export function createApp(options: Options = {}) {
     if (sore) say = dropCheckup(say) || LINES.sore;
     // Food is logged: how much, how big and what was in it are the kitchen's business, not a question.
     if (answer.act === "eat" || answer.act === "fix") say = dropQuiz(say) || LINES.gotIt;
+    if (answer.act === "eat") say = rightMeal(say, heard, minutesNow(visit));
 
     // A correction first, so "the last line" means the one already there.
     if (answer.act === "fix" || (answer.act === "eat" && answer.id !== null && answer.factor !== null)) {
@@ -799,7 +939,9 @@ export function createApp(options: Options = {}) {
         const old = visit.dinner?.plate ?? null;
         if (old) keepNah(visit, minutesNow(visit), old, plate);
         visit.dinner = makeDinner(plate, visit, old);
-        say = labelled(say, visit.profile);
+        const much = ` Make it ${howMuch(visit.dinner.plate, visit, minutesNow(visit))}.`;
+        const room = roomFor(visit) - much.length;
+        say = labelled(`${say.length <= room ? say : sentencesOf(say)[0]!.length <= room ? sentencesOf(say)[0] : "So ordered."}${much}`, visit.profile);
       }
     }
     // Talk that wanders: the same way back is not used twice running, and by the third he just asks.
@@ -874,7 +1016,10 @@ export function createApp(options: Options = {}) {
     return both;
   }
 
-  const remember = (visit: Visit, say: string) => { visit.said = [...visit.said, say].slice(-6); };
+  const remember = (visit: Visit, say: string, stamped = false) => {
+    visit.said = [...visit.said, say].slice(-6);
+    noted(visit, stamped);
+  };
 
   // ---- routes ----
   async function readTalk(req: Request): Promise<({ text: string } | { audio: File }) & { who?: unknown; fridge?: boolean }> {
@@ -960,7 +1105,10 @@ export function createApp(options: Options = {}) {
       visit.lines.push({ ...l, id: visit.nextId++, at: clockOf(visit), was: null, copyOf: `${date}:${l.id}` });
     }
     const added = visit.lines.filter((l) => !had.has(l.id));
-    return reply(id, visit, orderNext(visit, added, LINES.copied, visit.turns) ?? LINES.copied, "taking");
+    const front = lead(visit);
+    const say = orderNext(visit, added, LINES.copied, visit.turns, "", front);
+    noted(visit, !!say && !!front);
+    return reply(id, visit, say ?? LINES.copied, "taking");
   }
 
   function undo(id: string) {
@@ -1084,8 +1232,11 @@ export function createApp(options: Options = {}) {
       visit.lines.push({ id: visit.nextId++, at: clockOf(visit), who: name, what: plate, was: null, copyOf: tag, ...rough });
     }
     const added = visit.lines.filter((l) => !had.has(l.id));
-    const say = orderNext(visit, added, LINES.claimed, visit.turns) ?? labelled(LINES.claimed, visit.profile);
+    const front = lead(visit);
+    const ordered = orderNext(visit, added, LINES.claimed, visit.turns, "", front);
+    const say = ordered ?? labelled(LINES.claimed, visit.profile);
     const { shown, spoken } = voiceLine(say, "taking");
+    noted(visit, !!ordered && !!front);
     const out = reply(id, visit, shown, "taking");
     const mp3 = paid ? await speech(spoken, FIXED.has(shown) ? "" : id, id) : null;
     still(id);
@@ -1129,9 +1280,11 @@ export function createApp(options: Options = {}) {
     for (const line of others) visit.lines.push({ id: visit.nextId++, at, was: null, ...roundFood({ ...line, who }) });
     visit.turns++;
     const added = visit.lines.filter((l) => !before.has(l.id));
-    const say = orderNext(visit, added, LINES.claimed, visit.turns) ?? labelled(LINES.claimed, visit.profile);
+    const front = lead(visit, who);
+    const ordered = orderNext(visit, added, LINES.claimed, visit.turns, "", front);
+    const say = ordered ?? labelled(LINES.claimed, visit.profile);
     const { shown, spoken } = voiceLine(say, "taking");
-    remember(visit, shown);
+    remember(visit, shown, !!ordered && !!front);
     const out = reply(id, visit, shown, "taking");
     const voice = paid ? await voiced(apart, spoken, FIXED.has(shown) ? "" : id, id) : { speech: null };
     still(id);
@@ -1306,7 +1459,7 @@ export function createApp(options: Options = {}) {
     const asked = trouble || own ? null : plateCut(heard, earlier.lines, seat);
     let cut = asked ? await remake(asked, earlier, thinks) : null;
     let unsure = false;
-    const cold = trouble || own || cut ? null : await fridge(heard, earlier, thinks);
+    const cold = trouble || own || cut ? null : await fridge(heard, earlier, thinks, who);
     let answer: Answer | null = trouble ? null : own ? napkins : cut ? { ...napkins } : cold ? { ...napkins, mood: cold.mood, say: cold.say }
       : asksAboutChest(heard) ? napkins
       : thinks ? await think(said, earlier, fact, low, placeOf(heard), seat, low ? null : biteAfter(said, earlier, who)) : cannedAnswer(said, earlier, foods);
@@ -1352,6 +1505,11 @@ export function createApp(options: Options = {}) {
     if (own?.bite) offer(visit, own.bite, visit.turns + 1, own.refused);
     // Nobody else sits on the guided path's seat: whatever goes on it, they ate it.
     if (visit.judge) for (const line of visit.lines) if (!before.has(line.id)) line.who = selfName(visit);
+    if (answer?.model && answer.act === "chat" && !low && !own && !cold && !cut && answer !== napkins && volunteers(visit, who)) {
+      const talk = measuredTalk(result.say, visit);
+      if (talk.bite) offer(visit, talk.bite, visit.turns + 1);
+      result = { ...result, say: talk.say };
+    }
     const brains = result.say; // before anything of code's is put in front of it
     // A goal said along with food: acknowledged first.
     if (spoke && !own) result = { ...result, say: `${isKid(visit, who) ? LINES.kidGoal : goalAck[spoke.goal]} ${result.say}` };
@@ -1361,14 +1519,21 @@ export function createApp(options: Options = {}) {
     // Something of theirs went on: the next thing to eat is the answer. Not to somebody tired or low.
     const logged = !low && !own && !cold && !cut && !unsure && !moved && answer?.act === "eat";
     const added = logged ? visit.lines.filter((l) => !before.has(l.id)) : [];
-    const ordered = added.length ? orderNext(visit, added, answer!.model ? brains : "", visit.turns + 1, heard) : null;
+    const front = low || bodyAche(heard) ? null : lead(visit, who); // nobody is told the time while it hurts
+    const ordered = added.length ? orderNext(visit, added, answer!.model ? brains : "", visit.turns + 1, heard, front) : null;
     if (ordered) {
       const fumes = minutesNow(visit) >= 15 * 60 && tally(visit, minutesNow(visit)).word === "Runnin' on fumes";
       result = { say: ordered, mood: fumes ? "worried" : result.mood };
       if (spoke) result.say = `${isKid(visit, who) ? LINES.kidGoal : goalAck[spoke.goal]} ${result.say}`;
     }
-    const fixed = ready ? scripted(ready, visit) : null;
+    const fixed = ready ? scripted(ready, visit, cold?.amounts) : null;
     if (fixed) result = { ...result, say: labelled(fixed, visit.profile) };
+    let stamped = !!own?.stamped || (!!ordered && !!front);
+    // A plate refused for an allergy is said by itself.
+    if (!trouble && !fixed && !stamped && front && !(answer?.act === "dinner" && result.mood === "worried")) {
+      const say = led(visit, front, result.say, answer?.act === "chat" && !own && !cold && !cut);
+      if (say) [result, stamped] = [{ ...result, say }, true];
+    }
     // Something new on the check: an undo from before it would take that away too.
     if (JSON.stringify(visit.lines) !== had) visit.undo = null;
     moveOn(visit);
@@ -1382,10 +1547,10 @@ export function createApp(options: Options = {}) {
     if (low) visit.low = visit.day;
     let line = voiceLine(result.say, result.mood);
     // A turn that carried a fact carries no story.
-    if (answer && !fixed && !own && !moved && !ordered && !cold && !cut && !unsure && !fact && !bodyAche(heard)) line = voiceLine(tampa(visit, line.shown, result.mood, answer.act), result.mood);
+    if (answer && !stamped && !fixed && !own && !moved && !ordered && !cold && !cut && !unsure && !fact && !bodyAche(heard)) line = voiceLine(tampa(visit, line.shown, result.mood, answer.act), result.mood);
     // The trouble line is said whole: it is fixed, and the part about trusting somebody must not be cut.
     const shown = trouble ? LINES.starving : line.shown;
-    remember(visit, shown);
+    remember(visit, shown, stamped && !fixed);
     store.save(id, visit);
     // Anything the brain wrote is theirs alone, and so is anything not word for word in the code.
     // The fridge's words are the code's own, never the brain's.
@@ -1421,9 +1586,10 @@ export function createApp(options: Options = {}) {
   const mayBeSaid = (line: string, profile: Profile | null) => !stumped(profile) && !judge(line, profile).rule;
 
   // A ready answer's line, with the bite the check shows; null when there is none to name.
-  function scripted(ready: string, visit: Visit): string | null {
-    const bite = visit.offer?.day === visit.day ? visit.offer.name : null;
-    const line = SAID[ready]!;
+  function scripted(ready: string, visit: Visit, amounts?: string): string | null {
+    const bite = visit.offer?.day === visit.day ? visit.offer.says ?? visit.offer.name : null;
+    // At the fridge the plate is said with how much of it, in place of its name.
+    const line = amounts ? SAID[ready]!.replace(/^[^.]+/, () => amounts) : SAID[ready]!;
     if (!bite && /BITE|EAT/.test(line)) return null;
     const verb = /\b(glass|smoothie|kefir)\b/.test(bite ?? "") ? "Drink" : "Eat";
     const said = line.replace("BITE", () => capital(bite!)).replace("EAT", () => `${verb} ${bite}`);
@@ -1518,8 +1684,10 @@ export function createApp(options: Options = {}) {
       ? { say: kind === "missed" ? NUDGE.backMissed : NUDGE.backDinner, mood: (kind === "missed" ? "worried" : "fired") as Mood }
       : ring(kind, visit, minutesNow(visit));
     visit.mood = out.mood;
-    const line = voiceLine(out.say, out.mood);
-    remember(visit, line.shown);
+    const front = again ? null : lead(visit);
+    const said = front && out.say.length + front.length + 2 <= ROOM ? `${out.say} ${front}.` : null;
+    const line = voiceLine(said ?? out.say, out.mood);
+    remember(visit, line.shown, !!said);
     called(visit, kind, line.shown, again);
     calledNow(id); // said on the page: no message on top of it
     store.save(id, visit); // marked as made before any waiting, so it is not made twice
@@ -1590,7 +1758,15 @@ export function createApp(options: Options = {}) {
   async function api(req: Request, path: string, id: string, ticket: { next?: string }): Promise<unknown> {
     const route = `${req.method} ${path}`;
     if (route === "POST /api/judge" && store.load(id)?.judge) return guided(req, id);
-    if (route === "GET /api/state") return counter(id, load(id));
+    if (route === "GET /api/state") {
+      // The page opened: the next answer is the first of a visit.
+      const visit = load(id);
+      if (visit.told) {
+        delete visit.told;
+        store.save(id, visit);
+      }
+      return counter(id, visit);
+    }
     if (route === "POST /api/talk") return talk(req, id);
     if (route === "GET /api/voice") return ticketed(req, id);
     if (route === "GET /api/fridge") return fridgeLine(id);

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { LINES, inTrouble } from "../lib/billy";
 import { LEAN_NOTE, TONIGHT, goalSaid } from "../lib/goals";
 import { buildProfile, demoProfile } from "../public/setup.js";
-import { kitchen, visitor, gateway, eat } from "./helpers";
+import { kitchen, visitor, gateway, eat, unled } from "./helpers";
 
 const HOUR = 3600_000;
 const file = () => join(mkdtempSync(join(tmpdir(), "billy-")), "billy.db");
@@ -40,7 +40,7 @@ describe("saying it", () => {
   test("it is set, said back in one line, and nothing goes on the check", async () => {
     const d = diner();
     const r = await d.say("I want to eat less");
-    expect(r.say).toBe(LINES.goalSlow);
+    expect(unled(r.say)).toBe(LINES.goalSlow);
     expect(r.state.goal).toBe("slow");
     expect(r.state.check.lines).toHaveLength(0);
     expect((await d.say("I keep forgetting to eat")).state.goal).toBe("feed");
@@ -131,7 +131,7 @@ describe("slow me down", () => {
   test("how am I doing: in words, never a total", async () => {
     const d = await fed();
     const r = await d.say("how am I doing?");
-    expect(r.say).toStartWith("I don\'t do numbers.");
+    expect(r.say).toMatch(/day's food is in\. .*[a-z]/);
     expect(r.state.check.lines).toHaveLength(1);
   });
 
@@ -153,7 +153,7 @@ describe("slow me down", () => {
   test("no help to skip a meal", async () => {
     const d = await fed();
     const r = await d.say("help me skip dinner");
-    expect(r.say).toBe(LINES.noSkip);
+    expect(unled(r.say)).toBe(LINES.noSkip);
     expect(r.state.check.lines).toHaveLength(1);
   });
 });
@@ -251,7 +251,7 @@ describe("lunch from before setup", () => {
   test("still counts once they have a name", async () => {
     const d = await fed();
     await d.v.post("/api/profile", { profile: profile() });
-    expect((await d.say("how am I doing?")).say).toStartWith("I don\'t do numbers.");
+    expect((await d.say("how am I doing?")).say).toMatch(/day's food is in\. .*[a-z]/);
   });
 });
 
@@ -279,6 +279,6 @@ describe("late in the day", () => {
     expect((await (await big("bit of both", 19, 0))("I'm about to have a burger")).say).not.toContain("Half now");
   });
   test("how am I doing: words in every mode", async () => {
-    expect((await (await big("just write it down", 16, 1))("how am I doing")).say).toStartWith("I don\'t do numbers.");
+    expect((await (await big("just write it down", 16, 1))("how am I doing")).say).toMatch(/day's food is in\. .*[a-z]/);
   });
 });

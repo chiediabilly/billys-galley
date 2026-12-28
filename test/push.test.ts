@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../server";
 import { b64u, encrypt, knownEndpoint, MESSAGES, unb64u } from "../lib/push";
-import { visitor, NOON } from "./helpers";
+import { visitor, NOON, FIGURES } from "./helpers";
 
 const text = (s: string) => new TextEncoder().encode(s);
 const HOUR = 3600_000, DAY = 24 * HOUR;
@@ -323,7 +323,7 @@ describe("what he says", () => {
     const bodies = (await s.read()).map((m) => m.body);
     expect(bodies.length).toBeGreaterThan(6);
     expect(new Set(bodies).size).toBe(bodies.length);
-    for (const b of bodies) expect(b).not.toMatch(/\d/);
+    for (const b of bodies) expect(b).not.toMatch(FIGURES);
     for (const list of Object.values(MESSAGES)) for (const line of list) expect(line).not.toMatch(/\d/);
   });
 

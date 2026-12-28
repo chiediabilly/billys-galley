@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { eat, gateway, kitchen, NOON } from "./helpers";
+import { eat, gateway, kitchen, NOON, FIGURES } from "./helpers";
 import { HOW, JUDGE, READY, isNew } from "../public/judge.js";
 
 type App = ReturnType<typeof kitchen>["app"];
@@ -79,8 +79,8 @@ describe("played start to end", () => {
     expect(rid.state.nudge.back).toBe("16:10");
     expect(rid.state.judge.beat).toBe(5);
 
-    for (const r of [open, ate, four, plate, rid]) expect(r.say).not.toMatch(/\d/);
-    expect(four.picture.body).not.toMatch(/\d/);
+    for (const r of [open, ate, four, plate, rid]) expect(r.say).not.toMatch(FIGURES);
+    expect(four.picture.body).not.toMatch(FIGURES);
   });
 
   test("«Nothing» is answered with what to eat, and nothing is written", async () => {

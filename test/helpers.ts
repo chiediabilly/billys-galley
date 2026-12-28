@@ -59,7 +59,7 @@ export function visitor(app: ReturnType<typeof createApp>) {
   // As the page gets it.
   const raw = (path: string, data: unknown) =>
     send(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) }, true);
-  return { send, raw, post, record, say: (text: string) => post("/api/talk", { text }), state: async () => (await send("/api/state")).body };
+  return { id: () => cookie.split("=")[1] ?? "", send, raw, post, record, say: (text: string) => post("/api/talk", { text }), state: async () => (await send("/api/state")).body };
 }
 
 export type Call = { url: string; path: string; headers: Headers; body: any };
@@ -110,3 +110,9 @@ export const eat = (over: object = {}) =>
     say: "[shouting] One bagel. About three hundred. Sit down.",
     ...over,
   });
+
+// What he says without the hour and how far along, which come first on a first line.
+export const unled = (say: string) => say.replace(/^(?:Noon|Midnight|[A-Z][a-z]+ o'clock|[A-Z][a-z-]+ (?:past|to) [a-z]+), [^.:]+[.:] /, "");
+
+// How much of a food is said; calories, grams and what is in it never are.
+export const FIGURES = /calor|kcal|\bcals?\b|protein|carb|macro|\bgrams?\b|\b\d+ ?g\b/i;

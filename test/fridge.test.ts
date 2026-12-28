@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { LINES, VARIANTS } from "../lib/billy";
 import { dropBanned } from "../lib/character";
 import { placeOf, withoutPlace } from "../lib/fridge";
-import { kitchen, visitor, gateway, eat } from "./helpers";
+import { kitchen, visitor, gateway, eat, unled } from "./helpers";
 
 const seat = (over: object = {}) => ({ profile: { name: "Sam", table: [{ name: "Sam", kind: "me", nevers: [] }], tz: "UTC", ...over } });
 
@@ -40,7 +40,7 @@ describe("what's in there", () => {
     test(`«${said}» asks, and writes nothing`, async () => {
       const v = visitor(kitchen().app);
       const out = (await v.say(said)).body;
-      expect(out.say).toBe(LINES.whatsInThere);
+      expect(unled(out.say)).toBe(LINES.whatsInThere);
       expect(out.state.fridge).toBe(true);
       expect(out.state.check.lines).toHaveLength(0);
     });
@@ -51,7 +51,7 @@ describe("what's in there", () => {
     await v.say("I'm at the fridge");
     const out = (await v.say("I see meatballs, a pickle and that cheese")).body;
     expect(out.state.check.lines.map((l: any) => [l.what, l.table, l.kcal])).toEqual([["meatballs, pickle, cheese", "Refrigerator Room", null]]);
-    expect(out.say).toBe("Meatballs, pickle, cheese. That's a plate. Go.");
+    expect(out.say).toBe("4 meatballs, 1 pickle and half a fist of cheese. That's a plate. Go.");
     expect(out.state.fridge).toBe(false);
   });
 
@@ -80,7 +80,7 @@ describe("what's in there", () => {
     const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
     await v.say("I'm at the fridge");
     const out = (await v.say("ham, pickle, cheese")).body;
-    expect(out.say).toBe("Ham, pickle, cheese. That's a plate. Go.");
+    expect(out.say).toBe("3 slices of ham, 1 pickle and half a fist of cheese. That's a plate. Go.");
     expect(out.state.check.lines[0].what).toBe("ham, pickle, cheese");
   });
 

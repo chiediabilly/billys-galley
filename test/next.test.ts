@@ -7,7 +7,7 @@ import { BITES, nextBite } from "../lib/bites";
 import { openFoods } from "../lib/foods";
 import { isEating, portioned, tally } from "../lib/tally";
 import { blankVisit, type Line, type Profile, type Visit } from "../lib/store";
-import { eat, gateway, kitchen, visitor } from "./helpers";
+import { eat, FIGURES as NO_FIGURES, gateway, kitchen, visitor } from "./helpers";
 
 const data = (f: string) => JSON.parse(readFileSync(join(import.meta.dir, "..", "data", f), "utf8"));
 const foods = openFoods(data("foods.json"), data("house.json"));
@@ -157,10 +157,11 @@ describe("no number reaches the page", () => {
   test("asked for calories he says how the day stands, in words", async () => {
     const { v } = home();
     await raw(v, "two eggs and toast");
-    for (const q of ["how many calories?", "how am I doing?", "what are my macros?", "how much protein was that?"]) {
+    for (const q of ["how many calories?", "what are my macros?", "how much protein was that?"]) {
       const out = await raw(v, q);
       expect(out.say).toMatch(/^I don't do numbers\./);
-      expect(out.say).not.toMatch(/\d/);
+      expect(out.say).not.toMatch(NO_FIGURES);
+      expect(out.say).toContain("day's food is in");
       expect(out.state.check.lines.length).toBe(2);
     }
   });

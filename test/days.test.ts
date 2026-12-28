@@ -20,11 +20,11 @@ async function play(title: string, steps: [string, string][], over: Partial<Prof
   const at = (hhmm: string) => (k.clock.ms = MIDNIGHT + (Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3))) * 60_000);
   at(steps[0]![0]);
   await v.post("/api/profile", { profile: profile(over) });
-  const out: { at: string; text: string; say: string; missing: string | null; lines: any[]; dinner: any; word: string }[] = [];
+  const out: { at: string; text: string; say: string; missing: string | null; offer?: string; lines: any[]; dinner: any; word: string }[] = [];
   for (const [time, text] of steps) {
     at(time);
     const body = text === "(bell)" ? (await v.post("/api/bell", {})).body : (await v.raw("/api/talk", { text })).body;
-    out.push({ at: time, text, say: body.say, missing: body.state.missing, lines: body.state.check.lines, dinner: body.state.dinner, word: body.state.tally.word });
+    out.push({ at: time, text, say: body.say, missing: body.state.missing, offer: k.app.peek(v.id())?.offer?.name, lines: body.state.check.lines, dinner: body.state.dinner, word: body.state.tally.word });
   }
   if (process.env.DAYS) console.log(`\n== ${title}\n` + out.map((o) => `${o.at}  ${o.text}\n       ${o.say}`).join("\n"));
   return out;
@@ -41,11 +41,11 @@ describe("five days", () => {
     ]);
     expect(d[0]!.missing).toMatch(BREAKFAST);
     expect(d[4]!.missing).toBeTruthy();
-    expect(d[5]!.say).toMatch(/Nothin'|empty|roughage|No bread/);
+    expect(d[5]!.say).toMatch(/^Twenty-five to three, .*Still owed: /);
     const claimed = d[7]!.lines.find((l) => /plates of/.test(l.what));
     expect(claimed.what).toStartWith("two plates of ");
     expect(d[7]!.lines.some((l) => /beer/.test(l.what))).toBe(true);
-    expect(d[8]!.say).toBe("You're fed. Kitchen's closed.");
+    expect(d[8]!.say).toEndWith("You're fed. Kitchen's closed.");
     expect(d[8]!.missing).toBeNull();
   });
   test("the big breakfast", async () => {
@@ -54,14 +54,14 @@ describe("five days", () => {
       ["12:40", "what am I missing?"], ["19:00", "a bowl of soup"], ["21:30", "what next?"],
     ]);
     expect(d[1]!.missing).toBeTruthy();
-    expect(PARTNERS.get("salad")).toContain(d[1]!.missing!);
+    expect(PARTNERS.get("salad")).toContain(d[1]!.offer!);
   });
   test("the vegetarian", async () => {
     const d = await play("vegetarian", [
       ["07:30", "a yogurt"], ["12:00", "a salad"], ["15:00", "toast"], ["17:00", "what should I eat?"],
     ], { allergies: ["vegetarian"] });
-    expect(d[0]!.missing).toBe("pumpkin seeds");
-    expect(d[0]!.say).toContain("Now put pumpkin seeds on it.");
+    expect(d[0]!.missing).toBe("a handful of pumpkin seeds");
+    expect(d[0]!.say).toContain("now put a handful of pumpkin seeds on it.");
     for (const o of d) expect(o.missing ?? "").not.toMatch(/bacon|ham|turkey|chicken|salami|tuna|salmon|sardine|beef/);
   });
   test("the nut allergy", async () => {
@@ -75,7 +75,7 @@ describe("five days", () => {
       ["09:00", "an apple"], ["10:45", "some chips"], ["12:00", "a cookie"], ["15:00", "some crackers"],
       ["17:00", "a chocolate bar"], ["20:45", "a banana"],
     ]);
-    const picks = d.map((o) => o.missing).filter(Boolean) as string[];
+    const picks = d.map((o) => o.missing && o.offer).filter(Boolean) as string[];
     const mains = picks.map((p) => biteNamed(p)!.of[0]![0]);
     expect(new Set(mains).size).toBe(mains.length);
     expect(mains.filter((m) => m === "avocado").length).toBeLessThanOrEqual(1);

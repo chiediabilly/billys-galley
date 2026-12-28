@@ -88,8 +88,8 @@ describe("the tour and their allergies", () => {
 
   test("what he says on the tour keeps to their allergy words, and their row is not written", async () => {
     const free = await tour(null);
-    expect(free[2]).toContain("Cheddar on a cracker");
+    expect(free[2]).toContain("half a fist of cheddar");
     const careful = await tour(["dairy"]);
-    expect(careful[2]).not.toContain("Cheddar on a cracker");
+    expect(careful[2]).not.toContain("half a fist of cheddar");
   });
 });

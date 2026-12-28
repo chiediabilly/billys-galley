@@ -2,6 +2,7 @@
 import { VARIANTS, byNameOnly, isSafe, labelled, pick, stumped, unknownAllergies, words } from "./billy";
 import { hadLunch } from "./nudge";
 import { balance, figures, greenPlate, judge, judgeDinner, matchRecipe, RECIPES, score, whyFor, type Recipe } from "./recipes";
+import { plateful } from "./measures";
 import { LEAN_NOTE, TONIGHT, goalOf, selfName, slowing } from "./goals";
 import { isEating, tally } from "./tally";
 import type { Dinner, Mood, Nah, Visit } from "./store";
@@ -185,6 +186,14 @@ export function chooseDinner(visit: Visit, minutes: number): Dinner | null {
   return makeDinner(plate, visit, crossed, why, lean);
 }
 
+/** How much of tonight's plate, for each at the table: more when lunch got away, less when the day is covered or slowing. */
+export function howMuch(plate: string, visit: Visit, minutes: number): string {
+  const day = balance(visit, minutes);
+  const size = day.full || slowing(visit, selfName(visit), minutes) ? "small"
+    : day.low && kindsOfDay(visit, minutes).includes("missed lunch") ? "big" : "usual";
+  return plateful(plate, size, visit.profile?.table.length || 1);
+}
+
 // ---- what he remembers ----
 export function keepNah(visit: Visit, minutes: number, refused: string, wanted: string) {
   if (same(refused, wanted)) return;
@@ -240,5 +249,5 @@ export function ring(kind: "missed" | "dinner", visit: Visit, minutes: number): 
   const lines = d.lean ? VARIANTS.lean
     : !kindsOfDay(visit, minutes).includes("missed lunch") ? VARIANTS.dinner
     : minutes < minutesOf(visit.profile?.dinnerAt ?? "16:00") ? VARIANTS.early : VARIANTS.hungry;
-  return { say: labelled(fill(pick(lines, visit), d.plate, d.pull), visit.profile), mood: "fired" };
+  return { say: labelled(fill(pick(lines, visit), `${d.plate}, ${howMuch(d.plate, visit, minutes)}`, d.pull), visit.profile), mood: "fired" };
 }

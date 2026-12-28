@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { LINES, VARIANTS } from "../lib/billy";
 import { dropBanned } from "../lib/character";
-import { kitchen, visitor, gateway, eat } from "./helpers";
+import { kitchen, visitor, gateway, eat, unled } from "./helpers";
 
 const answer = (over: object) => JSON.stringify({ act: "chat", lines: [], mood: "taking", say: "Half an avocado and rice, that's the check.", ...over });
 const food = (kcal: number) => eat({ lines: [{ who: "you", what: "x", kcal, protein: 20, carbs: 10, fat: 10 }] });
@@ -32,7 +32,7 @@ describe("taking one thing off a fridge plate", () => {
     expect(whats((await v.say("take the ham and the pickles off")).body)).toEqual(["cheese"]);
     const out = (await v.say("take the cheese off")).body;
     expect(whats(out)).toEqual([]);
-    expect(out.say).toBe(LINES.takenOff);
+    expect(unled(out.say)).toBe(LINES.takenOff);
   });
 
   test("with no model the line is re-made, and no number is made up", async () => {
@@ -95,7 +95,7 @@ describe("an empty fridge", () => {
       const g = gateway({ chat: [answer({ say: "What are you craving?" })] });
       const v = visitor(kitchen({ env: g.env, fetch: g.fake }).app);
       const out = (await v.say(said)).body;
-      expect(out.say).toBe(LINES.nothingThere);
+      expect(unled(out.say)).toBe(LINES.nothingThere);
       expect(out.say).toContain("bread, an egg, a jar");
       expect(out.state.check.lines).toHaveLength(0);
       expect(out.state.fridge).toBe(true);
@@ -156,7 +156,7 @@ describe("no small orders", () => {
   test("an order with nothing else never turns into «got it down»", async () => {
     const g = gateway({ chat: [answer({ say: "Wipe the counter." })] });
     const out = (await visitor(kitchen({ env: g.env, fetch: g.fake }).app).say("hello there")).body;
-    expect(VARIANTS.chat.some((l) => out.say.startsWith(l))).toBe(true);
+    expect(VARIANTS.chat.some((l) => unled(out.say).startsWith(l))).toBe(true);
   });
 
   test("the brain is told", async () => {

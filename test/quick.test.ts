@@ -5,7 +5,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LINES } from "../lib/billy";
-import { eat, gateway, kitchen, visitor } from "./helpers";
+import { eat, gateway, kitchen, visitor, unled } from "./helpers";
 
 const file = () => join(mkdtempSync(join(tmpdir(), "billy-")), "billy.db");
 type Opts = Parameters<typeof gateway>[0];
@@ -42,11 +42,12 @@ describe("the fridge line, fetched ahead", () => {
 
   test("said the old way, it is the same shared voice", async () => {
     const s = speaking();
-    await s.v.say("I'm at the fridge");
-    await visitor(s.app).say("I'm at the fridge");
+    // The first line of a visit has the hour in it, and is that visitor's own; after it the line is everybody's.
+    const other = visitor(s.app);
+    for (const v of [s.v, other]) for (let i = 0; i < 2; i++) await v.say("I'm at the fridge");
     await s.v.send("/api/fridge");
-    expect(s.spoken()).toBe(1);
-    expect(s.rows("SELECT visitor FROM voice").map((r) => r.visitor)).toEqual([""]);
+    expect(s.spoken()).toBe(3);
+    expect(s.rows("SELECT visitor FROM voice WHERE visitor = ''")).toHaveLength(1);
   });
 
   test("what holds their own words stays theirs alone", async () => {
@@ -54,8 +55,8 @@ describe("the fridge line, fetched ahead", () => {
     await s.v.say("I'm at the fridge");
     await s.v.say("ham, pickle");
     const mine = s.rows("SELECT visitor, key FROM voice").filter((r) => r.visitor !== "");
-    expect(mine).toHaveLength(1);
-    expect(mine[0].key).toContain("Ham, pickle.");
+    expect(mine).toHaveLength(2);
+    expect(mine.some((r: any) => /slices of ham and|1 pickle/.test(r.key))).toBe(true);
     expect(s.rows("SELECT key FROM voice WHERE visitor = ''").some((r) => /pickle/i.test(r.key))).toBe(false);
   });
 });
@@ -80,7 +81,9 @@ describe("«I'm at the fridge», said by the phone", () => {
     ["I'm having a bagel", undefined],
   ])("«%s» answers as if the server had opened it", async (words, profile) => {
     const { a, b } = await both(words, profile);
-    expect([b.say, b.mood, b.state.check, b.state.fridge]).toEqual([a.say, a.mood, a.state.check, a.state.fridge]);
+    // The phone said the first line, so the hour comes with this one instead.
+    const food = (s: string) => unled(s).match(/\d .*?(?= Go\.|\.)/)?.[0] ?? unled(s);
+    expect([food(b.say), b.mood, b.state.check, b.state.fridge]).toEqual([food(a.say), a.mood, a.state.check, a.state.fridge]);
   });
 
   test("a recording carries it too", async () => {

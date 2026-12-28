@@ -2,8 +2,8 @@
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, linkSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { labelled, unknownAllergies } from "./billy";
-import { BITES, ranked, safeBite } from "./bites";
-import { dueCall } from "./dinner";
+import { BITES, measured, ranked, safeBite } from "./bites";
+import { dueCall, howMuch } from "./dinner";
 import { callback, isOff, waiting } from "./nudge";
 import { isEating } from "./tally";
 import type { Visit } from "./store";
@@ -154,7 +154,7 @@ export function dueMessage(visit: Visit, phone: Phone, clock: Clock): Due | null
   return now - last >= (visit.profile?.checkAfterHours ?? 4) * 60 ? { kind: "missed", again: false } : null;
 }
 
-// ---- what he says. No figure anywhere. ----
+// ---- what he says: the food with how much of it, and no other figure. ----
 export const MESSAGES = {
   missed: [
     "NAME! Nothin' on your check. Grab FOOD, then tell me.",
@@ -170,7 +170,7 @@ export const MESSAGES = {
   ],
   dinner: [
     "NAME. Dinner: PLATE. Pull PULL out now.",
-    "PLATE tonight, NAME. Get PULL out before you forget me.",
+    "Tonight, NAME: PLATE. Get PULL out before you forget me.",
     "NAME! It's PLATE. PULL. Out. Now.",
     "Dinner's on the rail, NAME: PLATE. Move PULL.",
   ],
@@ -181,14 +181,14 @@ export const MESSAGES = {
   ],
 };
 // One thing to grab, from the same list he orders from.
-const UNASKED = ["a banana", "an apple", "a pear"]; // nothing known about them: the plainest
+const UNASKED = ["1 banana", "1 apple", "1 pear"]; // nothing known about them: the plainest
 
 function grabs(visit: Visit, minutes: number): string[] {
   const profile = visit.profile;
   if (!profile) return UNASKED;
   if (unknownAllergies(profile).length) return [];
   const best = ranked(visit, minutes).slice(0, 7);
-  return (best.length ? best : BITES.filter((b) => safeBite(b, profile)).slice(0, 7)).map((b) => b.name);
+  return (best.length ? best : BITES.filter((b) => safeBite(b, profile)).slice(0, 7)).map((b) => measured(b, visit, minutes));
 }
 
 /** The words of one message; `n` turns the lines and the food, so no two in a row are alike. */
@@ -201,7 +201,7 @@ export function words(due: Due, visit: Visit, n: number, minutes = 12 * 60): str
   const name = profile?.name && !/\d/.test(profile.name) ? profile.name : "pal";
   let line = list[n % list.length]!;
   if (due.kind === "dinner" && (!d || /\d/.test(d.plate))) line = "NAME. Dinner time. Come and see what's on.";
-  line = line.replace("NAME", () => name).replace("PLATE", () => d?.plate ?? "").replace("PULL", () => d?.pull ?? "").replaceAll("FOOD", () => food);
+  line = line.replace("NAME", () => name).replace("PLATE", () => (d ? `${d.plate}, ${howMuch(d.plate, visit, minutes)}` : "")).replace("PULL", () => d?.pull ?? "").replaceAll("FOOD", () => food);
   line = line.replace(/(^|[.!?] )([a-z])/g, (_, before, letter) => before + letter.toUpperCase());
   return labelled(line, profile);
 }

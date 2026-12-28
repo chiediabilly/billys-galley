@@ -10,7 +10,7 @@ import { openFoods } from "../lib/foods";
 import { recordingSeconds } from "../lib/length";
 import { createApp } from "../server";
 import { mp4, webm } from "./audio";
-import { gateway, kitchen, visitor, NOON } from "./helpers";
+import { gateway, kitchen, visitor, NOON, unled } from "./helpers";
 
 const data = (name: string) => JSON.parse(readFileSync(join(import.meta.dir, "..", "data", name), "utf8"));
 const foods = openFoods(data("foods.json"), data("house.json"));
@@ -267,7 +267,7 @@ describe("the dinner behind the drama", () => {
   test("nearly fainting with hunger writes nothing down when the brain is away", async () => {
     const body = await visitor(kitchen().app).say("I nearly passed out from hunger");
     expect(body.body.state.check.lines).toHaveLength(0);
-    expect(body.body.say).toBe(LINES.askFood);
+    expect(unled(body.body.say)).toBe(LINES.askFood);
   });
 });
 

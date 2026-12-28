@@ -15,6 +15,7 @@ describe("the check", () => {
       profile: null, clock: "12:00", mood: "opening",
       check: { lines: [], totals: { kcal: 0, protein: 0, carbs: 0, fat: 0 } },
       tally: { strokes: 0, word: "Runnin' on fumes" }, missing: null,
+      progress: { part: 0, word: "nothin' yet", left: ["a palm and a half of chicken", "a fist and a half of salad", "1 apple"] },
       dinner: null, canTalk: true,
       days: 1, yesterday: null, chest: null, fridge: false, canUndo: false,
     });

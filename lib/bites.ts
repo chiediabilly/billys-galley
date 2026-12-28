@@ -6,12 +6,14 @@ import { unknownAllergies, words } from "./billy";
 import { balance, GREEN_FOOD, type Nutrient } from "./balance";
 import { openFoods, type Foods } from "./foods";
 import { goalOf } from "./goals";
+import { amountOf, listed } from "./measures";
 import { recipeRule } from "./recipes";
-import { ownLines, tally } from "./tally";
+import { dayGone, ownLines, tally } from "./tally";
 import type { Profile, Visit } from "./store";
 
 export type Bite = {
-  name: string; // as he says it, after «now»
+  name: string; // what it is called here; the customer hears it with its amount
+  say?: string; // «{0:egg} on {1:toast}»: each food of `of` measured, `*` for all of it, `1+2` for some
   of: [string, number][]; // foods of the table, and grams
   on?: string[]; // what it goes on: «put it on it»
   only?: boolean; // nothing on its own: offered only with what it goes on in their hand
@@ -30,7 +32,7 @@ const json = (name: string) => JSON.parse(readFileSync(join(DATA, name), "utf8")
 export const BITES = json("bites.json") as Bite[];
 
 let table: Foods | null = null;
-const foods = () => (table ??= openFoods(json("foods.json"), existsSync(join(DATA, "house.json")) ? json("house.json") : undefined));
+export const foods = () => (table ??= openFoods(json("foods.json"), existsSync(join(DATA, "house.json")) ? json("house.json") : undefined));
 
 type Gives = { protein: number; fiber: number; green: number; fat: number; carbs: number; energy: number };
 const given = new Map<Bite, Gives>();
@@ -51,6 +53,26 @@ function gives(b: Bite): Gives {
   given.set(b, g);
   return g;
 }
+/** More on an empty day, less on a covered one: 1 is what the lists were written with. */
+export function appetite(visit: Visit, minutes: number): number {
+  const { short, full } = balance(visit, minutes);
+  if (full || !short.length) return 0.6;
+  const kcal = ownLines(visit).reduce((n, l) => n + (l.kcal ?? 0), 0);
+  const most = goalOf(visit) === "slow" ? 0.8 : 1.2;
+  return Math.min(most, Math.max(0.6, 1.2 - (0.4 * kcal) / (2000 * dayGone(minutes))));
+}
+
+/** The bite with how much of it, for this day: «2 eggs on 2 slices of toast». */
+export function measured(b: Bite, visit: Visit, minutes: number): string {
+  const times = appetite(visit, minutes);
+  const amount = (which: string, name: string) => {
+    const of = which === "*" ? b.of : which.split("+").map((i) => b.of[Number(i)]!);
+    return amountOf(name, { grams: of.reduce((n, [, g]) => n + g, 0), times }).say;
+  };
+  if (b.say) return b.say.replace(/\{([\d+*]+):([^}]+)\}/g, (_, which, name) => amount(which, name));
+  return listed(b.of.map(([food], i) => amount(String(i), food)));
+}
+
 const ENOUGH: Gives = { protein: 15, fiber: 6, green: 80, fat: 15, carbs: 40, energy: 350 };
 const LIGHT = 260; // what somebody slowing down is offered
 
@@ -156,23 +178,6 @@ export const dinnerEaten = (visit: Visit) => ownLines(visit).some((l) => l.copyO
 export function closed(visit: Visit, minutes: number): boolean {
   if (balance(visit, minutes).full) return true;
   return (dinnerEaten(visit) || minutes >= CLOSING) && tally(visit, minutes).word !== "Runnin' on fumes";
-}
-
-const WHY: Record<Nutrient, (since: string) => string> = {
-  protein: (since) => `Nothin' that sticks to your ribs ${since}.`,
-  energy: () => "You're runnin' on empty.",
-  green: (since) => `No fruit, nothin' green on you ${since}.`,
-  fiber: (since) => `No roughage in you ${since}.`,
-  fat: () => "Nothin' rich in you, you'll be starved in an hour.",
-  carbs: () => "No bread, no rice, nothin' to run on.",
-};
-/** Why this bite, as food: the worst gap it really fills. */
-export function whyBite(visit: Visit, minutes: number, bite: Bite): string {
-  const { short } = balance(visit, minutes);
-  const g = gives(bite);
-  const what = short.find((n) => g[n] >= ENOUGH[n] / 3) ?? short[0] ?? "energy";
-  const early = ownLines(visit).some((l) => minutesOf(l.at) < BREAKFAST_TO);
-  return WHY[what](early && minutes >= 12 * 60 ? "since breakfast" : "today");
 }
 
 // Whether what they have had today already is this: its main foods, and toast is bread.
