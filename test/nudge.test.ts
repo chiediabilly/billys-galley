@@ -129,10 +129,12 @@ describe("Ten minutes", () => {
 
   test("a dinner put off comes back as dinner", async () => {
     const s = await seated();
-    await s.ring("16:00");
+    const { plate } = (await s.ring("16:00")).state.dinner;
     await s.tap("later");
     s.later(10);
-    expect(await s.poll()).toMatchObject({ kind: "dinner", say: NUDGE.backDinner });
+    const back = await s.poll();
+    expect(back.kind).toBe("dinner");
+    expect(back.say.toLowerCase()).toBe(NUDGE.backDinner.replace("DISH", plate).toLowerCase());
   });
 
   test("after the callback there is no second ten minutes", async () => {

@@ -480,9 +480,9 @@
    },
    "steps": [
     "Cut the potatoes in sticks, oil 'em, into a 425°F (220°C) oven. Now.",
-    "Four patties, salt, a screaming hot pan. Don't squash 'em.",
-    "Flip once. They're done at 160°F (71°C) in the middle, not before.",
-    "Toast the buns, stack it up, eat over a plate like a human."
+    "{One patty|N patties}, salt, a screaming hot pan. Don't squash {it|'em}.",
+    "Flip once. {It's|They're} done at 160°F (71°C) in the middle, not before.",
+    "Toast the {bun|buns}, stack it up, eat over a plate like a human."
    ]
   },
   {
@@ -500,7 +500,7 @@
     "oil": 15
    },
    "steps": [
-    "Shape four patties. Wet hands, they stick less.",
+    "Shape {one patty|N patties}. Wet hands, {it sticks|they stick} less.",
     "Hot pan, a little oil, until 165°F (74°C) in the middle.",
     "Beans go in the next pan till they squeak.",
     "Bun, avocado, tomato, lettuce. Beans on the side, no arguing."
@@ -527,9 +527,9 @@
    },
    "steps": [
     "Mash the beans with the chopped onion and breadcrumbs. No egg in these.",
-    "Four patties. Press 'em firm or they fall apart on ya.",
-    "Fry in hot oil till crusty on both sides. Leave 'em be.",
-    "Toast the buns, avocado on, corn next to it."
+    "{One patty|N patties}. Press {it|'em} firm or {it falls|they fall} apart on ya.",
+    "Fry in hot oil till crusty on both sides. Leave {it|'em} be.",
+    "Toast the {bun|buns}, avocado on, corn next to it."
    ]
   },
   {

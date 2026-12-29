@@ -83,6 +83,11 @@ export const LINES = {
   covered: "That's the day covered. I'm done naggin'.",
   shut: "Kitchen's closed. Still hungry, holler.",
   goodForNow: "You're good for now. I'll holler.",
+  nameOne: "Name me one thing you can see.",
+  smellIt: "Can't smell it from here. Any doubt, toss it. What else you see?",
+  notFromHere: "Can't tell from back here. Name me one thing you can see.",
+  fedFridge: "You're fed. The box can wait. Still hungry in ten minutes?",
+  holler: "Holler.",
   whatHaveYou: "What HAVE you got? Name me what you can see.",
 };
 
@@ -191,6 +196,19 @@ function compile(profile: Profile): Compiled {
   return done;
 }
 
+/** Eaten all the same: «Dairy's on your list.» Null when none of it breaks an allergy at this table. */
+export function onYourList(lines: Pick<Food, "what" | "how">[], profile: Profile | null): string | null {
+  const rules = lines.length ? (profile?.allergies ?? []) : [];
+  const eaten = words(lines.flatMap(({ what, how }) => [what, how?.food ?? "", ...[...(how?.parts ?? []), ...(how?.with ?? [])].map((p) => p.food)]).join(" | "));
+  const broken = rules.filter((rule) => blocks(rule, true).some((b) => holds(eaten, b))).slice(0, 2);
+  if (!broken.length) return null;
+  // A whole sentence in the box is quoted, not bent into a word.
+  if (broken.some((r) => r.split(/\s+/).length > 2)) return `That's on your list: ${excerpt(broken[0]!, profile)}.`;
+  const named = broken.join(" and ").toLowerCase();
+  const many = broken.length > 1 || (/s$/.test(named) && !/(?:ss|us)$/.test(named));
+  return `${named[0]!.toUpperCase()}${named.slice(1)}${many ? " are" : "'s"} on your list.`;
+}
+
 // The first allergy or never at the table that this plate runs into.
 export function brokenRule(plate: string, profile: Profile | null): Rule | null {
   if (!profile) return null;
@@ -260,6 +278,10 @@ export const VARIANTS = {
     "NAME! Big plate tonight: PLATE. Pull PULL out now.",
     "NAME. PLATE, a big one. Get PULL outta the freezer.",
   ],
+  // The day is covered: the others at the table still get dinner, and a button still rings.
+  fedTable: ["NAME, you're fed. The table ain't: PLATE. Pull PULL out now.", "You're done, NAME. The others get PLATE. Pull PULL out now."],
+  fedAlone: ["NAME, you're fed. If you still want it: PLATE. Pull PULL out now."],
+  fed: ["NAME! You're fed. I only rang to see if the bell works.", "NAME. You're fed today. Your stool's here, that's all."],
   fix: [
     "Fixed. Nobody wake accounting.",
     "Pencil's out. The record now shows otherwise.",
@@ -975,7 +997,7 @@ export function cannedAnswer(text: string, visit: Visit, foods: Foods): Answer {
   }
   if (factor === 0) return { ...base, act: "chat", mood: "suspicious", say: LINES.whichOne };
   const nah = t.match(/^(?:nah|no|nope)\b[\s,.!]*(.+?)[.!]*$/i);
-  if (nah && visit.dinner) return { ...base, act: "dinner", plate: nah[1]!, mood: "suspicious", say: `${nah[1]}. So ordered. The old one's been let go.` };
+  if (nah && visit.dinner) return { ...base, act: "dinner", plate: nah[1]!, mood: "suspicious", say: `${nah[1]![0]!.toUpperCase()}${nah[1]!.slice(1)}. So ordered. The old one's been let go.` };
   if (/\?$|^(hi|hey|hello|yo|thanks|thank you)\b[\s!.]*$/i.test(t)) {
     return { ...base, act: "chat", mood: "opening", say: pick(VARIANTS.chat, visit) };
   }

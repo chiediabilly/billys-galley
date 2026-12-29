@@ -179,11 +179,17 @@ export function amount(i: Ingredient, people: number): string {
   return `${said} ${i.as}${cups >= 0.25 ? ` (${measure(cups, 4)} ${counted(Math.round(cups * 4) / 4, "cup")})` : ""}`;
 }
 
+const PEOPLE = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+/** The steps for so many people: «{One patty|N patties}» is one thing for one, and as many as they are for more. */
+export const stepsFor = (recipe: Recipe, people: number) => recipe.steps.map((step) => step
+  .replace(/\{([^|}]*)\|([^}]*)\}/g, (_, one: string, many: string) => (people === 1 ? one : many.replace(/\bN\b/, PEOPLE[people] ?? String(people))))
+  .replace(/^[a-z]/, (c) => c.toUpperCase()));
+
 export function cardFor(dinner: Dinner, profile: Profile | null): Card | null {
   const recipe = dinner.recipe ? recipeNamed(dinner.recipe) : null;
   if (!recipe || recipeRule(recipe, profile)) return null;
   const people = profile?.table.length || 1;
-  return { minutes: recipe.minutes, for: people, buy: recipe.ingredients.map((i) => amount(i, people)), steps: recipe.steps };
+  return { minutes: recipe.minutes, for: people, buy: recipe.ingredients.map((i) => amount(i, people)), steps: stepsFor(recipe, people) };
 }
 
 // ---- «what do I need?», «how do I make it?» ----

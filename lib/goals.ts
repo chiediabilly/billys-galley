@@ -32,8 +32,12 @@ const seatOf = (visit: Visit, who: string): Person | undefined => {
 const isSelf = (visit: Visit, who: string) => who === selfName(visit);
 
 export const isKid = (visit: Visit, who: string) => seatOf(visit, who)?.kind === "kid";
-export const goalOf = (visit: Visit, who = selfName(visit)): Goal | undefined =>
+/** What they chose or said, and nothing made up. */
+export const chosenGoal = (visit: Visit, who = selfName(visit)): Goal | undefined =>
   seatOf(visit, who)?.goal ?? (isSelf(visit, who) ? visit.goal : undefined);
+/** At a table of theirs nothing chosen means «make me eat». */
+export const goalOf = (visit: Visit, who = selfName(visit)): Goal | undefined =>
+  chosenGoal(visit, who) ?? (seatOf(visit, who)?.kind === "me" ? "feed" : undefined);
 
 export function setGoal(visit: Visit, who: string, goal: Goal) {
   const seat = seatOf(visit, who);

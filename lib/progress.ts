@@ -3,10 +3,10 @@
 import { balance, GREEN_FOOD } from "./balance";
 import { stumped } from "./billy";
 import { hourSaid } from "./clock";
-import { appetite, biteNamed, closed, foods, hadAlready, safeBite, type Bite } from "./bites";
+import { appetite, foods, hadAlready, measured, nextBite, safeBite, shut, standingBite, type Bite } from "./bites";
 import { goalOf } from "./goals";
 import { amountOf } from "./measures";
-import { isEating, ownLines, tally } from "./tally";
+import { isEating, ownLines } from "./tally";
 import { words } from "./words";
 import type { Visit } from "./store";
 
@@ -44,10 +44,6 @@ export function standing(visit: Visit, minutes: number): string {
   return `${hour[0]!.toUpperCase()}${hour.slice(1)}, ${farSaid(visit, partOf(visit, minutes))}`;
 }
 
-/** Nothing more today: a full day, or fed and past closing. */
-export const covered = (visit: Visit, minutes: number) =>
-  balance(visit, minutes).full || (closed(visit, minutes) && /^Fed/.test(tally(visit, minutes).word ?? ""));
-
 // ---- what is still owed ----
 type Owed = Bite & { measure: string };
 const plain = (measure: string, of: Bite["of"], is = ""): Owed => ({ name: measure, measure, of, is, min: 5, keeps: true });
@@ -60,10 +56,21 @@ const LATE = 21 * 60;
 
 const main = (b: Bite) => words(b.of[0]![0].split(",")[0]!).at(-1);
 
-/** Up to three real foods with their amounts, for what the whole day lacks. `now` is said by itself, so it is not here. */
-export function owed(visit: Visit, minutes: number, now: Bite | null = null): string[] {
+/** The one to eat now: what he already said, while it is right, else the next. */
+export function biteNow(visit: Visit, minutes: number): { bite: Bite; says: string } | null {
+  const said = standingBite(visit, minutes);
+  if (said) return { bite: said, says: visit.offer!.says ?? measured(said, visit, minutes) };
+  const next = nextBite(visit, minutes);
+  return next && { bite: next, says: measured(next, visit, minutes) };
+}
+
+/** The one list, for the page, the pencil and his answer: up to three real foods with their amounts, for what the
+ *  whole day lacks, the one to eat now first. */
+export function owed(visit: Visit, minutes: number): string[] {
   const part = partOf(visit, minutes);
-  if (covered(visit, minutes) || stumped(visit.profile)) return [];
+  if (shut(visit, minutes) || stumped(visit.profile)) return [];
+  const first = biteNow(visit, minutes);
+  const now = first?.bite;
   const mine = ownLines(visit);
   const sum = (k: "protein" | "carbs") => mine.reduce((n, l) => n + l[k], 0);
   const greens = mine.filter((l) => ["vegetables", "salad", "fruit"].includes(l.how?.kind ?? "") || GREEN_FOOD.test(`${l.what} ${l.how?.food ?? ""}`)).length;
@@ -86,14 +93,13 @@ export function owed(visit: Visit, minutes: number, now: Bite | null = null): st
     carbs > 30 ? pick(STARCH, carbs / 2, "carbs") : null,
   ].filter((s): s is string => !!s);
   const most = minutes >= LATE || part >= 0.9 ? 1 : part >= 0.6 || goalOf(visit) === "slow" ? 2 : 3;
-  return [...new Set(out)].slice(0, most);
+  return [...new Set([...(first ? [first.says] : []), ...out])].slice(0, most);
 }
 
 export type Progress = { part: number; word: string; left: string[] };
 export function progress(visit: Visit, minutes: number): Progress {
   const part = partOf(visit, minutes);
-  const now = visit.offer?.day === visit.day ? biteNamed(visit.offer.name) : null;
-  return { part, word: ownLines(visit).some(isEating) ? WORDS[Math.round(part * 10)]! : "nothin' yet", left: owed(visit, minutes, now) };
+  return { part, word: ownLines(visit).some(isEating) ? WORDS[Math.round(part * 10)]! : "nothin' yet", left: owed(visit, minutes) };
 }
 
 // ---- «what do I still have to eat?» ----

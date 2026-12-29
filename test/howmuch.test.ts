@@ -86,7 +86,7 @@ describe("at the fridge", () => {
     };
     const empty = await kcal([]);
     expect(empty).toBeGreaterThan(200);
-    expect(await kcal(["a pizza", "a burger", "a burger", "a pizza"])).toBeLessThan(empty);
+    expect(await kcal(["a pizza", "a burger"])).toBeLessThan(empty);
   });
   test("things nobody measured get a hand, what there is of it is the most", async () => {
     const t = table();
@@ -158,8 +158,9 @@ describe("«what do I still have to eat?»", () => {
       const out = await t.say(q);
       expect(out.say).toMatch(/^Ten past two, /);
       expect(out.say).toMatch(FAR);
-      const still = out.say.match(/Still owed: (.+?)\. /)![1].split(/, | and /);
+      const still = out.say.match(/Still owed: (.+?)\.$/)![1].split(/, then |, | and (?=an? |half|\d|two|three)/);
       expect(still.length).toBeGreaterThanOrEqual(2);
+      expect(still[0]).toBe(`${out.state.missing} now`);
       for (const s of still) expect([s, AMOUNT.test(s)]).toEqual([s, true]);
       expect(out.say).toContain(out.state.missing);
       expect(out.say).not.toMatch(BANNED);

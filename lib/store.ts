@@ -22,7 +22,7 @@ export type Dinner = {
   rough?: { kcal: number | null; protein: number; carbs: number; fat: number; fiber?: number; how?: How; counted?: string }; // one portion, asked for once
 };
 export type Nah = { day: string; kinds: string[]; refused: string; wanted: string; seeded?: boolean };
-// What a grown-up wants him for. Nothing chosen is the same as «write».
+// What a grown-up wants him for. Nothing chosen on a table of theirs is the same as «feed».
 export type Goal = "feed" | "slow" | "both" | "write";
 export type Person = { name: string; kind: "me" | "adult" | "kid"; nevers: string[]; goal?: Goal };
 export type Profile = {
@@ -37,7 +37,8 @@ export type Nudge = {
   off?: boolean; // 86'd until midnight
   lunch?: boolean; // ate already, on their word
   // The call still to be answered: `mark` is the next line's id when he made it.
-  open?: { kind: "missed" | "dinner"; say: string; mark: number; back?: number; last?: boolean };
+  open?: { kind: "missed" | "dinner"; say: string; mark: number; back?: number; last?: boolean;
+    line?: string; led?: boolean }; // the line before it was filled in, so it can be said again as things stand
 };
 export type Visit = {
   // The guided path's own seat: the beat it is on, and whose daily limits its lines count in.
@@ -45,11 +46,11 @@ export type Visit = {
   nudge?: Nudge;
   bites?: string[]; // the last things he told them to eat
   picked?: { day: string; names: string[] }; // all of today's
-  offer?: { day: string; name: string; turn: number; refused: string[]; says?: string }; // the one on the check now, and with how much of it
+  offer?: { day: string; name: string; at?: number; turn: number; refused: string[]; says?: string }; // the one on the check now, and with how much of it
   told?: { day: string; minutes: number; ms: number; n: number }; // his last answer, and how many since he said the hour
   profile: Profile | null;
   day: string;
-  jump: null | { minutes: number; ms: number };
+  jump: null | { minutes: number; ms: number; kept?: { rang: Visit["rang"]; missed?: boolean } }; // `kept` is what the real clock had called
   mood: Mood;
   lines: Line[];
   nextId: number;

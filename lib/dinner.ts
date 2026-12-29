@@ -1,10 +1,13 @@
 // Dinner and the calls: what is due, what goes on the table, what he remembers.
-import { VARIANTS, byNameOnly, isSafe, labelled, pick, stumped, unknownAllergies, words } from "./billy";
+import { VARIANTS, byNameOnly, isSafe, labelled, onlyPortion, pick, quantity, stumped, unknownAllergies, words } from "./billy";
+import type { Foods } from "./foods";
+import { looksFood } from "./fridge";
 import { hadLunch } from "./nudge";
-import { balance, figures, greenPlate, judge, judgeDinner, matchRecipe, RECIPES, score, whyFor, type Recipe } from "./recipes";
+import { balance, figures, greenPlate, hasRecipe, judge, judgeDinner, matchRecipe, RECIPES, score, whyFor, type Recipe } from "./recipes";
 import { plateful } from "./measures";
 import { LEAN_NOTE, TONIGHT, goalOf, selfName, slowing } from "./goals";
-import { isEating, tally } from "./tally";
+import { covered, dinnerServed } from "./bites";
+import { isEating, ownLines, tally } from "./tally";
 import type { Dinner, Mood, Nah, Visit } from "./store";
 
 const WAKING = [8 * 60, 22 * 60] as const;
@@ -53,9 +56,13 @@ function label(because: string, visit: Visit): string {
   return unknown.length ? `${because} Check the label for ${unknown.join(", ")}.` : because;
 }
 
+const countSaid = (n: number) => (n === 0 ? "Your check's blank. The pencil's insulted." : `${n} on your check today. Time for somethin' with a plate.`);
+const COUNT_SAID = /^(?:Your check's blank\. The pencil's insulted\.|\d+ on your check today\. Time for somethin' with a plate\.)/;
+/** Why this plate, with the check as it is now and not as it was when he picked it. */
+export const becauseNow = (d: Dinner, visit: Visit) => d.because.replace(COUNT_SAID, countSaid(visit.lines.length));
+
 export function makeDinner(plate: string, visit: Visit, crossed: string | null = null, why?: string, lean = false): Dinner {
-  const n = visit.lines.length;
-  const because = why ?? (n === 0 ? "Your check's blank. The pencil's insulted." : `${n} on your check today. Time for somethin' with a plate.`);
+  const because = why ?? countSaid(visit.lines.length);
   const recipe = matchRecipe(plate, visit.profile);
   // Made on pita, it is not let pass for any other pizza.
   const shown = recipe?.name === "Pita pizza" ? recipe.name : plate;
@@ -189,7 +196,8 @@ export function chooseDinner(visit: Visit, minutes: number): Dinner | null {
 /** How much of tonight's plate, for each at the table: more when lunch got away, less when the day is covered or slowing. */
 export function howMuch(plate: string, visit: Visit, minutes: number): string {
   const day = balance(visit, minutes);
-  const size = day.full || slowing(visit, selfName(visit), minutes) ? "small"
+  const others = covered(visit, minutes) && !eatsAlone(visit); // they are fed, the table is not
+  const size = others ? "usual" : day.full || slowing(visit, selfName(visit), minutes) ? "small"
     : day.low && kindsOfDay(visit, minutes).includes("missed lunch") ? "big" : "usual";
   return plateful(plate, size, visit.profile?.table.length || 1);
 }
@@ -212,6 +220,39 @@ export function seedMemory(visit: Visit) {
   }
 }
 
+// ---- «nah, burgers»: another dinner named ----
+const PUT_IT = "(?:(?:just |maybe |can we |could we |let['’]?s |we['’]?ll )?(?:make (?:it|that)|change (?:it|that|dinner) to|switch (?:(?:it|that|dinner) )?to|swap (?:it|that) for))";
+const SOFTER = "(?:let['’]?s (?:do|have|make|go with|eat)|(?:can|could) (?:we|i) (?:do|have|get)|(?:how|what) about|(?:i|we)(?:['’]d)? (?:want|rather have|prefer|feel like)|gimme|give me|rather)";
+const NAY = /^(?:nah|naw|no|nope)\b[\s,.!]*/i;
+const FIRST = /^(?:(?:hey|billy|chef|ok|okay|um|uh|actually|hm+|oh|well|wait)\b[\s,.!]*)+/i;
+const LAST = /(?:[\s,]+(?:billy|chef|please|tonight|for dinner|for tonight|then|today))+$/i;
+const NO_DINNER = new Set(["drink", "snack", "sweet", "fruit"]);
+/** The dinner they name in place of the one on the rail; null when the sentence is not that, or cannot be told from
+ *  a correction of the check. Read here, so it never hangs on the brain. */
+export function dinnerNamed(heard: string, visit: Visit, foods: Foods): string | null {
+  if (!visit.dinner || dinnerServed(visit)) return null;
+  let rest = heard.trim().replace(/[\s.!?]+$/, "").replace(FIRST, "").replace(LAST, "");
+  const nay = NAY.test(rest);
+  rest = rest.replace(NAY, "").replace(FIRST, "");
+  const put = rest.match(new RegExp(`^${PUT_IT}\\s+`, "i"));
+  const soft = put ? null : rest.match(new RegExp(`^${SOFTER}\\s+`, "i"));
+  rest = rest.slice((put ?? soft)?.[0].length ?? 0);
+  const instead = /[\s,]+instead(?:\s+of\s+.+)?$/i.test(rest);
+  rest = rest.replace(/[\s,]+instead(?:\s+of\s+.+)?$/i, "").replace(LAST, "").replace(/^(?:an?|the|some)\s+/i, "").trim();
+  if (!rest || !(nay || put || soft || instead) || /[,.;:!?]/.test(rest)) return null;
+  const theirs = visit.profile?.plates.find((p) => same(p, rest));
+  if (theirs || hasRecipe(rest)) return theirs ?? rest;
+  const q = quantity(rest);
+  if (q.amount !== null || q.unit || onlyPortion(rest)) return null;
+  // Just told to eat something, or a food like one on the check: it may be about that, and the brain tells them apart.
+  const on = words(visit.lines.map((l) => l.what).join(" "));
+  if (visit.offer?.day === visit.day && visit.offer.turn === visit.turns || words(rest).some((w) => on.includes(w))) return null;
+  const entry = foods.whole(rest) as { kind?: string } | null;
+  if (entry) return NO_DINNER.has(entry.kind ?? "") ? null : rest;
+  // A name nobody knows has to look like a plate: «shepherd's pie», not «boring».
+  return !soft && words(rest).length > 1 && looksFood(rest, () => false) ? rest : null;
+}
+
 // ---- when he speaks first ----
 function hungryFor(visit: Visit, minutes: number) {
   // A black coffee is written down and nobody has eaten: the clock runs on.
@@ -219,25 +260,58 @@ function hungryFor(visit: Visit, minutes: number) {
   return minutes - last >= (visit.profile?.checkAfterHours ?? 4) * 60;
 }
 
+export const eatsAlone = (visit: Visit) => (visit.profile?.table.length ?? 1) <= 1;
+
 export function dueCall(visit: Visit, minutes: number): "missed" | "dinner" | null {
   if (!visit.profile || minutes < WAKING[0] || minutes > WAKING[1]) return null;
+  const fed = covered(visit, minutes);
   // No lunch brings dinner an hour forward.
   const early = kindsOfDay(visit, minutes).includes("missed lunch") ? 60 : 0;
-  if (!visit.rang.dinner && minutes >= minutesOf(visit.profile.dinnerAt) - early) return "dinner";
-  if (!visit.rang.missed && hungryFor(visit, minutes)) return "missed";
+  if (!visit.rang.dinner && !dinnerServed(visit) && !(fed && eatsAlone(visit)) && minutes >= minutesOf(visit.profile.dinnerAt) - early) return "dinner";
+  if (!fed && !visit.rang.missed && hungryFor(visit, minutes)) return "missed";
   return null;
 }
 
-// Picks the dinner if there is none, marks the call as made and returns what he says.
-export function ring(kind: "missed" | "dinner", visit: Visit, minutes: number): { say: string; mood: Mood } {
+// NAME, PLATE with how much of it, DISH without, and PULL, as they are now.
+export function fillCall(line: string, visit: Visit, minutes: number): string {
+  const d = visit.dinner;
+  return line.replace("NAME", () => visit.profile?.name || "pal")
+    .replace("PLATE", () => (d ? `${d.plate}, ${howMuch(d.plate, visit, minutes)}` : "dinner")).replace("DISH", () => d?.plate ?? "Dinner")
+    .replace("PULL", () => d?.pull ?? "somethin'").replace(/(^|[.!?] )([a-z])/g, (_, before, letter) => before + letter.toUpperCase());
+}
+
+// The lines that are true at this hour, on this day.
+function dinnerLines(visit: Visit, minutes: number): string[] {
+  if (covered(visit, minutes)) return eatsAlone(visit) ? VARIANTS.fedAlone : VARIANTS.fedTable;
+  return visit.dinner?.lean ? VARIANTS.lean
+    : !kindsOfDay(visit, minutes).includes("missed lunch") ? VARIANTS.dinner
+    : minutes < minutesOf(visit.profile?.dinnerAt ?? "16:00") ? VARIANTS.early : VARIANTS.hungry;
+}
+const DINNER_LINES = [VARIANTS.fedAlone, VARIANTS.fedTable, VARIANTS.lean, VARIANTS.dinner, VARIANTS.early, VARIANTS.hungry];
+
+/** A call still standing, said again as things are now: tonight's plate, and no hour that has gone by.
+ *  Null when there is nothing left to call about. `line` is what it was made from. */
+export function callAgain(visit: Visit, minutes: number, open: { kind: "missed" | "dinner"; say: string; line?: string }): string | null {
+  if (open.kind === "missed") return covered(visit, minutes) ? null : open.line ? fillCall(open.line, visit, minutes) : open.say;
+  if (dinnerServed(visit) || (covered(visit, minutes) && eatsAlone(visit))) return null;
+  if (!visit.dinner) return open.say;
+  const list = dinnerLines(visit, minutes);
+  const line = open.line ?? list[0]!;
+  const from = DINNER_LINES.find((l) => l.includes(line));
+  return labelled(fillCall(from && from !== list ? list[from.indexOf(line) % list.length]! : line, visit, minutes), visit.profile);
+}
+
+// Picks the dinner if there is none, marks the call as made and returns what he says, and the line it was made from.
+export function ring(kind: "missed" | "dinner", visit: Visit, minutes: number): { say: string; mood: Mood; line?: string } {
   const name = visit.profile?.name || "pal";
-  const fill = (line: string, plate = "", pull = "") =>
-    line.replace("NAME", () => name).replace("PLATE", () => plate).replace("PULL", () => pull)
-      .replace(/(^|[.!?] )([a-z])/g, (_, before, letter) => before + letter.toUpperCase());
   visit.rang[kind] = true;
   if (kind === "missed") {
+    // Only a button can ring this: the clock never does on a covered day.
+    if (covered(visit, minutes)) return { say: fillCall(pick(VARIANTS.fed, visit), visit, minutes), mood: "taking" };
     visit.moves.missed = true; // a missed meal: nobody gets slowed down today
-    return { say: fill(pick(goalOf(visit) === "both" ? VARIANTS.both : VARIANTS.missed, visit)), mood: "worried" };
+    const lines = goalOf(visit) === "both" ? VARIANTS.both : ownLines(visit).some(isEating) ? VARIANTS.missed.filter((l) => !/check's so clean/.test(l)) : VARIANTS.missed;
+    const line = pick(lines, visit);
+    return { say: fillCall(line, visit, minutes), mood: "worried", line };
   }
 
   if (hungryFor(visit, minutes)) visit.rang.missed = true; // this call covers the empty hours too
@@ -246,8 +320,6 @@ export function ring(kind: "missed" | "dinner", visit: Visit, minutes: number): 
   const d = visit.dinner;
   if (d?.lean && !slowing(visit, selfName(visit), minutes)) unlean(d);
   if (!d) return { say: stumped(visit.profile) ?? `${name}, your table's got me stumped. Tell me what you can eat.`, mood: "worried" };
-  const lines = d.lean ? VARIANTS.lean
-    : !kindsOfDay(visit, minutes).includes("missed lunch") ? VARIANTS.dinner
-    : minutes < minutesOf(visit.profile?.dinnerAt ?? "16:00") ? VARIANTS.early : VARIANTS.hungry;
-  return { say: labelled(fill(pick(lines, visit), `${d.plate}, ${howMuch(d.plate, visit, minutes)}`, d.pull), visit.profile), mood: "fired" };
+  const line = pick(dinnerLines(visit, minutes), visit);
+  return { say: labelled(fillCall(line, visit, minutes), visit.profile), mood: "fired", line };
 }

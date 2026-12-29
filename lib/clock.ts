@@ -14,6 +14,19 @@ export function hourSaid(minutes: number): string {
   return past <= 30 ? `${FIVES[past / 5]} past ${name(hour)}` : `${FIVES[(60 - past) / 5]} to ${name(hour + 1)}`;
 }
 
+const CLOCK_WORD = `(?:${HOURS.join("|")}|noon|midnight|\\d{1,2})`;
+const HOUR_TALK = new RegExp([
+  "\\b\\d{1,2}:\\d{2}\\b", "\\b\\d{1,2}\\s?[ap]\\.?m\\b", `\\b(?:five|ten|quarter|twenty(?:-five)?|half|\\d{1,2}) (?:past|to|after|till) ${CLOCK_WORD}\\b`,
+  `\\b${CLOCK_WORD} o['’]?clock\\b`, `\\b(?:${HOURS.join("|")})[- ](?:oh[- ]\\w+|ten|fifteen|twenty|thirty|forty(?:-five)?|fifty)\\b`,
+  `\\b(?:at|past|almost|nearly) (?:${HOURS.join("|")})\\b`, "\\b(?:noon|midnight)\\b",
+].join("|"), "gi");
+/** Whether these words already say what time it is now; another hour («since noon») is not it. */
+export function saysHour(say: string, minutes: number): boolean {
+  const hour = Math.floor(minutes / 60);
+  const now = [hour, hour + 1].flatMap((h) => [HOURS[h % 12]!, String(h % 12 || 12), String(h % 24), ...(h % 24 ? h === 12 ? ["noon"] : [] : ["midnight"])]);
+  return (say.match(HOUR_TALK) ?? []).some((m) => (m.toLowerCase().match(/[a-z]+|\d+/g) ?? []).some((w) => now.includes(String(Number(w) || w))));
+}
+
 /** What people call eating at this hour. */
 export const mealAt = (minutes: number) =>
   minutes >= 4 * 60 && minutes < 11 * 60 ? "breakfast" : minutes >= 11 * 60 && minutes < 16 * 60 ? "lunch"

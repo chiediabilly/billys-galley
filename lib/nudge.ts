@@ -8,7 +8,7 @@ export const NUDGE = {
   off: "Aye, Chef.",
   back: "Back on the grill. What're you havin'?",
   backMissed: "Ten minutes is up. Same question: what're you eatin'?",
-  backDinner: "Ten minutes is up. Dinner's still on the rail. Move it.",
+  backDinner: "Ten minutes is up. DISH, still on the rail. Move it.",
 };
 
 export type Answered = "ate" | "later" | "off" | "back";
@@ -31,13 +31,13 @@ export const isOff = (visit: Visit) => !!today(visit)?.off;
 export const hadLunch = (visit: Visit) => !!today(visit)?.lunch;
 
 // A call still waiting for an answer: anything written on the check since answers it.
-const standing = (visit: Visit) => {
+export const standing = (visit: Visit) => {
   const open = today(visit)?.open;
   return open && visit.nextId === open.mark ? open : null;
 };
 
-export function called(visit: Visit, kind: "missed" | "dinner", say: string, again = false) {
-  visit.nudge = { ...today(visit), day: visit.day, open: { kind, say, mark: visit.nextId, ...(again ? { last: true } : {}) } };
+export function called(visit: Visit, kind: "missed" | "dinner", say: string, again = false, line?: string, led = false) {
+  visit.nudge = { ...today(visit), day: visit.day, open: { kind, say, mark: visit.nextId, ...(again ? { last: true } : {}), ...(line ? { line } : {}), ...(led ? { led } : {}) } };
 }
 
 // The promised call, once its time has come.
