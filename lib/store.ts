@@ -81,6 +81,7 @@ export type Visit = {
 export const KEEP_DAYS = 7; // voice files and counters
 const KEEP_MS = KEEP_DAYS * 86400_000;
 export const VISITOR_DAYS = 30; // a visitor's row, counted from the last visit
+export const TIMINGS_KEPT = 300; // of everybody's turns: how long each took
 export const blankVisit = (): Visit => ({
   profile: null, day: "", jump: null, mood: "opening", lines: [], nextId: 1, dinner: null, had: [], nahs: [], rang: {},
   past: [], first: "", visited: "", days: 0, chestOpened: false, turns: 0, said: [], low: "", tampa: 0, tampaDay: "", zone: "", fridge: false, off: 0, undo: null, moves: {},
@@ -118,14 +119,14 @@ export function openStore(path: string) {
   // Where to message them: their phones, quiet hours and what was already sent. Only the push code writes it.
   db.run("CREATE TABLE IF NOT EXISTS push (visitor TEXT PRIMARY KEY, data TEXT)");
 
-  // How long a turn took, on the phone and here: the newest 300. No words, no food.
+  // How long a turn took, on the phone and here: only the newest few. No words, no food.
   db.run("CREATE TABLE IF NOT EXISTS timings (at INTEGER, visitor TEXT, kind TEXT, words_ms INTEGER, sound_ms INTEGER, server_ms INTEGER)");
 
   return {
     db,
     keepTiming(at: number, visitor: string, kind: string, words: number | null, sound: number | null, server: number | null) {
       db.run("INSERT INTO timings SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM visitors WHERE id = ?2)", [at, visitor, kind, words, sound, server]);
-      db.run("DELETE FROM timings WHERE rowid NOT IN (SELECT rowid FROM timings ORDER BY rowid DESC LIMIT 300)");
+      db.run("DELETE FROM timings WHERE rowid NOT IN (SELECT rowid FROM timings ORDER BY rowid DESC LIMIT ?)", [TIMINGS_KEPT]);
     },
     phone(id: string): string | null {
       return (db.query("SELECT data FROM push WHERE visitor = ?").get(id) as { data: string } | null)?.data ?? null;

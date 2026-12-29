@@ -17,14 +17,16 @@ export const ALLERGY_LINE = "He can get it wrong. Read the label, every time.";
 // Every claim here is read off the code; test/sign.test.ts holds the numbers to it.
 export const SMALL_PRINT = [
   "What you say or type is sent to AI services: ElevenLabs hears your voice and speaks his lines, Anthropic does the thinking.",
-  "With it go your name and the names at your table, allergies and foods you never eat, today's check and his last few lines.",
+  "With it go your name and the names at your table, who is a kid, allergies and foods you never eat, the time, today's check, tonight's dinner and his last few lines.",
   "He keeps a rough count you never see: food tables from USDA FoodData Central (U.S.) and CREA (Italy), with our own names and portion sizes.",
   "This app does not store your recordings.",
-  "If you turn on messages, the push service of your device (Apple, Google, Mozilla or Microsoft) carries them, sealed so it cannot read them. Its address for your device is kept until you turn them off, Wipe, or your counter is erased.",
-  "No sign-up. A cookie with a random number keeps your counter yours.",
-  "Your checks and your table are kept until 30 days after your last visit, then erased.",
+  "If you turn on messages, the push service of your device (Apple, Google, Mozilla or Microsoft) carries them, sealed so it cannot read them. Its address for your device is kept until you turn them off, Wipe, or your counter is erased; your quiet hours stay with your counter.",
+  "No sign-up. A cookie with a random number, «billy», keeps your counter yours. The guided tour adds a second, «billy-judge», so it never touches your own check. Each lasts 30 days after it was last used.",
+  "Your checks and your table are kept until 30 days after your last visit, then erased. So are his notes: what you turned down for dinner, his last few lines, your time zone, the day you sounded low, and how he read a phrase of yours.",
+  "He also times himself: how long an answer took (when, what kind of turn, milliseconds), under that random number, never what you said or ate. Only the newest 300 of everybody's are kept, and Wipe erases yours.",
   "His spoken lines are saved for 7 days, so he need not record one twice. Anything he says that is about you is saved for you alone.",
-  "Wipe everything, under My table, erases your checks, your table, what he remembers and your saved lines, at once. A bare count of your turns stays under a new random number for up to 8 days, so the daily limit holds. Wipe cannot call back what already went to the AI services.",
+  "Wipe everything, under My table, erases your checks, your table, what he remembers and your saved lines, at once. Bare counts of your turns and the voice you used stay under a new random number for up to 8 days, so the daily limits hold. Wipe cannot call back what already went to the AI services.",
+  "Your own phone keeps a few notes too: a line you typed and have not sent, a table you have not finished setting, and which cards and buttons you have used.",
   "Billy is made for grown-ups.",
 ];
 

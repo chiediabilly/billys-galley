@@ -1,6 +1,6 @@
 // The sign: its words, and its small print held to what the code does.
 import { describe, expect, test } from "bun:test";
-import { KEEP_DAYS, VISITOR_DAYS } from "../lib/store";
+import { KEEP_DAYS, TIMINGS_KEPT, VISITOR_DAYS, openStore } from "../lib/store";
 import { ALLERGY_LINE, INTRO, LUNCH, NOTICE, SERIOUS, SMALL_PRINT } from "../public/sign.js";
 
 const read = (path: string) => Bun.file(new URL(`../${path}`, import.meta.url)).text();
@@ -10,9 +10,38 @@ describe("the small print is true to the code", () => {
   test("its numbers are the code's", () => {
     expect(print).toContain(`until ${VISITOR_DAYS} days after your last visit`);
     expect(print).toContain(`saved for ${KEEP_DAYS} days`);
+    expect(print).toContain(`newest ${TIMINGS_KEPT} of everybody`);
+    expect(print).toContain(`${VISITOR_DAYS} days after it was last used`);
     expect(print).toContain(`for up to ${KEEP_DAYS + 1} days`);
     // and there is no other number in it
-    expect(print.match(/\d+/g)!.map(Number).sort((a, b) => a - b)).toEqual([KEEP_DAYS, KEEP_DAYS + 1, VISITOR_DAYS].sort((a, b) => a - b));
+    expect(print.match(/\d+/g)!.map(Number).sort((a, b) => a - b)).toEqual([KEEP_DAYS, KEEP_DAYS + 1, VISITOR_DAYS, VISITOR_DAYS, TIMINGS_KEPT].sort((a, b) => a - b));
+  });
+
+  test("the timing record is named, and is what the code keeps", () => {
+    for (const words of ["how long an answer took", "milliseconds", "never what you said or ate", "Wipe erases yours"]) expect(print).toContain(words);
+    const store = openStore(":memory:");
+    const id = store.create(0);
+    for (let at = 0; at <= TIMINGS_KEPT; at++) store.keepTiming(at, id, "type", 1, 1, 1);
+    const columns = (store.db.query("PRAGMA table_info(timings)").all() as { name: string }[]).map((c) => c.name);
+    expect(columns).toEqual(["at", "visitor", "kind", "words_ms", "sound_ms", "server_ms"]);
+    const count = () => (store.db.query("SELECT COUNT(*) AS n FROM timings").get() as { n: number }).n;
+    expect(count()).toBe(TIMINGS_KEPT);
+    store.wipe(id);
+    expect(count()).toBe(0);
+  });
+
+  test("both cookies are named, and the code sets no other", async () => {
+    const server = await read("server.ts");
+    const names = [...server.matchAll(/^const (?:COOKIE|SEAT) = "([^"]+)";/gm)].map((m) => m[1]!);
+    expect(names).toEqual(["billy", "billy-judge"]);
+    for (const name of names) expect(print).toContain(`«${name}»`);
+    expect(server.match(/bake\((\w+),/g)).toEqual(["bake(COOKIE,", "bake(SEAT,"]);
+    expect(server.match(/set-cookie/g)).toHaveLength(1);
+    expect(server).toContain("Max-Age=${VISITOR_DAYS * 86400}");
+  });
+
+  test("what else is sent, remembered and left on the phone is said", () => {
+    for (const words of ["who is a kid", "the time", "tonight's dinner", "time zone", "sounded low", "quiet hours", "Your own phone keeps", "not sent"]) expect(print).toContain(words);
   });
 
   test("it names who gets the words, and those are the models the code calls", async () => {
