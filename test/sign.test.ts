@@ -34,7 +34,7 @@ describe("the small print is true to the code", () => {
     const server = await read("server.ts");
     const names = [...server.matchAll(/^const (?:COOKIE|SEAT) = "([^"]+)";/gm)].map((m) => m[1]!);
     expect(names).toEqual(["billy", "billy-judge"]);
-    for (const name of names) expect(print).toContain(`«${name}»`);
+    for (const name of names) expect(print).toContain(`“${name}”`);
     expect(server.match(/bake\((\w+),/g)).toEqual(["bake(COOKIE,", "bake(SEAT,"]);
     expect(server.match(/set-cookie/g)).toHaveLength(1);
     expect(server).toContain("Max-Age=${VISITOR_DAYS * 86400}");

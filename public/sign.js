@@ -21,7 +21,7 @@ export const SMALL_PRINT = [
   "He keeps a rough count you never see: food tables from USDA FoodData Central (U.S.) and CREA (Italy), with our own names and portion sizes.",
   "This app does not store your recordings.",
   "If you turn on messages, the push service of your device (Apple, Google, Mozilla or Microsoft) carries them, sealed so it cannot read them. Its address for your device is kept until you turn them off, Wipe, or your counter is erased; your quiet hours stay with your counter.",
-  "No sign-up. A cookie with a random number, «billy», keeps your counter yours. The guided tour adds a second, «billy-judge», so it never touches your own check. Each lasts 30 days after it was last used.",
+  "No sign-up. A cookie with a random number, “billy”, keeps your counter yours. The guided tour adds a second, “billy-judge”, so it never touches your own check. Each lasts 30 days after it was last used.",
   "Your checks and your table are kept until 30 days after your last visit, then erased. So are his notes: what you turned down for dinner, his last few lines, your time zone, the day you sounded low, and how he read a phrase of yours.",
   "He also times himself: how long an answer took (when, what kind of turn, milliseconds), under that random number, never what you said or ate. Only the newest 300 of everybody's are kept, and Wipe erases yours.",
   "His spoken lines are saved for 7 days, so he need not record one twice. Anything he says that is about you is saved for you alone.",
