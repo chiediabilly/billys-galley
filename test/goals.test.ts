@@ -59,7 +59,7 @@ describe("saying it", () => {
     const r = await d.say("I want to eat less", "Pip");
     expect(r.say).toBe(LINES.kidGoal);
     expect(goals(r.state.profile)).toEqual([undefined, undefined]);
-    expect(r.state.goal).toBeUndefined();
+    expect(r.state.goal).toBe("feed"); // Sam's own, untouched: nothing chosen at a table is «feed»
   });
 
   test("survives a reload, and Wipe erases it", async () => {

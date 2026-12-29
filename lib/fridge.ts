@@ -40,16 +40,43 @@ export const givesUp = (said: string) => /^(?:never ?mind|forget it)[.!]*$/i.tes
 // Talk about something else: an order, a correction, a question.
 const OTHER = /\?|^(?:nah|no|nope|actually|half(?! an? )|take|remove|scratch)\b|\bhalf of\b|\b(?:i'?m|i’m|i am) (?:having|eating|gonna|going)\b|\bi (?:had|ate|just ate)\b/i;
 
+// ---- what is said there and is no food ----
+// Talk: a name with one of these in it is a sentence, unless the table knows it.
+const TALK = new Set(("i im ive id ill you your youre he she we they it its is are was were be been am do does did dont doesnt didnt cant couldnt could should would will wont "
+  + "what whats which who how where when why know think guess see look looks looking want need have has had got get eat eating eaten ate snack hungry bored help sure unsure dunno idk idea clue "
+  + "maybe whatever anything something everything nothing none not no yes yeah yep ok okay please thanks thank sorry hi hello hey bye well wait "
+  + "hm hmm hmmm um umm uh uhh er erm meh wow ugh smell smells smelly weird tell question beats "
+  + "boh mah so lo saprei che cosa posso mangio mangiare forse niente nulla qualcosa ho fame sono credo vediamo").split(" "));
+// What may stand beside those in an answer that says nothing.
+const SMALL = new Set("a an the some of in there here to and or me my much many lot lots just really good let that this ne un non stuff thing things food foods light lightbulb air broken".split(" "));
+const tokensOf = (s: string) => s.toLowerCase().replace(/['’]/g, "").match(/[a-zà-ÿ]+/g) ?? [];
+const HEM = /^(?:(?:h+m+|u+m+|u+h+|e+r+m*|oh|well|so|ok|okay|and|hey|billy|maybe|perhaps|probably|i (?:think|guess)|forse)[\s,.]+)+/i;
+
+/** Whether these words can be the name of something to eat. `known` is the food table. */
+export const looksFood = (name: string, known: (food: string) => boolean): boolean => {
+  if (known(name)) return true;
+  const said = tokensOf(name);
+  return said.length > 0 && !said.some((w) => TALK.has(w)) && !said.every((w) => SMALL.has(w));
+};
+/** «I don't know», «hmm», «stuff»: words, and nothing in them. */
+export const noAnswer = (said: string) => { const all = tokensOf(said); return all.length > 0 && all.every((w) => TALK.has(w) || SMALL.has(w)) && !ASKS.test(said.replace(HEM, "")); };
+const ASKS = /^(?:(?:what|which|who|how|where|when|why)(?:['’]?s)?\b(?! about\b)|(?:is|are|does|did|should|would|will|could|can|do|has|am|was|were) (?:i|you|we|it|this|that|these|those|the|my|there|he|she|they|any|an?)\b|(?:cosa|che|come|quanto|quale|perch[eé]|posso|si può)\b|.*(?:^|\s)(?:è|sono|e['’]) (?:ancora|già|sempre)(?:\s|$))/i;
+/** A question asked in front of the fridge. Only its words say so: a voice goes up at the end of a list too. */
+export const asksThere = (said: string) => ASKS.test(said.trim().replace(HEM, ""));
+/** Whether something is still good: nobody can say that from behind a counter. */
+export const asksIfGood = (said: string) => asksThere(said) && /\b(?:still|old|expired|rotten|moldy?|spoiled|gone (?:bad|off)|buon[oaie]|scadut[oaie]|vecchi[oa])\b|\b(?:is|are)\b.*\b(?:ok|okay|good|fine|safe|bad|off)\b|\bhow long\b.*\b(?:keeps?|last|good)\b/i.test(said);
+
 // The things they named, in their own words; null when this is not a list of things.
-export function thingsSeen(said: string): string[] | null {
+export function thingsSeen(said: string, known: (food: string) => boolean = () => false): string[] | null {
+  said = said.trim().replace(/[\s?]+$/, "").replace(HEM, "").replace(/^(?:what|how) about\s+/i, "");
   if (OTHER.test(said)) return null;
   const things = said.replace(/[.!]+$/, "")
     .split(/\s*(?:[,;.]|\band\b|\bplus\b|&)\s*/i)
     .map((s) => s
-      .replace(/^(?:(?:um|uh|oh|well|ok|okay|and|also|then|i see|i got|i have|i(?:'|’)ve got|got|there'?s|there is|there are|we have|we got)\s+)+/i, "")
+      .replace(/^(?:(?:um|uh|oh|well|ok|okay|and|also|then|maybe|perhaps|probably|i think|i guess|i can see|i see|i got|i have|i(?:'|’)ve got|got|there'?s|there is|there are|we have|we got)\s+)+/i, "")
       .replace(/^(?:(?:a|an|the|some|that|this|these|those|my|one)\s+)+/i, "")
       .trim())
-    .filter((s) => /[a-z]/i.test(s) && !emptyFridge(s)); // «nothing» is not on the menu
+    .filter((s) => /[a-z]/i.test(s) && !emptyFridge(s) && looksFood(s, known)); // «nothing» is not on the menu
   return things.length ? things : null;
 }
 

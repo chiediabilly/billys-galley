@@ -134,8 +134,8 @@ export const listed = (items: string[]) => (items.length < 2 ? items.join("") : 
 // ---- a dinner plate, for one of them ----
 const PIECES: [RegExp, [number, number, number], string][] = [
   [/\btacos?\b/i, [2, 3, 4], ""], [/\bpancakes?\b/i, [2, 3, 4], ""], [/\bpita pizza\b/i, [1, 1, 2], ""],
-  [/\bpizza\b/i, [2, 3, 4], " slices"], [/\bquesadillas?\b/i, [1, 2, 2], ""],
-  [/\b(?:burgers?|hamburgers?|hot dogs?|franks|burritos?|wraps?|pitas?|sandwich(?:es)?|panin[io]|bagels?)\b/i, [1, 1, 2], ""],
+  [/\bpizza\b/i, [2, 3, 4], " slices"], [/\bquesadillas?\b/i, [1, 1, 2], ""], [/\b(?:hot dogs?|franks)\b/i, [1, 2, 3], ""],
+  [/\b(?:burgers?|hamburgers?|burritos?|wraps?|pitas?|sandwich(?:es)?|panin[io]|bagels?)\b/i, [1, 1, 2], ""],
 ];
 const ON_THE_PLATE = /^(?:[a-z-]+ )?(chicken|shrimp|fish|salmon|pork chops?|steak|beef|tofu|sausage|turkey|roast chicken|chicken thighs)\b/i;
 /** Small, usual or big, and for how many: «two fists each». */
@@ -145,12 +145,34 @@ export function plateful(plate: string, size: "small" | "usual" | "big", people:
   const piece = PIECES.find(([re]) => re.test(plate));
   if (piece) return `${piece[1][i]}${piece[1][i] === 1 ? piece[2].replace(/s$/, "") : piece[2]}${each || (piece[2] ? "" : " for you")}`;
   if (/\bmeatballs?\b/i.test(plate)) return `${[3, 4, 6][i]} meatballs and ${i === 2 ? "two fists" : "a fist"} of the rest${each}`;
-  if (/\bsoup and grilled cheese\b/i.test(plate)) return `${i === 2 ? "two mugs" : "a mug"} and 1 sandwich${each}`;
-  if (/\beggs?\b.*\btoast\b/i.test(plate)) return `${[1, 2, 3][i]} egg${i ? "s" : ""} and ${[1, 2, 2][i]} slice${i ? "s" : ""}${each}`;
+  if (/\bsoup and grilled cheese\b/i.test(plate)) return `${i === 2 ? "two mugs and 2 sandwiches" : "a mug and 1 sandwich"}${each}`;
+  if (/\beggs?\b.*\btoast\b/i.test(plate)) return `${[1, 2, 3][i]} egg${i ? "s" : ""} and ${[1, 2, 3][i]} slice${i ? "s" : ""}${each}`;
   if (/\b(?:soup|ramen|broth|stew|minestrone)\b/i.test(plate)) return `${["a mug", "two mugs", "two mugs"][i]}${each}`;
   const fists = ["a fist and a half", "two fists", "three fists"][i]!;
   const meat = !/pasta|salad|curry|chili|stir|taco|noodle/i.test(plate) && plate.match(ON_THE_PLATE);
   if (!meat) return `${fists}${each}`;
   const palm = i === 2 ? "a palm and a half" : "a palm";
   return /\b(?:and|with)\b/i.test(plate) ? `${palm} of ${meat[1]!.toLowerCase()} and ${i === 2 ? "two fists" : "a fist"} of the rest${each}` : `${palm}${each}`;
+}
+/** The same plate as a share of the usual one, which is what a recipe makes for each: what he says and what is bought agree. */
+export function helping(plate: string, size: "small" | "usual" | "big"): number {
+  const i = { small: 0, usual: 1, big: 2 }[size];
+  const share = (n: [number, number, number]) => n[i]! / n[1];
+  const piece = PIECES.find(([re]) => re.test(plate));
+  if (piece) return share(piece[1]);
+  if (/\bmeatballs?\b/i.test(plate)) return share([3, 4, 6]);
+  if (/\bsoup and grilled cheese\b/i.test(plate)) return share([1, 1, 2]);
+  if (/\beggs?\b.*\btoast\b/i.test(plate)) return share([1, 2, 3]);
+  if (/\b(?:soup|ramen|broth|stew|minestrone)\b/i.test(plate)) return share([1, 2, 2]);
+  // By hand: a palm stays a palm on a small plate, the fists go down.
+  return /^two fists/.test(plateful(plate, "usual", 1)) ? share([1.5, 2, 3]) : share([2, 2, 3]);
+}
+
+const IN_HAND: Partial<Record<Unit, number>> = { palm: 100, fist: 150, thumb: 20, "cupped hand": 90 };
+/** Grams in a palm, a fist, a thumb or a cupped hand of this food; null for any other unit. */
+export function inHand(food: string, unit: string | null): number | null {
+  const said = (unit ?? "").toLowerCase().replace(/^cupped hand(?:ful)?s?$/, "cupped hand").replace(/s$/, "") as Unit;
+  if (!Object.hasOwn(IN_HAND, said)) return null;
+  const r = ruleFor(food);
+  return r.unit === said ? r.one : IN_HAND[said]!;
 }

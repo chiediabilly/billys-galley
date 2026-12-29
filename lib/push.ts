@@ -2,10 +2,10 @@
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, linkSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { labelled, unknownAllergies } from "./billy";
-import { BITES, measured, ranked, safeBite } from "./bites";
-import { dueCall, howMuch } from "./dinner";
+import { BITES, covered, measured, ranked, safeBite } from "./bites";
+import { dueCall, eatsAlone, fillCall } from "./dinner";
 import { callback, isOff, waiting } from "./nudge";
-import { isEating } from "./tally";
+import { isEating, ownLines } from "./tally";
 import type { Visit } from "./store";
 
 export const b64u = (bytes: Uint8Array | ArrayBuffer) => Buffer.from(bytes as Uint8Array).toString("base64url");
@@ -119,7 +119,7 @@ export type Phone = {
   unanswered: number;
   said: number; // messages ever: the next line is a different one
   back: string; // the callback already sent
-  pending: null | { day: string; kind: "missed" | "dinner"; say: string; mark: number; again: boolean };
+  pending: null | { line?: string;  day: string; kind: "missed" | "dinner"; say: string; mark: number; again: boolean };
 };
 export const blankPhone = (): Phone =>
   ({ subs: [], from: "22:00", to: "08:00", since: 0, day: "", meals: 0, dinner: false, atAt: 0, unanswered: 0, said: 0, back: "", pending: null });
@@ -142,12 +142,15 @@ export function dueMessage(visit: Visit, phone: Phone, clock: Clock): Due | null
   if (from !== to && (from < to ? now >= from && now < to : now >= from || now < to)) return null;
   const today = phone.day === clock.day;
   // Ten minutes: once, about the same thing.
-  const promised = callback(visit, clock.visit);
+  // A covered day is not chased: neither a missed meal nor, with nobody else to feed, a dinner.
+  const fed = covered(visit, now);
+  const again = callback(visit, clock.visit);
+  const promised = again && !(fed && (again === "missed" || eatsAlone(visit))) ? again : null;
   const tag = `${clock.day}:${visit.nudge?.open?.mark}`;
   if (promised && phone.back !== tag) return { kind: promised, again: true };
   if (waiting(visit) && phone.back !== tag) return null;
   if (dueCall(visit, now) === "dinner" && !(today && phone.dinner)) return { kind: "dinner", again: false };
-  if (today && phone.meals >= MEALS_A_DAY) return null;
+  if (fed || (today && phone.meals >= MEALS_A_DAY)) return null;
   const stamp = (ms: number) => { const t = ms ? clock.at(ms) : null; return t?.day === clock.day ? t.minutes : 0; };
   const woke = from !== to && now >= to ? to : 0;
   const last = Math.max(woke, stamp(phone.since), stamp(phone.atAt), ...visit.lines.filter(isEating).map((l) => minutesOf(l.at)));
@@ -174,6 +177,9 @@ export const MESSAGES = {
     "NAME! It's PLATE. PULL. Out. Now.",
     "Dinner's on the rail, NAME: PLATE. Move PULL.",
   ],
+  // The others at the table get dinner; the one it goes to is fed.
+  fedTable: ["NAME, you're fed. The others get PLATE. Pull PULL out now."],
+  backDinner: ["Ten minutes is up, NAME. PLATE. Pull PULL out now.", "NAME! You said ten. PLATE. Get PULL out."],
   back: [
     "Ten minutes is up, NAME. FOOD. What're you havin'?",
     "NAME! You said ten. Grab FOOD and tell me.",
@@ -191,9 +197,12 @@ function grabs(visit: Visit, minutes: number): string[] {
   return (best.length ? best : BITES.filter((b) => safeBite(b, profile)).slice(0, 7)).map((b) => measured(b, visit, minutes));
 }
 
-/** The words of one message; `n` turns the lines and the food, so no two in a row are alike. */
-export function words(due: Due, visit: Visit, n: number, minutes = 12 * 60): string {
-  const list = due.kind === "dinner" ? MESSAGES.dinner : due.again ? MESSAGES.back : MESSAGES.missed;
+// Said of an empty check only.
+const EMPTY = /nothin' on your check|on air|blank check/i;
+/** One message with everything in it but tonight's plate, so it can be said again as things stand. */
+export function unfilled(due: Due, visit: Visit, n: number, minutes = 12 * 60): string {
+  const all = due.kind === "dinner" ? (due.again ? MESSAGES.backDinner : covered(visit, minutes) ? MESSAGES.fedTable : MESSAGES.dinner) : due.again ? MESSAGES.back : MESSAGES.missed;
+  const list = ownLines(visit).some(isEating) && EMPTY.test(all[n % all.length]!) ? all.filter((l) => !EMPTY.test(l)) : all;
   const profile = visit.profile;
   const safe = grabs(visit, minutes);
   const food = safe[n % safe.length] ?? "somethin' safe for you";
@@ -201,7 +210,8 @@ export function words(due: Due, visit: Visit, n: number, minutes = 12 * 60): str
   const name = profile?.name && !/\d/.test(profile.name) ? profile.name : "pal";
   let line = list[n % list.length]!;
   if (due.kind === "dinner" && (!d || /\d/.test(d.plate))) line = "NAME. Dinner time. Come and see what's on.";
-  line = line.replace("NAME", () => name).replace("PLATE", () => (d ? `${d.plate}, ${howMuch(d.plate, visit, minutes)}` : "")).replace("PULL", () => d?.pull ?? "").replaceAll("FOOD", () => food);
-  line = line.replace(/(^|[.!?] )([a-z])/g, (_, before, letter) => before + letter.toUpperCase());
-  return labelled(line, profile);
+  return line.replace("NAME", () => name).replaceAll("FOOD", () => food).replace(/(^|[.!?] )([a-z])/g, (_, before, letter) => before + letter.toUpperCase());
 }
+/** The words of one message; `n` turns the lines and the food, so no two in a row are alike. */
+export const words = (due: Due, visit: Visit, n: number, minutes = 12 * 60): string =>
+  labelled(fillCall(unfilled(due, visit, n, minutes), visit, minutes), visit.profile);

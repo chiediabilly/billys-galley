@@ -5,6 +5,7 @@ import { blocks } from "./allergens";
 import { unknownAllergies, words } from "./billy";
 import { balance, GREEN_FOOD, type Nutrient } from "./balance";
 import { openFoods, type Foods } from "./foods";
+import { mealAt } from "./clock";
 import { goalOf } from "./goals";
 import { amountOf, listed } from "./measures";
 import { recipeRule } from "./recipes";
@@ -174,17 +175,62 @@ const mains = (b: Bite) => b.of
 
 export const dinnerEaten = (visit: Visit) => ownLines(visit).some((l) => l.copyOf?.startsWith("tonight:"));
 
-/** After dinner, late, or a full day: nothing new, unless they are on fumes. */
-export function closed(visit: Visit, minutes: number): boolean {
-  if (balance(visit, minutes).full) return true;
-  return (dinnerEaten(visit) || minutes >= CLOSING) && tally(visit, minutes).word !== "Runnin' on fumes";
+const said = (name: string) => words(name).filter((w) => !["a", "an", "the", "some", "and", "with", "of"].includes(w));
+/** Tonight's plate is on the check: from its ticket, or by its name from an hour before dinner on. */
+export function dinnerServed(visit: Visit): boolean {
+  const plate = visit.dinner?.plate;
+  if (!plate) return false;
+  const from = Math.min(minutesOf(visit.profile?.dinnerAt ?? "16:00"), 16 * 60) - 60;
+  if (visit.lines.some((l) => l.copyOf === `tonight:${plate}`)) return true;
+  // «Chicken and rice» may stand there as a chicken and a rice, written in one go.
+  const evening = visit.lines.filter((l) => minutesOf(l.at) >= from);
+  return evening.some((one) => {
+    const together = new Set(evening.filter((l) => l.at === one.at && l.who === one.who).flatMap((l) => words(l.what)));
+    return said(plate).every((w) => together.has(w));
+  });
 }
+
+/** Nothing more today: a full day, or fed with dinner eaten or closing time past. */
+export const covered = (visit: Visit, minutes: number) =>
+  balance(visit, minutes).full || ((dinnerEaten(visit) || minutes >= CLOSING) && /^Fed/.test(tally(visit, minutes).word ?? ""));
+
+/** The kitchen is closed: a covered day, or late and not on fumes. The only time he says so. */
+export const shut = (visit: Visit, minutes: number) =>
+  covered(visit, minutes) || (minutes >= CLOSING && tally(visit, minutes).word !== "Runnin' on fumes");
+
+/** Nothing new to eat: the kitchen is closed, or dinner was eaten and they did not ask to be fed. */
+export const closed = (visit: Visit, minutes: number) =>
+  shut(visit, minutes) || (dinnerEaten(visit) && (goalOf(visit) ?? "feed") !== "feed" && tally(visit, minutes).word !== "Runnin' on fumes");
 
 // Whether what they have had today already is this: its main foods, and toast is bread.
 export function hadAlready(b: Bite, visit: Visit): boolean {
   const eaten = new Set(ownLines(visit).flatMap((l) => words(`${l.what} ${l.how?.food ?? ""}`)));
   if (eaten.has("toast") && b.of.some(([food]) => head(food) === "bread")) return true;
   return b.of.some(([food, grams], i) => (i === 0 || grams >= 50) && eaten.has(head(food)));
+}
+
+/** Whether this is something to eat at this hour, for this table, and not had today. */
+function fitsNow(b: Bite, visit: Visit, minutes: number): boolean {
+  const [from, to] = b.hours ?? [0, 24];
+  const hour = minutes / 60;
+  return hour >= from && hour < to && safeBite(b, visit.profile)
+    && (minutes >= BREAKFAST_TO || !!b.am) && ((minutes < LATE_FROM && hour >= 5) || !!b.late)
+    && (!b.months || b.months.includes(Number(visit.day.slice(5, 7)))) && !hadAlready(b, visit);
+}
+
+/** What he told them to eat, while it is still right: not eaten since, and the same meal. */
+export function standingBite(visit: Visit, minutes: number): Bite | null {
+  const offer = visit.offer;
+  const bite = offer?.day === visit.day ? biteNamed(offer.name) : null;
+  if (!bite || closed(visit, minutes) || !balance(visit, minutes).short.length || !safeBite(bite, visit.profile) || hadAlready(bite, visit)) return null;
+  return offer!.at === undefined || mealAt(offer!.at) === mealAt(minutes) ? bite : null;
+}
+const SMALL = 130;
+/** One light thing, for somebody fed who is hungry all the same. */
+export function lightBite(visit: Visit, minutes: number): Bite | null {
+  const light = BITES.filter((b) => b.of.length === 1 && !b.only && gives(b).energy <= SMALL && gives(b).energy >= 40 && fitsNow(b, visit, minutes));
+  const score = (b: Bite) => (FRESH.test(b.of[0]![0]) ? 2 : 0) + (b.keeps ? 1 : 0);
+  return light.sort((a, b) => score(b) - score(a) || hash(`${visit.day} ${a.name}`) - hash(`${visit.day} ${b.name}`))[0] ?? null;
 }
 
 /** The bites that would do, best first. The same day and check give the same order. */
@@ -205,8 +251,6 @@ export function ranked(visit: Visit, minutes: number, { refused = [] as string[]
   const hotPlate = has("egg") && has("bacon") && has("toast", "bread");
   const before = new Set(visit.past.slice(-14).flatMap((d) => d.lines.flatMap((l) => words(l.what))));
   const slow = goalOf(visit) === "slow";
-  const hour = minutes / 60;
-  const month = Number(visit.day.slice(5, 7));
   // No main food twice in one day, nor out of the last five.
   const today = visit.picked?.day === visit.day ? visit.picked.names : [];
   const had = new Set([...today, ...(visit.bites ?? [])].flatMap((n) => { const b = biteNamed(n); return b ? mains(b) : []; }));
@@ -229,14 +273,8 @@ export function ranked(visit: Visit, minutes: number, { refused = [] as string[]
     if (before.has(head(b.of[0]![0]))) n += 0.2;
     return n;
   };
-  const may = BITES.filter((b) => {
-    const [from, to] = b.hours ?? [0, 24];
-    return hour >= from && hour < to && safeBite(b, visit.profile)
-      && (minutes >= BREAKFAST_TO || !!b.am) && ((minutes < LATE_FROM && hour >= 5) || !!b.late)
-      && (!b.months || b.months.includes(month))
-      && !hadAlready(b, visit) && !refused.includes(b.name) && (!b.only || !!b.on?.some((w) => inHand.includes(head(w))))
-      && (!slow || gives(b).energy <= LIGHT);
-  });
+  const may = BITES.filter((b) => fitsNow(b, visit, minutes) && !refused.includes(b.name)
+    && (!b.only || !!b.on?.some((w) => inHand.includes(head(w)))) && (!slow || gives(b).energy <= LIGHT));
   const fresh = may.filter((b) => !mains(b).some((m) => had.has(m)));
   // A tight table runs out of new things: better one again than nothing.
   let from = fresh.length ? fresh : may.filter((b) => !(visit.bites ?? []).includes(b.name));
