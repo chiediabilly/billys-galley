@@ -2058,6 +2058,8 @@ if (import.meta.main) {
   const server = Bun.serve({
     port: Number(process.env.PORT ?? 8080),
     maxRequestBodySize: MAX_BYTES + 100_000,
+    // Bun hangs up after some 12 quiet seconds unless told: the next tap, or an answer he thinks about for longer, died there.
+    idleTimeout: 255,
     fetch: app.handle,
   });
   console.log(`Billy's Galley on http://localhost:${server.port}`);
