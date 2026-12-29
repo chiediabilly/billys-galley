@@ -54,7 +54,7 @@ describe("claiming tonight's special", () => {
 
   test("the brain is asked for the number once; a figure it cannot give is «?»", async () => {
     for (const [reply, kcal] of [
-      [eat({ lines: [{ who: "you", what: "Mystery supper", kcal: 612, protein: 30, carbs: 40, fat: 30 }] }), 600],
+      [eat({ lines: [{ who: "you", what: "Mystery supper", kcal: 612, protein: 30, carbs: 40, fat: 30 }] }), 900], // nothing eaten all day: the plate he named is half as big again
       [eat({ lines: [{ who: "you", what: "Mystery supper", kcal: null }] }), null],
     ] as const) {
       const g = gateway({ chat: [reply] });

@@ -1,6 +1,6 @@
 // What the day is short of, against an ordinary adult's day for this hour. Hidden: nothing here is ever shown.
 // EU reference intakes (Reg. 1169/2011 annex XIII): 2000 kcal, protein 50 g, carbs 260 g, fat 70 g. EFSA fiber: 25 g.
-import { dayGone, ownLines } from "./tally";
+import { dayGone, isEating, ownLines } from "./tally";
 import type { Line, Visit } from "./store";
 
 export type Nutrient = "protein" | "fiber" | "green" | "fat" | "carbs" | "energy";
@@ -28,4 +28,12 @@ export function balance(visit: Visit, minutes: number): { short: Nutrient[]; ful
   if (sum("kcal") >= 2000 * day * 0.3) return { short, full, ...(low ? { low } : {}) };
   const first = (["protein", "energy"] as const).filter((n) => short.includes(n));
   return { short: [...first, ...short.filter((n) => n !== "protein" && n !== "energy")], full, ...(low ? { low } : {}), empty: true };
+}
+
+const UNCOUNTED = 300; // something eaten that the table does not know: still not nothing
+/** How much of an ordinary day is in, in tenths: one only when the day is full. */
+export function partOf(visit: Visit, minutes: number): number {
+  if (balance(visit, minutes).full) return 1;
+  const eaten = ownLines(visit).reduce((n, l) => n + (l.kcal ?? (isEating(l) ? UNCOUNTED : 0)), 0);
+  return Math.min(0.9, Math.round((eaten / 2000) * 10) / 10); // done is when the day is full, not nearly
 }

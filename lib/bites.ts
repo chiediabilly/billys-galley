@@ -3,10 +3,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { blocks } from "./allergens";
 import { unknownAllergies, words } from "./billy";
-import { balance, GREEN_FOOD, type Nutrient } from "./balance";
+import { balance, GREEN_FOOD, partOf, type Nutrient } from "./balance";
 import { openFoods, type Foods } from "./foods";
 import { mealAt } from "./clock";
-import { goalOf } from "./goals";
+import { goalOf, isShort, selfName } from "./goals";
 import { amountOf, listed } from "./measures";
 import { recipeRule } from "./recipes";
 import { dayGone, ownLines, tally } from "./tally";
@@ -198,9 +198,13 @@ export const covered = (visit: Visit, minutes: number) =>
 export const shut = (visit: Visit, minutes: number) =>
   covered(visit, minutes) || (minutes >= CLOSING && tally(visit, minutes).word !== "Runnin' on fumes");
 
-/** Nothing new to eat: the kitchen is closed, or dinner was eaten and they did not ask to be fed. */
+/** «Slow me down» with most of the day in: he orders nothing more. Not to somebody who missed a meal today. */
+export const easing = (visit: Visit, minutes: number) =>
+  goalOf(visit) === "slow" && partOf(visit, minutes) >= 0.8 && !shut(visit, minutes) && !isShort(visit, selfName(visit), minutes);
+
+/** Nothing new to eat: the kitchen is closed, he is easing off, or dinner was eaten and they did not ask to be fed. */
 export const closed = (visit: Visit, minutes: number) =>
-  shut(visit, minutes) || (dinnerEaten(visit) && (goalOf(visit) ?? "feed") !== "feed" && tally(visit, minutes).word !== "Runnin' on fumes");
+  shut(visit, minutes) || easing(visit, minutes) || (dinnerEaten(visit) && (goalOf(visit) ?? "feed") !== "feed" && tally(visit, minutes).word !== "Runnin' on fumes");
 
 // Whether what they have had today already is this: its main foods, and toast is bread.
 export function hadAlready(b: Bite, visit: Visit): boolean {

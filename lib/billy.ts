@@ -83,6 +83,7 @@ export const LINES = {
   nothingYet: "Nothin' on the check yet.",
   covered: "That's the day covered. I'm done naggin'.",
   shut: "Kitchen's closed. Still hungry, holler.",
+  eased: "Easy now. Nothin' else is comin' off my grill.",
   goodForNow: "You're good for now. I'll holler.",
   nameOne: "Name me one thing you can see.",
   smellIt: "Can't smell it from here. Any doubt, toss it. What else you see?",

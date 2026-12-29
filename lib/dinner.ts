@@ -6,7 +6,7 @@ import { hadLunch } from "./nudge";
 import { balance, figures, greenPlate, hasRecipe, judge, judgeDinner, matchRecipe, RECIPES, score, whyFor, type Recipe } from "./recipes";
 import { plateful } from "./measures";
 import { LEAN_NOTE, TONIGHT, goalOf, selfName, slowing } from "./goals";
-import { covered, dinnerServed } from "./bites";
+import { covered, dinnerServed, easing } from "./bites";
 import { isEating, ownLines, tally } from "./tally";
 import type { Dinner, Mood, Nah, Visit } from "./store";
 
@@ -274,7 +274,7 @@ export function dueCall(visit: Visit, minutes: number): "missed" | "dinner" | nu
   // No lunch brings dinner an hour forward.
   const early = kindsOfDay(visit, minutes).includes("missed lunch") ? 60 : 0;
   if (!visit.rang.dinner && !dinnerServed(visit) && !(fed && eatsAlone(visit)) && minutes >= minutesOf(visit.profile.dinnerAt) - early) return "dinner";
-  if (!fed && !visit.rang.missed && hungryFor(visit, minutes)) return "missed";
+  if (!fed && !easing(visit, minutes) && !visit.rang.missed && hungryFor(visit, minutes)) return "missed";
   return null;
 }
 

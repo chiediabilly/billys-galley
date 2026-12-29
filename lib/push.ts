@@ -2,7 +2,7 @@
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, linkSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { labelled, unknownAllergies } from "./billy";
-import { BITES, covered, measured, ranked, safeBite } from "./bites";
+import { BITES, covered, easing, measured, ranked, safeBite } from "./bites";
 import { dueCall, eatsAlone, fillCall } from "./dinner";
 import { callback, isOff, waiting } from "./nudge";
 import { isEating, ownLines } from "./tally";
@@ -150,7 +150,7 @@ export function dueMessage(visit: Visit, phone: Phone, clock: Clock): Due | null
   if (promised && phone.back !== tag) return { kind: promised, again: true };
   if (waiting(visit) && phone.back !== tag) return null;
   if (dueCall(visit, now) === "dinner" && !(today && phone.dinner)) return { kind: "dinner", again: false };
-  if (fed || (today && phone.meals >= MEALS_A_DAY)) return null;
+  if (fed || easing(visit, now) || (today && phone.meals >= MEALS_A_DAY)) return null;
   const stamp = (ms: number) => { const t = ms ? clock.at(ms) : null; return t?.day === clock.day ? t.minutes : 0; };
   const woke = from !== to && now >= to ? to : 0;
   const last = Math.max(woke, stamp(phone.since), stamp(phone.atAt), ...visit.lines.filter(isEating).map((l) => minutesOf(l.at)));

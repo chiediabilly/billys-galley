@@ -4,7 +4,7 @@ import { mergeHow, openFoods, type How } from "./lib/foods";
 import { asksIfGood, asksThere, atFridge, coldPlate, emptyFridge, givesUp, looksFood, mentioned, noAnswer, placeOf, plateCut, thingsSeen, wholePlate, withoutPlace, type Cut } from "./lib/fridge";
 import { Busy, openGateway } from "./lib/ai";
 import { balance } from "./lib/balance";
-import { BITES, appetite, biteNamed, closed, covered, dinnerServed, goesOn, lightBite, measured, nextBite, shut, standingBite, type Bite } from "./lib/bites";
+import { BITES, appetite, biteNamed, closed, covered, dinnerServed, easing, goesOn, lightBite, measured, nextBite, shut, standingBite, type Bite } from "./lib/bites";
 import { hourSaid, rightMeal, saysHour } from "./lib/clock";
 import { amountOf, helping, listed } from "./lib/measures";
 import { asksLeft, biteNow, owed, progress, standing } from "./lib/progress";
@@ -504,7 +504,7 @@ export function createApp(options: Options = {}) {
   async function think(text: string, visit: Visit, fact: string | null, low: boolean, table: string | null = null, seat: string | null = null, bite: string | null = null): Promise<Answer> {
     if (!gateway?.chat) return cannedAnswer(text, visit, foods);
     const story = !low && !fact && visit.said.length > 0 && visit.tampaDay !== visit.day && visit.tampa < TAMPA.length;
-    const fed = covered(visit, minutesNow(visit)) ? "They have had enough for today: offer no food, ask about none, and no hook back to food.\n" : "";
+    const fed = doneFor(visit) ? "They have had enough for today: offer no food, ask about none, and no hook back to food.\n" : "";
     const system = fed + prompt(visit, clockOf(visit), fact, low, story, table, seat, bite);
     const plain = plainFood(text);
     const food = plain ?? namedFood(text);
@@ -840,6 +840,7 @@ export function createApp(options: Options = {}) {
     const { short, full } = balance(visit, minutes);
     if (full) return LINES.covered;
     if (shut(visit, minutes)) return covered(visit, minutes) ? LINES.closed : LINES.shut;
+    if (easing(visit, minutes)) return LINES.eased;
     return closed(visit, minutes) || !short.length ? LINES.goodForNow : null;
   }
 
@@ -877,6 +878,8 @@ export function createApp(options: Options = {}) {
     });
     return kept.join(" ") || (act === "chat" ? LINES.fedTalk : LINES.gotIt);
   }
+
+  const doneFor = (visit: Visit) => covered(visit, minutesNow(visit)) || easing(visit, minutesNow(visit));
 
   const REFUSED = /^(?:(?:nah|no|nope|um|uh|sorry|billy)[\s,.]+)*(?:i )?(?:(?:don['’]?t|do not|ain['’]?t) (?:have|got)(?: (?:that|any|it|those|them|one))?(?: (?:here|either|today))?|(?:am |['’]m )?(?:all )?out of (?:that|those|it|them))[.!]*$/i;
   const BARE_NO = /^(?:nah|no|nope)(?:[\s,]+(?:thanks|billy))?[.!]*$/i;
@@ -932,7 +935,7 @@ export function createApp(options: Options = {}) {
     const pencilled = pencil(visit);
     const fed = !pencilled && /^Fed/.test(tally(visit, minutes).word ?? "") && visit.picked?.day === visit.day;
     const bite = mine && !isKid(visit, who) && !fed ? pencilled ?? nextBite(visit, minutes) : null;
-    const next = bite ? orderFor(bite, visit) : mine && stumped(visit.profile) ? stumped(visit.profile)! : mine && fed && !balance(visit, minutes).full ? (covered(visit, minutes) ? LINES.closed : LINES.goodForNow) : nothingMore(visit) ?? "";
+    const next = bite ? orderFor(bite, visit) : mine && stumped(visit.profile) ? stumped(visit.profile)! : mine && fed && !balance(visit, minutes).full ? nothingMore(visit) ?? LINES.goodForNow : nothingMore(visit) ?? "";
     const front = !numbers ? [] : [LINES.noNumbers, mine ? `${standing(visit, minutes)}.` : LINES.nothingYet];
     const say = [...front, next].filter(Boolean).join(" ") || LINES.askFood;
     return { say: labelled(say, visit.profile), mood: "taking", stamped: numbers && mine, ...(bite ? { bite } : {}) };
@@ -1262,9 +1265,17 @@ export function createApp(options: Options = {}) {
   }
 
   // Tonight's special, for whoever is eating it: one line each, with one rough figure asked for once.
+  // One plate as big as the one he named tonight.
+  const served = <T extends { kcal: number | null; protein: number; carbs: number; fat: number; fiber?: number }>(rough: T, plate: string, visit: Visit, plates = 1): T => {
+    const times = plates * helping(plate, plateSize(visit, minutesNow(visit)));
+    if (times === 1) return rough;
+    const { who: _, what: __, ...figured } = roundFood({ who: "", what: "", kcal: rough.kcal === null ? null : rough.kcal * times,
+      protein: rough.protein * times, carbs: rough.carbs * times, fat: rough.fat * times, ...(rough.fiber === undefined ? {} : { fiber: rough.fiber * times }) });
+    return { ...rough, ...figured };
+  };
   function ownPlate(recipe: NonNullable<ReturnType<typeof recipeNamed>>) {
-    const { kcal, protein, carbs, fat } = figures(recipe);
-    const { who: _, what: __, ...rounded } = roundFood({ who: "", what: "", kcal, protein, carbs, fat });
+    const { kcal, protein, carbs, fat, fiber } = figures(recipe);
+    const { who: _, what: __, ...rounded } = roundFood({ who: "", what: "", kcal, protein, carbs, fat, fiber });
     return rounded;
   }
 
@@ -1309,9 +1320,10 @@ export function createApp(options: Options = {}) {
     const tag = `tonight:${plate}`;
     keepUndo(visit);
     const had = new Set(visit.lines.map((l) => l.id));
+    const portion = served(rough, plate, visit); // before any of it is on the check
     for (const name of who) {
       if (visit.lines.some((l) => l.copyOf === tag && l.who === name)) continue;
-      visit.lines.push({ id: visit.nextId++, at: clockOf(visit), who: name, what: plate, was: null, copyOf: tag, ...rough });
+      visit.lines.push({ id: visit.nextId++, at: clockOf(visit), who: name, what: plate, was: null, copyOf: tag, ...portion });
     }
     const added = visit.lines.filter((l) => !had.has(l.id));
     const front = lead(visit);
@@ -1351,11 +1363,7 @@ export function createApp(options: Options = {}) {
     keepUndo(visit);
     const at = clockOf(visit);
     if (!again) {
-      const times = (n: number | null) => (n === null ? null : n * said.plates);
-      const figured = {
-        ...rough, kcal: times(rough.kcal), protein: times(rough.protein)!, carbs: times(rough.carbs)!, fat: times(rough.fat)!,
-        ...(own ? { fiber: figures(own).fiber * said.plates } : {}),
-      };
+      const figured = served(rough, plate, visit, said.plates);
       const what = said.plates > 1 ? `${["two", "three", "four"][said.plates - 2]} plates of ${plate.toLowerCase()}` : plate;
       visit.lines.push({ id: visit.nextId++, at, who, what, was: null, copyOf: tag, ...figured } as Line);
     }
@@ -1612,7 +1620,7 @@ export function createApp(options: Options = {}) {
     }
     // A covered day: no more food is offered, whoever wrote the line and whatever they want him for.
     const fixedOwn = own && !own.bite && !own.stamped && !own.fridge && Object.values(LINES).includes(own.say);
-    if (answer && !low && !cold && (!own || fixedOwn) && answer.act !== "dinner" && who === selfName(visit) && covered(visit, minutesNow(visit)))
+    if (answer && !low && !cold && (!own || fixedOwn) && answer.act !== "dinner" && who === selfName(visit) && doneFor(visit))
       result = { ...result, say: offersNone(result.say, visit, heard, answer.act) };
     const brains = result.say; // before anything of code's is put in front of it
     // A goal said along with food: acknowledged first.
@@ -1767,7 +1775,7 @@ export function createApp(options: Options = {}) {
       const m = typeof at === "string" ? at.match(/^([01]\d|2[0-3]):([0-5]\d)$/) : null;
       if (!m) throw new Refusal(400, "bad time", LINES.badRequest);
       visit.jump = { minutes: Number(m[1]) * 60 + Number(m[2]), ms: now(),
-        kept: visit.jump?.kept ?? { rang: { ...visit.rang }, missed: visit.moves.missed } };
+        kept: visit.jump?.kept ?? { rang: { ...visit.rang }, missed: visit.moves.missed, dinner: visit.dinner && { ...visit.dinner }, had: visit.had } };
     }
     if (isOff(visit)) return quiet(id, visit);
     return call(id, visit, clockOf(visit) < "15:30" ? "missed" : "dinner");
@@ -1781,6 +1789,8 @@ export function createApp(options: Options = {}) {
       if (kept) {
         visit.rang = kept.rang;
         visit.moves.missed = kept.missed;
+        // The ticket as it was before the skip, or none. One that was eaten stays off the rail.
+        if (!dinnerServed(visit)) Object.assign(visit, { dinner: kept.dinner, had: kept.had });
       }
       visit.jump = null;
       if (visit.nudge?.open) delete visit.nudge.open;

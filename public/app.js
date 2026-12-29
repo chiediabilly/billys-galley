@@ -46,6 +46,9 @@ export function hintFor(state) {
 }
 /** Which of the buttons under his bubble stand, for what the server says is open. */
 export const nudgeButtons = (nudge) => (nudge?.off ? ["back"] : nudge?.buttons ?? []);
+/** What he says when the page opens. The server sends fridgeLine only on a day that is covered: then he asks for nothing. */
+export const openerFor = (state) => (state.nudge?.off ? "Aye, Chef." : state.nudge?.say
+  ?? (state.fridgeLine ? "You're fed. Don't touch anything, I just wiped it." : state.profile ? "What are you eating? Don't say nothing." : "What're you having?"));
 export { clockLabel };
 
 const EDGE = 10; // over his words, and between them and his hat
@@ -1310,8 +1313,7 @@ async function boot() {
     initPush();
     if (firstVisit(state, keep.get(MET), busy)) startSample();
     else if (busy) keep.set(MET, "1");
-    else if (state.nudge?.off) show("Aye, Chef.");
-    else show(state.nudge?.say ?? (state.profile ? "What are you eating? Don't say nothing." : "What're you having?"));
+    else show(openerFor(state));
     await seen();
     if (state.profile || state.nudge) listenForBell();
   }

@@ -524,3 +524,97 @@ describe("leftovers: his own measures said back, with no brain", () => {
     }
   });
 });
+
+describe("last leftovers", () => {
+  test("back to now: a ticket made on the skip goes with it, and so does its big plate", async () => {
+    const t = seat("07:45"); await t.sit();
+    const skip = await t.bell("16:00");
+    expect(skip.state.dinner.because).toContain("No lunch");
+    expect((await t.bell("now")).state.dinner).toBeNull();
+    t.at("12:30"); await t.say("a ham sandwich");
+    t.at("16:05"); const real = (await t.poll()).state.dinner;
+    expect(real.because).not.toContain("No lunch");
+    expect(real.big).toBeUndefined();
+  });
+  test("one that was there before comes back as it was, two skips and a change later", async () => {
+    const t = seat("12:30"); await t.sit(); await t.say("a ham sandwich");
+    t.at("16:05"); const before = (await t.poll()).state.dinner;
+    await t.bell("18:00"); await t.bell("20:00");
+    const other = before.plate === "Burgers" ? "chicken and rice" : "burgers";
+    expect((await t.say(`nah, ${other}`)).state.dinner.plate.toLowerCase()).toBe(other);
+    expect((await t.bell("now")).state.dinner).toEqual(before);
+  });
+  test("dinner eaten on the skip stays eaten", async () => {
+    const t = seat("14:20"); await t.sit(); await t.bell("16:00"); await t.say("ate it");
+    const back = await t.bell("now");
+    expect(back.state.check.lines).toHaveLength(1);
+    expect(back.state.dinner).toBeNull();
+    t.at("16:10");
+    expect((await t.poll())?.kind).not.toBe("dinner");
+  });
+
+  const nearly = async (goal: string, allergies: string[] = []) => {
+    const t = seat("08:00", { goal, allergies }); await t.sit(); await t.say("three pancakes");
+    t.at("13:00"); const out = await t.say("a double cheeseburger, fries and 2 beers");
+    expect(out.state.progress.part).toBeGreaterThanOrEqual(0.8);
+    expect(out.state.progress.part).toBeLessThan(1);
+    return { t, out };
+  };
+  test("slow, most of the day in: no order, one easing-off line, nothing pencilled", async () => {
+    const { t, out } = await nearly("slow", ["dairy"]);
+    expect(out.say).toStartWith("Dairy's on your list.");
+    expect(out.say).toEndWith(LINES.eased);
+    expect(out.state.missing).toBeNull();
+    expect(out.state.progress.left).toEqual([]);
+    for (const q of ["what should I eat?", "what do I still have to eat?"]) {
+      const asked = await t.say(q);
+      expect([q, asked.say.includes(LINES.eased), asked.state.missing, asked.state.progress.left]).toEqual([q, true, null, []]);
+    }
+    t.at("17:30");
+    expect((await t.poll())?.kind).not.toBe("missed");
+    expect(LINES.eased).not.toMatch(/salad|green|eat\b|fridge/i);
+  });
+  test("slow, and the brain wants to sell him something: it does not get through", async () => {
+    const eaten = eat({ lines: [{ who: "you", what: "pizza", food: "pizza", amount: 650, unit: "g" }] });
+    const t = seat("13:00", { goal: "slow" }, gateway({ chat: [eaten, chat("Boats float. Garlic knots?")] })); await t.sit();
+    const { progress } = (await t.say("I had pizza, a long story")).state;
+    expect(progress.part).toBeGreaterThanOrEqual(0.8); expect(progress.part).toBeLessThan(1);
+    const { say } = await t.say("tell me about your boat");
+    expect([say, /garlic|\?/i.test(say)]).toEqual([say, false]);
+  });
+  test("feed on the same day is still fed, and a missed meal still lifts «slow»", async () => {
+    expect((await nearly("feed")).out.state.missing).toBeTruthy();
+    const { t } = await nearly("slow");
+    await t.bell("14:30"); // the missed-meal button: the floor
+    expect((await t.say("what should I eat?")).say).not.toContain(LINES.eased);
+  });
+
+  test("the page opens on a covered day with nothing asked", async () => {
+    const { openerFor } = await import("../public/app.js");
+    const t = seat("08:00"); await t.sit();
+    expect(openerFor(await t.state())).toBe("What are you eating? Don't say nothing.");
+    await full(t);
+    const line = openerFor(await t.state());
+    expect(line).toMatch(/fed/i);
+    expect(line).not.toMatch(/\?|eating|sit\b/i);
+    expect(openerFor({})).toBe("What're you having?");
+    expect(openerFor({ nudge: { off: true }, fridgeLine: "x" })).toBe("Aye, Chef.");
+    expect(openerFor({ nudge: { say: "Dinner." }, fridgeLine: "x" })).toBe("Dinner.");
+  });
+
+  test("a bigger plate eaten counts as the bigger plate, by voice and by tap", async () => {
+    const eaten = async (how: "say" | "tap", lunch: boolean) => {
+      const t = seat("12:30", { plates: ["Burgers"] }); await t.sit();
+      if (lunch) await t.say("a ham sandwich");
+      t.at("16:05"); const call = await t.poll();
+      expect(call.say).toContain(lunch ? "1 for you" : "2 for you");
+      t.at("19:00");
+      if (how === "say") await t.say("ate it"); else await t.v.post("/api/claim", { who: [] });
+      return t.peek().lines.find((l) => l.copyOf)!;
+    };
+    for (const how of ["say", "tap"] as const) {
+      const one = await eaten(how, true), two = await eaten(how, false);
+      expect([how, Math.abs(two.kcal! - 2 * one.kcal!) <= 50, two.protein >= 2 * one.protein - 5, two.fiber! > one.fiber!]).toEqual([how, true, true, true]);
+    }
+  });
+});

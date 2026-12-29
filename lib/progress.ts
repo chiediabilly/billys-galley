@@ -1,9 +1,9 @@
 // How far along the day's eating is, what is still owed and what time it is, all in a cook's words.
 // The count under it (lib/balance.ts) is never said.
-import { balance, GREEN_FOOD } from "./balance";
+import { GREEN_FOOD, partOf } from "./balance";
 import { stumped } from "./billy";
 import { hourSaid } from "./clock";
-import { appetite, foods, hadAlready, measured, nextBite, safeBite, shut, standingBite, type Bite } from "./bites";
+import { appetite, easing, foods, hadAlready, measured, nextBite, safeBite, shut, standingBite, type Bite } from "./bites";
 import { goalOf } from "./goals";
 import { amountOf } from "./measures";
 import { isEating, ownLines } from "./tally";
@@ -11,17 +11,10 @@ import { words } from "./words";
 import type { Visit } from "./store";
 
 const DAY = { kcal: 2000, protein: 50, carbs: 260 }; // the same ordinary day as lib/balance.ts
-const UNCOUNTED = 300; // something eaten that the table does not know: still not nothing
 
 // ---- how far along ----
 const WORDS = ["barely a bite", "barely a bite", "about a fifth", "about a third", "not quite half", "about half", "a little over half",
   "about two thirds", "most of it", "nearly all of it", "all of it"];
-
-function partOf(visit: Visit, minutes: number): number {
-  if (balance(visit, minutes).full) return 1;
-  const eaten = ownLines(visit).reduce((n, l) => n + (l.kcal ?? (isEating(l) ? UNCOUNTED : 0)), 0);
-  return Math.min(0.9, Math.round((eaten / DAY.kcal) * 10) / 10); // done is when the day is full, not nearly
-}
 
 /** The same as a piece of a sentence: «half the day's food is in». */
 function farSaid(visit: Visit, part: number): string {
@@ -68,7 +61,7 @@ export function biteNow(visit: Visit, minutes: number): { bite: Bite; says: stri
  *  whole day lacks, the one to eat now first. */
 export function owed(visit: Visit, minutes: number): string[] {
   const part = partOf(visit, minutes);
-  if (shut(visit, minutes) || stumped(visit.profile)) return [];
+  if (shut(visit, minutes) || easing(visit, minutes) || stumped(visit.profile)) return [];
   const first = biteNow(visit, minutes);
   const now = first?.bite;
   const mine = ownLines(visit);

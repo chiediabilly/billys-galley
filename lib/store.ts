@@ -51,7 +51,7 @@ export type Visit = {
   told?: { day: string; minutes: number; ms: number; n: number }; // his last answer, and how many since he said the hour
   profile: Profile | null;
   day: string;
-  jump: null | { minutes: number; ms: number; kept?: { rang: Visit["rang"]; missed?: boolean } }; // `kept` is what the real clock had called
+  jump: null | { minutes: number; ms: number; kept?: { rang: Visit["rang"]; missed?: boolean; dinner: Dinner | null; had: Visit["had"] } }; // `kept` is the real day: what was called, and its ticket
   mood: Mood;
   lines: Line[];
   nextId: number;
