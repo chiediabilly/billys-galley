@@ -4,6 +4,7 @@ import { SHEET } from "./character";
 import { KINDS, mergeHow, readHow, type Foods, type How } from "./foods";
 import { bodyAche, emergency, foodTalk } from "./character";
 import { withoutPlace } from "./fridge";
+import { inHand } from "./measures";
 import { words } from "./words";
 import { hourSaid, mealAt } from "./clock";
 import type { Line, Mood, Profile, Visit } from "./store";
@@ -88,6 +89,7 @@ export const LINES = {
   notFromHere: "Can't tell from back here. Name me one thing you can see.",
   fedFridge: "You're fed. The box can wait. Still hungry in ten minutes?",
   holler: "Holler.",
+  fedTalk: "You're fed. I'm just wipin' the counter.",
   whatHaveYou: "What HAVE you got? Name me what you can see.",
 };
 
@@ -113,6 +115,9 @@ function bird(what: string, how: How | undefined): How | null {
 // The figures for what the table knows; «?» for what it does not.
 export function counted(food: Pick<Food, "who" | "what" | "how">, foods: Foods): Food {
   const how = bird(food.what, food.how) ?? (food.how && filled(food.what, manyMeant(food.what, composed(food.what, food.how, foods), foods), foods));
+  // A palm, a fist: his own measures, weighed as he means them.
+  const hand = how ? inHand(how.food, how.unit) : null;
+  if (hand) Object.assign(how!, { amount: Math.round((how!.amount ?? 1) * hand), unit: "g" });
   const got = how ? foods.count(how) : null;
   return { ...food, ...(how ? { how } : {}), ...(got ?? { kcal: null, protein: 0, carbs: 0, fat: 0, counted: undefined }) };
 }
@@ -150,7 +155,7 @@ export const inTrouble = (text: string) =>
 export { words };
 
 // Sizes, amounts, containers and the talk between them: none of it is a food.
-const PORTION = words("a an the of it them that this one ones two three four five six seven eight nine ten half quarter third couple few some more bit lot whole thing things stuff all rest another other each like about maybe just only or and so really pretty very kind sort big small large huge giant little tiny medium regular full double bowl plate cup mug glass glasses piece slice serving portion helping scoop spoon spoonful handful bite forkful mouthful sip nibble splash drizzle dollop crumb hundred pound lb kilo slab hunk chunk can bottle box bag container pot dish gram g kg oz ounce ml liter pound lb");
+const PORTION = words("a an the of it them that this one ones two three four five six seven eight nine ten half quarter third couple few some more bit lot whole thing things stuff all rest another other each like about maybe just only or and so really pretty very kind sort big small large huge giant little tiny medium regular full double bowl plate cup mug glass glasses piece slice serving portion helping scoop spoon spoonful handful palm fist thumb cupped hand bite forkful mouthful sip nibble splash drizzle dollop crumb hundred pound lb kilo slab hunk chunk can bottle box bag container pot dish gram g kg oz ounce ml liter pound lb");
 
 const HEMMING = /\b(?:u+m+|u+h+|e+r+m*|h+m+|like|you know|i (?:just )?(?:had|ate|have)|i'?ve had|just had)\b/gi;
 // «A handful of» what?
@@ -518,7 +523,7 @@ const QUANTITIES: [RegExp, number, string?][] = [
   [/^a\s+few\s+/i, 3],
 ];
 const COUNT_WORD = new RegExp(`^(\\d+(?:\\.\\d+)?(?![\\d.])|(?:${Object.keys(COUNTS).join("|")})(?![a-z]))(\\s+and\\s+a\\s+half(?![a-z]))?\\s*(?:of\\s+(?:the|those|them)\\s+)?`, "i");
-const HOLDERS = "bottle|can|tin|pint|shot|jar|tub|pot|box|pack|packet|bag|carton|loaf|loave|bucket|sleeve|tube|tray|bar";
+const HOLDERS = "bottle|can|tin|pint|shot|jar|tub|pot|box|pack|packet|bag|carton|loaf|loave|bucket|sleeve|tube|tray|bar|palm|fist|thumb|cupped hand(?:ful)?";
 // A container counts as one only before «of» or at the end: a «pot roast» is not a pot of roast.
 const UNITS_SAID = `(forkful|mouthful|sip|nibble|splash|drizzle|dollop|crumb|pound|lb|kilogram|kilo|milliliter|liter|litre|slice|piece|square|bit|bite|scoop|tbsp|tablespoon|spoonful|spoon|slab|hunk|chunk|tsp|teaspoon|cup|mug|glass|bowl|plate|handful|serving|portion|gram|g|kg|ml|oz|ounce|(?:${HOLDERS})(?=(?:e?s)?(?:\\s+of\\b|\\s*$)))`;
 const UNIT_FIRST = new RegExp(`^${UNITS_SAID}(?:e?s)?(?![a-z])\\s*(?:of\\s+(?:(?:a|an|the)\\s+)?)?`, "i");
@@ -534,7 +539,7 @@ function inFigures(said: string): string {
   const ten = (w = "") => (w ? (TENS.split("|").indexOf(w.toLowerCase()) + 2) * 10 : 0);
   return said
     .replace(SAID_NUMBER, (_, hundreds, tens, unit, alone, last) => String(hundreds ? one(hundreds) * 100 + ten(tens) + one(unit) : ten(alone) + one(last)))
-    .replace(/\b(a|one|two|three)\s+(pound|kilo)\s+and\s+a\s+half\b/gi, "$1 and a half $2")
+    .replace(/\b(a|one|two|three)\s+(pound|kilo|(?:palm|fist|thumb|cupped hand|handful|glass|mug|cup|bowl|plate|slice|spoonful)(?:e?s)?)\s+and\s+a\s+half\b/gi, "$1 and a half $2")
     .replace(/\ba and a half\b/gi, "one and a half");
 }
 
@@ -957,6 +962,8 @@ function foodSaid(text: string): string {
 
 // How much of a line to keep, if this is a correction at all.
 function correction(t: string): number | null {
+  // «A palm and a half of chicken» is an amount.
+  if (/\band a half of\s+(?!that\b|it\b|them\b|those\b|the\b|my\b)\w/i.test(t)) return null;
   // "I also had half a bagel" is more food, not less of the last one.
   const more = /\balso (had|ate|eating|having)\b/i.test(t) || (/\bhalf an?\s+(?!that\b|it\b)\w/i.test(t) && !/\b(was|only)\b/i.test(t));
   if (more) return null;

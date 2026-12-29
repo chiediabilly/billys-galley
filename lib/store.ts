@@ -17,6 +17,7 @@ export type Line = {
 };
 export type Dinner = {
   plate: string; for: number; pull: string; because: string; crossed: null | string;
+  big?: true; // a meal was missed: the bigger plate, and it stays that
   lean?: boolean; // picked while slowing somebody down
   recipe?: string; // its name in data/recipes.json
   rough?: { kcal: number | null; protein: number; carbs: number; fat: number; fiber?: number; how?: How; counted?: string }; // one portion, asked for once

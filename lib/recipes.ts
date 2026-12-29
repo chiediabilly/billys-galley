@@ -185,11 +185,12 @@ export const stepsFor = (recipe: Recipe, people: number) => recipe.steps.map((st
   .replace(/\{([^|}]*)\|([^}]*)\}/g, (_, one: string, many: string) => (people === 1 ? one : many.replace(/\bN\b/, PEOPLE[people] ?? String(people))))
   .replace(/^[a-z]/, (c) => c.toUpperCase()));
 
-export function cardFor(dinner: Dinner, profile: Profile | null): Card | null {
+/** `share` is how big each plate is beside the usual one: what is bought and the steps go with it. */
+export function cardFor(dinner: Dinner, profile: Profile | null, share = 1): Card | null {
   const recipe = dinner.recipe ? recipeNamed(dinner.recipe) : null;
   if (!recipe || recipeRule(recipe, profile)) return null;
   const people = profile?.table.length || 1;
-  return { minutes: recipe.minutes, for: people, buy: recipe.ingredients.map((i) => amount(i, people)), steps: stepsFor(recipe, people) };
+  return { minutes: recipe.minutes, for: people, buy: recipe.ingredients.map((i) => amount(i, people * share)), steps: stepsFor(recipe, Math.max(1, Math.round(people * share))) };
 }
 
 // ---- «what do I need?», «how do I make it?» ----

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { LINES, VARIANTS } from "../lib/billy";
 import { TAMPA } from "../lib/character";
 import { dueCall } from "../lib/dinner";
+import { helping, plateful } from "../lib/measures";
 import { NUDGE } from "../lib/nudge";
 import { blankPhone, dueMessage, words as message } from "../lib/push";
 import { cardFor, RECIPES } from "../lib/recipes";
@@ -401,5 +402,125 @@ describe("no goal chosen is «feed»", () => {
     await t.sit(); const s = (await t.sit()).body;
     expect(s.goal).toBe("feed");
     expect(s.profile.table[0].goal).toBeUndefined();
+  });
+});
+
+describe("leftovers: the amount and the recipe agree", () => {
+  const upTo = async (over: any, noon: string | null) => {
+    const t = seat("08:00", { plates: ["Chicken and rice"], ...over }); await t.sit();
+    if (noon) { t.at("12:30"); await t.say(noon); }
+    t.at("16:05"); await t.poll();
+    return t;
+  };
+  const buns = (s: any) => Number(s.dinner.card.buy.find((b: string) => /hamburger bun/.test(b))?.match(/^\d+/)?.[0]);
+  test("no lunch: 2 for you, and meat, buns and patties for 2; still so after a small bite", async () => {
+    const t = await upTo({}, null);
+    const out = await t.say("nah, burgers");
+    expect(out.say).toContain("2 for you");
+    const { card } = out.state.dinner;
+    expect(card.buy.join(", ")).toContain("300 g ground beef");
+    expect(buns(out.state)).toBe(2);
+    expect(card.steps.join(" ")).toMatch(/two patties/i);
+    expect(card.for).toBe(out.state.dinner.for);
+    t.at("16:40"); const later = await t.say("a ham sandwich");
+    expect(buns(later.state)).toBe(2);
+    expect(later.state.nudge?.say ?? "2 for you").toContain("2 for you");
+  });
+  test("lunch in: 1 and for 1; a table of three after no lunch: 2 each and six", async () => {
+    const one = await (await upTo({}, "a ham sandwich")).say("nah, burgers");
+    expect([one.say.includes("1 for you"), buns(one.state)]).toEqual([true, 1]);
+    const more = [{ name: "Al", kind: "adult", nevers: [] }, { name: "Teo", kind: "kid", nevers: [] }];
+    const three = await (await upTo({ more }, null)).say("nah, burgers");
+    expect(three.say).toContain("2 each");
+    expect(buns(three.state)).toBe(6);
+    expect(three.state.dinner.card.steps.join(" ")).toMatch(/six patties/i);
+  });
+  test("every counted plate: what he says is what is bought", () => {
+    const items: [string, RegExp][] = [["Burgers", /hamburger bun/], ["Tacos", /tortilla/], ["Hot dogs", /hot dogs?$/], ["Burritos", /tortilla/], ["Chicken quesadillas", /tortilla/], ["Pita pizza", /pita/], ["Eggs and toast", /eggs?$/],
+      ["Turkey burgers", /hamburger bun/], ["Bean burgers", /hamburger bun/], ["Fish tacos", /tortilla/], ["Sweet potato and black bean tacos", /tortilla/], ["Bean burritos", /tortilla/], ["Chicken pita", /pita/], ["Hummus and veg pitas", /pita/]];
+    for (const [plate, what] of items) for (const size of ["small", "usual", "big"] as const) for (const n of [1, 3]) {
+      const profile: any = { name: "Gus", table: Array.from({ length: n }, () => ({ name: "x", kind: "me", nevers: [] })), plates: [], allergies: [], nevers: [] };
+      const card = cardFor({ plate, recipe: plate, for: n, pull: "", because: "", crossed: null }, profile, helping(plate, size))!;
+      const each = Number(plateful(plate, size, n).match(/^\d+/)![0]);
+      expect([plate, size, n, Number(card.buy.find((b) => what.test(b))!.match(/^\d+/)![0])]).toEqual([plate, size, n, each * n]);
+    }
+  });
+});
+
+describe("leftovers: a covered day at the fridge and in talk", () => {
+  test("«I'm at the fridge»: fed at once, one light thing, and the page has the line", async () => {
+    for (const goal of ["feed", "slow", "write"]) {
+      const t = seat("08:00", { goal }); await t.sit();
+      expect((await t.state()).fridgeLine).toBeUndefined();
+      await full(t); t.at("15:00");
+      const { fridgeLine } = await t.state();
+      expect(fridgeLine).toMatch(/fed.*Still hungry in ten minutes\? Then .*(\d|a )/);
+      for (const text of ["I'm at the fridge", "the fridge is empty"]) {
+        const out = await t.say(text);
+        expect([text, out.say.includes(fridgeLine), /Name me|just standin'/.test(out.say)]).toEqual([text, true, false]);
+      }
+      expect((await t.v.send("/api/fridge")).body.say).toBe(fridgeLine);
+      // the page said the line itself, then their words arrive
+      const had = (await t.state()).check.lines.length;
+      expect((await t.say("cheese", box)).state.check.lines).toHaveLength(had);
+      expect(t.peek().said).not.toContain(LINES.whatsInThere);
+    }
+  });
+  const OFFER = /garlic|saved you|fridge|icebox|for dessert|\?|eatin'|havin'|room for|banana/i;
+  const says = ["Whole pie, two beers. Respect. What's in the fridge for the rest?", "Garlic knots?", "Bold. Go grab a banana.", "Bold. Still got room for dessert.", "Bold. There's pie in the icebox.", "Bold. Saved you the corner of dinner."];
+  test.each(["write", "feed", "slow", "both"])("%s: whatever the brain says, no more food is offered", async (goal) => {
+    for (const s of says) {
+      const pizza = { who: "you", what: "a whole pie and two beers", food: "pizza", amount: 1, unit: null };
+      const one = eat({ lines: [{ ...pizza, amount: 900, unit: "g" }], say: s });
+      const g = gateway({ chat: [one, one, chat(s)] });
+      const t = seat("13:00", { goal }, g); await t.sit();
+      await t.say("I had a whole pie and two beers, long story");
+      const ate = await t.say("I had a whole pie and two beers, long story");
+      expect(ate.state.progress.part).toBe(1);
+      expect([goal, s, ate.say, OFFER.test(ate.say)]).toEqual([goal, s, ate.say, false]);
+      for (let i = 0; i < 4; i++) {
+        const talk = await t.say("tell me about your boat");
+        expect([goal, s, talk.say, OFFER.test(talk.say)]).toEqual([goal, s, talk.say, false]);
+        expect(talk.say.length).toBeGreaterThan(4);
+      }
+    }
+  });
+  test("no brain, the chest and a sore back: the same", async () => {
+    const t = seat("08:00", { goal: "write" }); await t.sit(); await full(t);
+    for (const q of ["hello", "what's in the chest?", "my back hurts"]) { const { say } = await t.say(q); expect([q, say, OFFER.test(say)]).toEqual([q, say, false]); }
+  });
+  test("the rest of what he said stays, and a day not covered is as before", async () => {
+    const g = gateway({ chat: [chat("Boats float. That's the job. What's in the fridge?")] });
+    const t = seat("13:00", {}, g); await t.sit();
+    expect((await t.say("tell me about your boat")).say).toContain("What's in the fridge?");
+    const c = seat("08:00", {}, gateway({ chat: [...Array(4).fill(eat({ lines: [{ who: "you", what: "pizza", food: "pizza", amount: 900, unit: "g" }] })), chat("Boats float. That's the job. What's in the fridge?")] })); await c.sit();
+    for (let i = 0; i < 4; i++) await c.say("I had pizza, a long story");
+    expect((await c.state()).progress.part).toBe(1);
+    expect((await c.say("tell me about your boat")).say).toContain("Boats float. That's the job.");
+  });
+});
+
+describe("leftovers: his own measures said back, with no brain", () => {
+  const lines = (s: any) => s.check.lines.map((l: any) => l.what);
+  test("a palm and a half is food, and weighs what he meant by it", async () => {
+    const t = seat("08:00"); await t.sit(); await t.say("2 eggs on 2 slices of toast");
+    const before = lines(await t.state()).length;
+    t.at("13:00");
+    const out = await t.say("a palm and a half of chicken, a fist and a half of salad and a fist and a half of rice");
+    expect(lines(out.state).slice(before)).toEqual(["a palm and a half of chicken", "a fist and a half of salad", "a fist and a half of rice"]);
+    const [chicken, , rice] = t.peek().lines.slice(before);
+    expect(chicken!.kcal).toBeGreaterThan(200); expect(chicken!.kcal).toBeLessThan(400);
+    expect(rice!.kcal).toBeGreaterThan(200); expect(rice!.kcal).toBeLessThan(400);
+    for (const s of ["half a fist of cheese", "two fists of rice", "a handful and a half of nuts"]) {
+      const n = lines(await t.state()).length;
+      expect([s, lines((await t.say(s)).state).slice(n)]).toEqual([s, [s]]);
+    }
+  });
+  test("corrections still correct", async () => {
+    for (const s of ["half of that", "nah, half", "I only had half", "twice that"]) {
+      const t = seat("13:00"); await t.sit(); await t.say("a bagel");
+      const out = await t.say(s);
+      expect([s, out.state.check.lines.length, !!out.state.check.lines[0].rev]).toEqual([s, 1, true]);
+    }
   });
 });

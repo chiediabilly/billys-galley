@@ -190,16 +190,22 @@ export function chooseDinner(visit: Visit, minutes: number): Dinner | null {
     why = `${why ? `${why} ` : ""}No lunch on your check, so it's a big one. I saved room.`;
   }
   if (goalOf(visit) === "both" && kinds.includes("missed lunch")) why = `${why} ${TONIGHT}`;
-  return makeDinner(plate, visit, crossed, why, lean);
+  return keepBig(makeDinner(plate, visit, crossed, why, lean), visit, minutes);
 }
+/** Named once as the big plate, it stays that: the meat is out of the freezer by then. */
+export const keepBig = (d: Dinner, visit: Visit, minutes: number): Dinner =>
+  plateSize(visit, minutes) === "big" ? Object.assign(d, { big: true as const }) : d;
 
 /** How much of tonight's plate, for each at the table: more when lunch got away, less when the day is covered or slowing. */
-export function howMuch(plate: string, visit: Visit, minutes: number): string {
+export const howMuch = (plate: string, visit: Visit, minutes: number): string =>
+  plateful(plate, plateSize(visit, minutes), visit.profile?.table.length || 1);
+
+/** The size of tonight's plates: one answer for what he says, the ticket and the recipe. */
+export function plateSize(visit: Visit, minutes: number): "small" | "usual" | "big" {
   const day = balance(visit, minutes);
   const others = covered(visit, minutes) && !eatsAlone(visit); // they are fed, the table is not
-  const size = others ? "usual" : day.full || slowing(visit, selfName(visit), minutes) ? "small"
-    : day.low && kindsOfDay(visit, minutes).includes("missed lunch") ? "big" : "usual";
-  return plateful(plate, size, visit.profile?.table.length || 1);
+  return others ? "usual" : day.full || slowing(visit, selfName(visit), minutes) ? "small"
+    : visit.dinner?.big || (day.low && kindsOfDay(visit, minutes).includes("missed lunch")) ? "big" : "usual";
 }
 
 // ---- what he remembers ----
@@ -320,6 +326,7 @@ export function ring(kind: "missed" | "dinner", visit: Visit, minutes: number): 
   const d = visit.dinner;
   if (d?.lean && !slowing(visit, selfName(visit), minutes)) unlean(d);
   if (!d) return { say: stumped(visit.profile) ?? `${name}, your table's got me stumped. Tell me what you can eat.`, mood: "worried" };
+  keepBig(d, visit, minutes);
   const line = pick(dinnerLines(visit, minutes), visit);
   return { say: labelled(fillCall(line, visit, minutes), visit.profile), mood: "fired", line };
 }

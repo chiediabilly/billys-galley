@@ -6,7 +6,7 @@ import { Busy, openGateway } from "./lib/ai";
 import { balance } from "./lib/balance";
 import { BITES, appetite, biteNamed, closed, covered, dinnerServed, goesOn, lightBite, measured, nextBite, shut, standingBite, type Bite } from "./lib/bites";
 import { hourSaid, rightMeal, saysHour } from "./lib/clock";
-import { amountOf, listed } from "./lib/measures";
+import { amountOf, helping, listed } from "./lib/measures";
 import { asksLeft, biteNow, owed, progress, standing } from "./lib/progress";
 import { isEating, ownLines, portioned, tally } from "./lib/tally";
 import {
@@ -21,7 +21,7 @@ import { recordingSeconds } from "./lib/length";
 import { JUDGE, READY, SAID } from "./public/judge.js";
 import { NUDGE, answer as answerCall, callback, called, isOff, moveOn, nudgeSaid, shown as nudgeShown, standing as openCall, waiting, type Answered } from "./lib/nudge";
 import { answerFrom, cardFor, figures, judge, judgeDinner, recipeNamed, recipeQuestion, type Verdict } from "./lib/recipes";
-import { becauseNow, callAgain, chooseDinner, dinnerNamed, dueCall, eatsAlone, fillCall, howMuch, keepNah, makeDinner, platesFor, ring, seedMemory, unlean, vet } from "./lib/dinner";
+import { becauseNow, callAgain, chooseDinner, dinnerNamed, dueCall, eatsAlone, fillCall, howMuch, keepBig, keepNah, makeDinner, plateSize, platesFor, ring, seedMemory, unlean, vet } from "./lib/dinner";
 import {
   GOALS, LEAN_NOTE, MEAL_SIZE, alreadyAte, asksSeconds, asksTotal, chosenGoal, eitherWay, goalOf, goalSaid, isKid, picking, selfName, setGoal, slowing, wantsToSkip,
 } from "./lib/goals";
@@ -207,11 +207,13 @@ export function createApp(options: Options = {}) {
     store.save(id, visit);
   }
 
+  // The recipe for the plates he names: a big one is bought and cooked as a big one.
+  const cardOf = (visit: Visit, d: Dinner) => cardFor(d, visit.profile, helping(d.plate, plateSize(visit, minutesNow(visit))));
   // Tonight's ticket, with its recipe for the people at the table when there is one.
   function carded(visit: Visit) {
     const d = visit.dinner;
     if (!d || dinnerServed(visit) || judgeDinner(d, visit.profile).rule) return null; // eaten: off the rail
-    const card = cardFor(d, visit.profile);
+    const card = cardOf(visit, d);
     return card ? { ...d, card } : d;
   }
 
@@ -222,7 +224,7 @@ export function createApp(options: Options = {}) {
     if (!visit?.dinner) return null;
     const verdict = judgeDinner(visit.dinner, visit.profile);
     if (verdict.rule) return { heard, ...reply(id, visit, refusal(visit.dinner.plate, verdict, visit), "worried") };
-    const card = cardFor(visit.dinner, visit.profile);
+    const card = cardOf(visit, visit.dinner);
     const say = card ? labelled(answerFrom(card, asked!), visit.profile) : NO_RECIPE;
     return { heard, ...reply(id, visit, say, "taking", card ? { open: "recipe" } : {}) };
   }
@@ -311,6 +313,8 @@ export function createApp(options: Options = {}) {
       ...(goalOf(visit) ? { goal: goalOf(visit) } : {}),
       ...(visit.judge ? { judge: { beat: visit.judge.beat } } : {}),
       fridge: visit.fridge,
+      // What he says at the fridge today in place of his usual line: only on a covered day.
+      ...(fedLine(visit) ? { fridgeLine: fedLine(visit)! } : {}),
       canUndo: !!visit.undo,
       yesterday: yesterday ? pageDay(yesterday) : null,
       chest: null as null | { days: ReturnType<typeof pageDay>[] },
@@ -500,7 +504,8 @@ export function createApp(options: Options = {}) {
   async function think(text: string, visit: Visit, fact: string | null, low: boolean, table: string | null = null, seat: string | null = null, bite: string | null = null): Promise<Answer> {
     if (!gateway?.chat) return cannedAnswer(text, visit, foods);
     const story = !low && !fact && visit.said.length > 0 && visit.tampaDay !== visit.day && visit.tampa < TAMPA.length;
-    const system = prompt(visit, clockOf(visit), fact, low, story, table, seat, bite);
+    const fed = covered(visit, minutesNow(visit)) ? "They have had enough for today: offer no food, ask about none, and no hook back to food.\n" : "";
+    const system = fed + prompt(visit, clockOf(visit), fact, low, story, table, seat, bite);
     const plain = plainFood(text);
     const food = plain ?? namedFood(text);
     let first: Answer | null = null;
@@ -685,10 +690,12 @@ export function createApp(options: Options = {}) {
     const light = lightBite(visit, minutesNow(visit));
     return labelled(`${LINES.fedFridge} ${light ? `Then ${measured(light, visit, minutesNow(visit))}.` : LINES.holler}`, visit.profile);
   }
+  const fedLine = (visit: Visit) => (!visit.judge && covered(visit, minutesNow(visit)) ? fedAtFridge(visit) : null);
   async function fridge(heard: string, visit: Visit, thinks: boolean, who = selfName(visit)): Promise<Turn | null> {
     const arrived = atFridge(heard);
     if (!arrived && !visit.fridge) return null;
     const seen = arrived ? arrived.seen : heard;
+    if (arrived && who === selfName(visit) && covered(visit, minutesNow(visit)) && !asksThere(seen) && (!seen || emptyFridge(seen))) return { say: fedAtFridge(visit), mood: "taking", waiting: true, fed: true };
     if (arrived && !seen) return { say: LINES.whatsInThere, mood: "taking", waiting: true };
     if (givesUp(seen)) return { say: LINES.emptyFridge, mood: "worried", waiting: false };
     if (emptyFridge(seen)) return { say: LINES.nothingThere, mood: "worried", waiting: true };
@@ -854,6 +861,23 @@ export function createApp(options: Options = {}) {
     return { say: labelled(kept.join(" ") || pick(VARIANTS.chat, visit), visit.profile), bite };
   }
 
+  // Said to somebody fed: a question about food, a push towards it, or a food they did not name goes.
+  const EATS = /\b(?:eat(?:s|in|ing)?|ate|havin|having|hungry|food|fridge|icebox|refrigerator|freezer|dinner|lunch|breakfast|supper|dessert|snacks?|bites?|plate|seconds|leftovers?)\b/i;
+  const ROOM_FOR = /\b(?:room for|save room|(?:saved?|kept|keepin['’]?|keeping) (?:you|ya)|(?:for|of|your) (?:dinner|supper|seconds)|dessert|still hungry|next up|wash (?:it|that) down|top (?:it|that) off|what['’]s next|come back for|(?:fridge|icebox|refrigerator)(?:['’]s| is| has|\b))/i;
+  const WHICH = /^(?:which (?:one|line|bit)|(?:nice dishware\. )?what was in|a handful of what)\b/i; // about the check, not more food
+  function offersNone(say: string, visit: Visit, heard: string, act: Answer["act"]): string {
+    const own = new Set(words([heard, ...visit.lines.map((l) => l.what)].join(" ")));
+    const heardWords = new Set(words(heard).filter((w) => w.length > 3 && !["what", "that", "this", "your", "with", "about", "have"].includes(w)));
+    const kept = sentencesOf(say).filter((s) => {
+      if (WHICH.test(s)) return true;
+      const said = words(s);
+      // «Boats?»: their own word given back is no offer; any other question is, or may be.
+      if (s.includes("?")) return !EATS.test(s) && !isFood(s.replace(/[?.!]/g, "")) && said.some((w) => heardWords.has(w)) && !said.some((w) => PUSHED.has(w));
+      return !SENT.test(s) && !ROOM_FOR.test(s) && !said.some((w) => PUSHED.has(w) && !own.has(w));
+    });
+    return kept.join(" ") || (act === "chat" ? LINES.fedTalk : LINES.gotIt);
+  }
+
   const REFUSED = /^(?:(?:nah|no|nope|um|uh|sorry|billy)[\s,.]+)*(?:i )?(?:(?:don['’]?t|do not|ain['’]?t) (?:have|got)(?: (?:that|any|it|those|them|one))?(?: (?:here|either|today))?|(?:am |['’]m )?(?:all )?out of (?:that|those|it|them))[.!]*$/i;
   const BARE_NO = /^(?:nah|no|nope)(?:[\s,]+(?:thanks|billy))?[.!]*$/i;
   const WHAT_NEXT = /^(?:(?:hey|billy|ok|okay|so|and|um)[\s,]+)*(?:what(?:['’]s| am i| else am i)? missing|what (?:should|do|can) i (?:eat|have|grab)(?: (?:now|next))?|what(?:['’]s| is)? next|what now|feed me|(?:what|anything) (?:can|could|should|do) (?:i|we) (?:snack|munch|nibble|chew) on|what (?:can|could|should) (?:i|we) (?:eat|have|grab|make|get)(?: (?:here|from (?:here|this|it)|for a snack|to eat))?|what(?:['’]s| is) good(?: (?:here|in here|to eat|for a snack))?|what (?:do|would) you (?:recommend|suggest|say)|what (?:is|['’]s) there to eat|(?:che )?cosa (?:posso|potrei|devo) (?:mangiare|prendere|sgranocchiare)|(?:che )?cosa (?:mangio|prendo)|che (?:mangio|prendo)|cosa mi (?:consigli|dai))(?:[\s,]+(?:billy|now|right now|please|adesso|ora))*[?.!\s]*$/i;
@@ -980,7 +1004,9 @@ export function createApp(options: Options = {}) {
         const old = visit.dinner?.plate ?? null;
         if (old) keepNah(visit, minutesNow(visit), old, plate);
         const same = !!old && old.toLowerCase() === plate.toLowerCase();
-        visit.dinner = makeDinner(plate, visit, same ? visit.dinner!.crossed : old);
+        // The bigger plate after a missed lunch goes over to the new dinner.
+        const { big } = visit.dinner ?? {};
+        visit.dinner = keepBig({ ...makeDinner(plate, visit, same ? visit.dinner!.crossed : old), ...(big ? { big } : {}) }, visit, minutesNow(visit));
         const much = ` Make it ${howMuch(visit.dinner.plate, visit, minutesNow(visit))}.`;
         const room = roomFor(visit) - much.length;
         say = labelled(`${say.length <= room ? say : sentencesOf(say)[0]!.length <= room ? sentencesOf(say)[0] : "So ordered."}${much}`, visit.profile);
@@ -1385,8 +1411,9 @@ export function createApp(options: Options = {}) {
 
   // The fridge line ahead of time, so the button can answer from the phone. No turn: nothing was said yet.
   async function fridgeLine(id: string) {
-    const { shown, spoken } = voiceLine(LINES.whatsInThere, "taking");
-    const mp3 = await speech(spoken, "", id);
+    const fed = fedLine(load(id));
+    const { shown, spoken } = voiceLine(fed ?? LINES.whatsInThere, "taking");
+    const mp3 = await speech(spoken, fed ? id : "", id);
     still(id);
     return { say: shown, mood: "taking", speech: mp3 };
   }
@@ -1397,7 +1424,7 @@ export function createApp(options: Options = {}) {
     moveOn(visit);
     visit.moves.asked = false;
     Object.assign(visit, { fridge: true, mood: "taking", off: 0, turns: visit.turns + 1 });
-    remember(visit, LINES.whatsInThere);
+    remember(visit, fedLine(visit) ?? LINES.whatsInThere);
     store.save(id, visit);
   }
 
@@ -1583,6 +1610,10 @@ export function createApp(options: Options = {}) {
       if (talk.bite) offer(visit, talk.bite, visit.turns + 1);
       result = { ...result, say: talk.say };
     }
+    // A covered day: no more food is offered, whoever wrote the line and whatever they want him for.
+    const fixedOwn = own && !own.bite && !own.stamped && !own.fridge && Object.values(LINES).includes(own.say);
+    if (answer && !low && !cold && (!own || fixedOwn) && answer.act !== "dinner" && who === selfName(visit) && covered(visit, minutesNow(visit)))
+      result = { ...result, say: offersNone(result.say, visit, heard, answer.act) };
     const brains = result.say; // before anything of code's is put in front of it
     // A goal said along with food: acknowledged first.
     if (spoke && !own) result = { ...result, say: `${isKid(visit, who) ? LINES.kidGoal : goalAck[spoke.goal]} ${result.say}` };
@@ -1590,7 +1621,7 @@ export function createApp(options: Options = {}) {
     const wrote = visit.lines.filter((l) => !before.has(l.id) || (answer?.act === "fix" && l.rev !== earlier.lines.find((o) => o.id === l.id)?.rev));
     const note = trouble || cold ? null : onYourList(wrote, visit.profile);
     const moved = slow && !note && !cut && !unsure && !cold?.line && (answer?.act === "eat" || answer?.act === "chat" || !!cold)
-      ? move(visit, heard, who, visit.lines.filter((l) => !before.has(l.id)), !!cold?.waiting, result.say) : null;
+      ? move(visit, heard, who, visit.lines.filter((l) => !before.has(l.id)), !!cold?.waiting && !cold.fed, result.say) : null;
     if (moved) result = { ...result, say: moved };
     // Something of theirs went on: the next thing to eat is the answer. Not to somebody tired or low.
     const logged = !low && !own && !cold && !cut && !unsure && !moved && answer?.act === "eat";
@@ -1926,8 +1957,8 @@ export function createApp(options: Options = {}) {
         const named = why.match(/nah to (.+?) and wanted/)?.[1];
         const drop = stale || off(why) || (!!named && off(named)) || (!!d.crossed && off(d.crossed));
         visit.dinner = judgeDinner(d, profile).rule ? null
-          : makeDinner(d.plate, visit, drop ? null : d.crossed, drop ? undefined : why,
-            !!d.lean && slowing(visit, selfName(visit), minutesNow(visit)));
+          : keepBig(makeDinner(d.plate, visit, drop ? null : d.crossed, drop ? undefined : why,
+            !!d.lean && slowing(visit, selfName(visit), minutesNow(visit))), visit, minutesNow(visit));
       }
       store.save(id, visit);
       return stateOf(id, visit);

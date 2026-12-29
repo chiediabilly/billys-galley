@@ -584,7 +584,7 @@
    "minutes": 25,
    "pull": "the pita",
    "use": {
-    "pita": 360,
+    "pita": 280,
     "sauce": 250,
     "mozz": 250,
     "pepper": 300,
@@ -972,8 +972,8 @@
    "minutes": 20,
    "pull": "the hot dogs and buns",
    "use": {
-    "hotdog": 300,
-    "dogbun": 300,
+    "hotdog": 400,
+    "dogbun": 400,
     "cabbage": 400,
     "kidney": 500,
     "onion": 100,
