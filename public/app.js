@@ -1,7 +1,7 @@
 // The counter: hold and talk, or type. Ties Billy (billy.js) and setup (setup.js) to the server.
 // Both of those may be missing; the counter works without them.
 import { quicken, PACE, DEEP } from "./voice.js";
-import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, lineSheetHTML, claimSheetHTML, recipeSheetHTML, placematsHTML, potModel, leftHTML, SAMPLE } from "./check.js";
+import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, clockLabel, lineSheetHTML, claimSheetHTML, recipeSheetHTML, placematsHTML, potModel, leftHTML, SAMPLE } from "./check.js";
 import { showSign, forgetSign, tellAllergy } from "./sign.js";
 import { createTour } from "./judge.js";
 import { createLoud } from "./loud.js";
@@ -46,10 +46,29 @@ export function hintFor(state) {
 }
 /** Which of the buttons under his bubble stand, for what the server says is open. */
 export const nudgeButtons = (nudge) => (nudge?.off ? ["back"] : nudge?.buttons ?? []);
-export function clockLabel(hhmm) {
-  if (!hhmm) return "";
-  const [h, m] = hhmm.split(":").map(Number);
-  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+export { clockLabel };
+
+const EDGE = 10; // over his words, and between them and his hat
+const CHECK_PX = 96, SLIVER_PX = 44, SHORT_PX = 12; // what the check keeps, and keeps when there is nothing else left to give
+/**
+ * Who gets how much of the room between the header and the dock. The words always get what they need; the check
+ * gives way first, then he gets smaller, and beside his words if that leaves him bigger. Never hidden, never covered.
+ * base: the stage as the screen sizes it · room: stage and check together, 0 where the check is not under him
+ * over, side: the height of the words above him, and beside him · low: the part of side that runs under both
+ * column: the tallest he can be in the side column · short: a short phone, he always stands beside
+ */
+export function stagePlan({ base, room, over, side, low = 0, column, short }) {
+  const upTo = (need, keep) => (room ? Math.max(base, Math.min(need, room - keep)) : base);
+  const words = side + EDGE;
+  const beside = { side: true, stage: upTo(words, short ? SHORT_PX : SLIVER_PX) };
+  beside.him = Math.min(column, beside.stage - EDGE - low);
+  if (short) return { ...beside, cut: words > beside.stage };
+  const full = base * 0.74, least = full * 0.6;
+  let stage = upTo(over + EDGE + full, CHECK_PX);
+  if (stage - over - EDGE < least) stage = upTo(over + EDGE + least, SLIVER_PX);
+  const him = Math.min(full, stage - over - EDGE);
+  if (him < Math.min(150, full) && beside.him > him) return { ...beside, cut: words > beside.stage };
+  return { side: false, stage, him: Math.max(0, him), cut: over + EDGE > stage };
 }
 
 export const BUG_TITLE = "BILLY: when did you eat?";
@@ -261,40 +280,38 @@ async function boot() {
     timing.at = performance.now();
     timing.words = Math.round(timing.at - timing.from);
   }
-  /** Too long for its place: the stage grows into the check, then Billy steps back, and only then it scrolls. */
-  const CHECK_PX = 150; // what the check always keeps
+  /* ---------- him and his words: both whole, whatever else is up ---------- */
   const wideRoom = window.matchMedia("(min-width: 62rem) and (min-height: 560px)");
-  const hiddenPx = () => Math.max(0, el.say.scrollHeight - el.say.clientHeight) + Math.max(0, el.talk.scrollHeight - el.talk.clientHeight);
-  /** Hands out room until nothing is hidden or there is no more: the first measure is short when his answers are up too. */
-  function give(name, need, most) {
-    for (let px = 0; need && px < most; need = hiddenPx()) {
-      px = Math.min(most, px + need + 1);
-      el.stage.style.setProperty(name, `${px}px`);
-    }
-    return need;
-  }
+  const shortRoom = window.matchMedia("(max-height: 700px)");
   function fitSay() {
-    const size = el.stage.style;
-    size.setProperty("--gc-more", "0px");
-    size.setProperty("--gc-tuck", "0px");
-    el.stage.classList.remove("gc-aside");
+    const style = el.stage.style;
+    const px = (name, n) => (n == null ? style.removeProperty(name) : style.setProperty(name, `${Math.floor(n)}px`));
+    for (const name of ["--gc-stage", "--gc-him", "--gc-words"]) px(name);
+    el.stage.classList.remove("gc-side");
     el.say.classList.remove("gc-below");
     el.say.scrollTop = 0;
-    let need = hiddenPx();
-    if (!need) return;
-    const tall = el.stage.clientHeight;
-    const side = tall < 270; // a short phone: he stands beside his words, and stays there
-    if (!wideRoom.matches && !document.body.classList.contains("gc-typing")) {
-      const spare = Math.max(0, Math.min(el.scroll.clientHeight - CHECK_PX, side ? 268 - tall : Infinity));
-      need = give("--gc-more", need, spare);
-    }
-    if (need && !side) need = give("--gc-tuck", need, Math.round(el.billy.clientHeight * 0.4));
-    if (need && side) {
-      el.stage.classList.add("gc-aside"); // no room for both: his words win
-      need = hiddenPx();
-    }
-    el.say.classList.toggle("gc-below", need > 1);
+    const typing = document.body.classList.contains("gc-typing");
+    const base = el.stage.clientHeight;
+    const own = wideRoom.matches || typing; // the stage has its own place: nothing to take from the check
+    const room = own ? 0 : base + el.scroll.clientHeight;
+    const over = el.talk.offsetHeight;
+    // The same words, narrower: measured where they would stand.
+    el.stage.classList.add("gc-side");
+    px("--gc-stage", 2000);
+    const tall = (node) => (node.hidden ? 0 : node.offsetHeight + 6);
+    const low = el.nudge.offsetHeight; // hidden is 0
+    const plan = stagePlan({ base, room, over, low,
+      side: el.bubble.offsetHeight + tall(el.ding) + low, column: el.billy.clientWidth / 0.9, short: shortRoom.matches && !wideRoom.matches });
+    el.stage.classList.toggle("gc-side", plan.side);
+    px("--gc-stage", own ? null : plan.stage);
+    px("--gc-him", plan.side ? null : plan.him);
+    if (plan.cut && !plan.side) px("--gc-words", plan.stage - EDGE);
+    el.say.classList.toggle("gc-below", el.say.scrollHeight - el.say.clientHeight > 1);
+    keepInView();
   }
+  // The Judges plate, the tour's strip, a keyboard: whatever takes room, he is measured again.
+  const around = new ResizeObserver(() => fitSay());
+  for (const node of [document.querySelector(".gc-top"), document.querySelector(".gc-dock")]) around.observe(node);
   el.say.addEventListener("scroll", () => {
     if (el.say.scrollTop + el.say.clientHeight >= el.say.scrollHeight - 2) el.say.classList.remove("gc-below");
   });
@@ -369,6 +386,16 @@ async function boot() {
   ], 900);
   /* ---------- paint ---------- */
   let painted = false;
+  let follow = null; // the line that just changed: in view until a finger goes elsewhere
+  function keepInView() {
+    if (!follow?.isConnected) return;
+    let top = 0;
+    for (let at = follow; at && at !== el.scroll; at = at.offsetParent) top += at.offsetTop;
+    const from = el.scroll.scrollTop + 20; // the printer's slot hangs over the first pixels
+    if (top >= from && top + follow.offsetHeight <= el.scroll.scrollTop + el.scroll.clientHeight) return;
+    el.scroll.scrollTo({ top: top - 28, behavior: calm.matches ? "auto" : "smooth" });
+  }
+  document.addEventListener("pointerdown", () => { follow = null; });
   const MET = "gc-met", SEAT = "gc-seat";
   const keep = {
     get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
@@ -391,6 +418,7 @@ async function boot() {
     if (dinnerChanged) tellAllergy(el.rail);
     el.clock.textContent = clockLabel(next.clock);
     paintPot();
+    paintSkip();
     el.input.placeholder = hintFor(next);
     el.table.hidden = !setup;
     el.carbon.hidden = !next.yesterday?.lines?.length;
@@ -406,8 +434,8 @@ async function boot() {
       if (changed.fresh) feed();
       if (changed.redone) play("patch", "write");
       else billy.act("write");
-      const li = line(changed.id);
-      if (li) el.scroll.scrollTo({ top: li.offsetTop + el.paper.offsetTop - 60, behavior: "smooth" });
+      follow = line(changed.id);
+      keepInView();
     } else if (painted && dinnerChanged && next.dinner) {
       if (next.dinner.crossed && prev?.dinner) play("patch", "serve");
       else billy.act("serve");
@@ -416,6 +444,7 @@ async function boot() {
     painted = true;
     openChest(next.chest);
     tour?.paint(next);
+    if (aheadFor !== undefined && !tour?.on && (next.fridgeLine ?? null) !== aheadFor) fetchAhead();
   }
 
   /* ---------- the coffee pot: how much of today is in, and what is left ---------- */
@@ -440,7 +469,6 @@ async function boot() {
     const names = nudgeButtons(nudge);
     for (const b of el.nudge.children) b.hidden = !names.includes(b.dataset.nudge);
     el.nudge.hidden = !names.length;
-    el.stage.classList.toggle("gc-nudged", !!names.length);
     const pencilled = !!nudge?.back && el.later.hidden;
     el.later.hidden = !nudge?.back;
     el.later.textContent = nudge?.back ? `Back at ${clockLabel(nudge.back)}` : "";
@@ -650,7 +678,7 @@ async function boot() {
       show(out.say, out.speech);
     });
   }
-  const openCopy = () => state?.yesterday?.lines?.length && openSheet(copySheetHTML(state.yesterday), el.carbon);
+  const openCopy = () => state?.yesterday?.lines?.length && openSheet(copySheetHTML(state.yesterday, state.clock), el.carbon);
   el.carbon.addEventListener("click", openCopy);
   /** Who can have eaten something: «me» goes by the name on the profile. */
   const peopleNow = () => (state?.profile?.table ?? []).map((s) => (s.kind === "me" ? state.profile.name || s.name : s.name));
@@ -759,6 +787,26 @@ async function boot() {
 
   /* ---------- the fridge: his question is on the phone already ---------- */
   let ahead = null; // his line, mood and voice, fetched once the shop is open
+  let aheadFor; // the state's own fridge line it was fetched for, null for the usual one; undefined before the shop is open
+  function fetchAhead() {
+    const line = (aheadFor = state?.fridgeLine ?? null);
+    return api("/api/fridge").then((got) => { if (got?.say && aheadFor === line) ahead = { ...got, line }; }).catch(() => {});
+  }
+  /** Fed for today: that is what he says at the fridge, and he waits for no foods. The customer's own placemat only. */
+  function fedAtFridge(said) {
+    const line = state.fridgeLine;
+    atDoor = false;
+    setMood("taking");
+    wordsUp();
+    if (ahead?.line === line) return show(line, ahead.speech, said);
+    show(line, null, said); // the words now, his voice when it lands
+    const mine = lines;
+    fetchAhead().then(() => {
+      if (mine !== lines || ahead?.line !== line || !ahead.speech) return;
+      lastSpeech = ahead.speech;
+      speak(line, lastSpeech);
+    });
+  }
   let atDoor = false; // said here; the kitchen is told with the next thing they say
   /** Somebody being slowed down gets more than the question: that one is the kitchen's to write. */
   function slows() {
@@ -768,12 +816,14 @@ async function boot() {
   el.fridge.addEventListener("click", () => {
     unlock();
     const said = "I'm at the fridge";
-    if (tour.on || !ahead || slows()) return tell(said, "fridge-asked");
+    const fed = !tour.on && state?.fridgeLine && (!seat || seat === state.profile?.name);
+    if (!fed && (tour.on || !ahead || ahead.line || slows())) return tell(said, "fridge-asked");
     if (busy) return;
     dropOpen();
     closeSheet();
     silence();
     startClock("fridge");
+    if (fed) return fedAtFridge(said);
     atDoor = true;
     setMood(ahead.mood);
     wordsUp();
@@ -946,10 +996,26 @@ async function boot() {
 
   /* ---------- the judge's clock, out of the daily view ---------- */
   const showBrass = (on) => { el.brass.hidden = !on; el.skip.setAttribute("aria-expanded", String(on)); };
-  el.skip.addEventListener("click", () => showBrass(el.brass.hidden));
+  /** A jump is on: the same chip is the way back to the real hour. */
+  function paintSkip() {
+    const skipped = !!state?.skipped;
+    el.skip.textContent = skipped ? "Back to now" : "Skip ahead";
+    if (skipped) showBrass(false);
+  }
+  const toNow = () => {
+    unlock();
+    return order(async () => {
+      const out = await post("/api/bell", { at: "now" });
+      atDoor = false;
+      apply(out.state, out.mood);
+      if (out.say) show(out.say, out.speech);
+    });
+  };
+  el.skip.addEventListener("click", () => (state?.skipped ? toNow() : showBrass(el.brass.hidden)));
   const ring = (at) => order(async () => bellArrived(await post("/api/bell", { at })));
   const jump = (at) => () => {
     unlock();
+    showBrass(false); // tapped, it has done its job: the room goes to him
     // Dinner is never called for a table he has not asked about.
     if (at === "16:00" && state && !state.profile) return askAllergies(() => ring(at));
     ring(at);
@@ -966,12 +1032,16 @@ async function boot() {
     el.host.replaceChildren();
     flicker();
   };
+  /** True once it is wiped. A line that drops is tried once more by itself; after that the sheet says so. */
   const wipe = () => {
-    if (tour?.on) return; // the tour never touches their own table: the server refuses it too
-    closeTable();
-    atDoor = false;
-    order(async () => {
-      const next = await post("/api/reset");
+    if (tour?.on) return false; // the tour never touches their own table: the server refuses it too
+    return order(async () => {
+      const next = await post("/api/reset").catch(async () => {
+        await new Promise((done) => setTimeout(done, 700));
+        return post("/api/reset");
+      });
+      closeTable();
+      atDoor = false;
       state = null;
       painted = false;
       seenBell = "";
@@ -1024,10 +1094,12 @@ async function boot() {
     const skips = document.createElement("section");
     skips.className = "gc-msgs";
     const head = Object.assign(document.createElement("h3"), { className: "gc-msgs-head", textContent: "Skip ahead" });
-    const buttons = [["I forgot lunch", "13:30"], ["Make it 4 PM", "16:00"]].map(([textContent, at]) =>
+    const ways = state?.skipped ? [["Back to now", toNow]] : [["I forgot lunch", jump("13:30")], ["Make it 4 PM", jump("16:00")]];
+    const row = Object.assign(document.createElement("div"), { className: "gc-skips" });
+    row.append(...ways.map(([textContent, go]) =>
       Object.assign(document.createElement("button"), { type: "button", className: "gc-chip", textContent,
-        onclick: () => { closeTable(); jump(at)(); } }));
-    skips.append(head, ...buttons);
+        onclick: () => { closeTable(); go(); } })));
+    skips.append(head, row);
     scroll.append(skips);
   }
   /** On, off and the quiet hours, under My table. */
@@ -1234,7 +1306,7 @@ async function boot() {
     arrived();
     flicker();
     if (tour.on) return;
-    api("/api/fridge").then((got) => { if (got?.say) ahead = got; }).catch(() => {});
+    fetchAhead();
     initPush();
     if (firstVisit(state, keep.get(MET), busy)) startSample();
     else if (busy) keep.set(MET, "1");

@@ -89,10 +89,10 @@ describe("the table", () => {
     expect((await d.v.post("/api/profile", { profile: chosen })).body.goal).toBe("write");
   });
 
-  test("setup sends what was tapped and only that", () => {
+  test("setup sends what is drawn as chosen: yours starts on «Make me eat», theirs on «Just write it down»", () => {
     const draft = { ...demoProfile(), me: [], goal: "slow", extraAllergy: "", extraNever: "", stools: [{ name: "Robin", kind: "adult", goal: "both" }, { name: "Pip", kind: "kid", goal: "slow" }] };
     expect(goals(buildProfile(draft))).toEqual(["slow", "both", undefined]);
-    expect("goal" in buildProfile({ ...draft, goal: undefined }).table[0]!).toBe(false);
+    expect(goals(buildProfile({ ...draft, goal: undefined, stools: [{ name: "Robin", kind: "adult" }] }))).toEqual(["feed", "write"]);
   });
 });
 

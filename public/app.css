@@ -100,25 +100,25 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--gc-lamp); o
 .gc-keepit { background: #2f6b47; color: #fff; }
 .gc-again { background: none; color: #2f6b47; }
 
-/* The stage is sized by the screen; a line that needs more room makes it taller (--gc-more, app.js), so he keeps
-   his size and his words are never cut. Only when the check has no more to give does he step back (--gc-tuck). */
-.gc-stage { position: relative; flex: 0 0 auto; height: calc(clamp(272px, 38dvh, 440px) + var(--gc-more, 0px)); min-height: 0; container-type: size; overflow: clip; }
-.gc-scene { height: 100%; display: grid; grid-template-columns: 46% minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 8px; padding: 6px 12px 0; }
-.gc-billy { position: relative; z-index: 1; min-width: 0; min-height: 0; display: flex; align-items: flex-end; justify-content: center; }
+/* His words on top, he stands under them: two rows, so neither can lie on the other. On a short phone, or when
+   the words leave him too little, he stands beside them (gc-side). app.js hands out the height (stagePlan). */
+.gc-stage { position: relative; flex: 0 0 auto; height: var(--gc-stage, clamp(272px, 38dvh, 440px)); min-height: 0; overflow: clip; }
+.gc-scene { height: 100%; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); row-gap: 4px; padding: 6px 12px 0; }
+.gc-billy { position: relative; z-index: 1; grid-area: 2 / 1; align-self: end; height: var(--gc-him, 100%); min-width: 0; min-height: 0; display: flex; align-items: flex-end; justify-content: center; }
 .gc-billy > svg { width: 100%; height: 100%; }
 .gc-standin { width: 96px; height: 120px; border-radius: 48px 48px 0 0; background: var(--gc-room-2); border-top: 14px solid var(--gc-cream);
   display: grid; place-items: center; font-family: var(--gc-diner); }
-.gc-talk { position: relative; z-index: 2; align-self: center; justify-self: start; min-width: 0; min-height: 0; max-width: 100%; max-height: 100%;
-  display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.gc-talk { position: relative; z-index: 2; grid-area: 1 / 1; justify-self: center; min-width: 0; min-height: 0; max-width: 100%; max-height: var(--gc-words, none);
+  display: flex; flex-direction: column; align-items: center; gap: 6px; }
 /* a long answer scrolls in its own space; "You said" stays under it */
 .gc-bubble { display: flex; flex-direction: column; min-height: 0; max-width: 100%; overflow: hidden;
   text-align: left; border: 0; border-radius: 18px 18px 18px 4px; padding: 10px 14px; background: #fffaf0; color: var(--gc-ink);
   overflow-wrap: anywhere; }
 .gc-ding { flex: none; min-height: 44px; padding: 6px 14px; border-radius: 999px; border: 2px solid #c9d3d4; background: #b32b26; color: #fff; font-weight: 700; }
 /* his three answers, under what he said */
-.gc-nudge { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 100%; }
-.gc-nudge button { flex: 1 0 auto; min-height: 44px; padding: 6px 9px; border-radius: 999px; border: 2px solid #d9b260;
-  background: var(--gc-room-2); font: 700 max(16px, .95rem)/1.2 var(--gc-diner); white-space: nowrap; box-shadow: 0 4px 10px rgba(0, 0, 0, .4); }
+.gc-nudge { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 100%; }
+.gc-nudge button { flex: 1 0 auto; min-height: 44px; padding: 6px 8px; border-radius: 999px; border: 2px solid #d9b260;
+  background: var(--gc-room-2); font: 700 16px/1.2 var(--gc-ui); white-space: nowrap; box-shadow: 0 4px 10px rgba(0, 0, 0, .4); }
 /* «86'D», stamped across his name */
 .gc-sign { position: relative; justify-self: start; }
 .gc-sign.gc-86::after { content: "86'D"; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-11deg);
@@ -127,13 +127,6 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--gc-lamp); o
 /* the time he promised, pencilled on a slip on the rail */
 .gc-back { width: max-content; max-width: 100%; margin: 10px auto 0; padding: 4px 16px; border-radius: 2px 2px 8px 8px; transform: rotate(-1.5deg);
   background: var(--gc-cream); color: var(--gc-pencil); font: 1.2rem/1.4 var(--gc-hand); box-shadow: 0 6px 12px rgba(0, 0, 0, .35); }
-/* a tall stage: the whole cook stands on the counter, what he says floats above his face */
-@container (min-height: 270px) {
-  .gc-scene { display: block; position: relative; }
-  .gc-billy { position: absolute; left: 12px; right: 12px; bottom: 0; height: calc(74cqh - .74 * var(--gc-more, 0px) - var(--gc-tuck, 0px)); }
-  /* his face starts under 43% of the stage: the bubble stops there, then scrolls */
-  .gc-talk { position: absolute; top: 6px; left: 20px; right: 20px; max-height: calc(43cqh - 6px + .57 * var(--gc-more, 0px) + var(--gc-tuck, 0px)); max-width: none; align-items: center; }
-}
 .gc-say { display: block; min-height: 1.3em; overflow-y: auto; overscroll-behavior: contain; font: 600 max(20px, 1.2rem)/1.35 var(--gc-diner); }
 .gc-say.gc-below { -webkit-mask-image: linear-gradient(#000 calc(100% - 1.6em), transparent); mask-image: linear-gradient(#000 calc(100% - 1.6em), transparent); }
 .gc-heard { flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
@@ -178,6 +171,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--gc-lamp); o
 .gc-msgs { margin: 16px 0 4px; text-align: center; font-size: max(16px, .95rem); line-height: 1.35; }
 .gc-msgs-head { margin: 0 0 8px; font: 700 max(16px, 1.05rem) var(--gc-diner); color: var(--gc-lamp); }
 .gc-msgs p { margin: 0 0 10px; }
+.gc-skips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .gc-msgs .gc-chip { min-height: 44px; padding: 8px 16px; font-size: max(16px, .95rem); color: var(--gc-text); }
 .gc-quiet { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 0 0 12px; }
 .gc-quiet label { display: flex; align-items: center; gap: 6px; }
@@ -333,11 +327,18 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--gc-lamp); o
 .gc-card .gc-off-check { color: #9c2a22; border-color: #9c2a22; }
 
 /* short phones: give the check some room */
-@media (max-height: 700px) { .gc-stage { height: calc(138px + var(--gc-more, 0px)); } .gc-stage.gc-nudged { height: calc(196px + var(--gc-more, 0px)); } .gc-scene { grid-template-columns: 34% minmax(0, 1fr); }
-  .gc-nudge button { padding-inline: 7px; } .gc-hold { min-height: 56px; } .gc-port { display: none; } }
+@media (max-height: 700px) { .gc-stage { height: var(--gc-stage, 138px); } .gc-side .gc-scene { grid-template-columns: 31% minmax(0, 1fr); }
+  .gc-bubble { padding: 7px 12px; } .gc-judges { position: absolute; clip-path: inset(50%); } .gc-brass { padding-block: 5px; } .gc-hold { min-height: 56px; } .gc-port { display: none; } }
 
-.gc-aside .gc-scene { grid-template-columns: minmax(0, 1fr); }
-.gc-aside .gc-billy { display: none; }
+/* beside his words; his three answers keep the whole width under both */
+.gc-side .gc-scene { grid-template: minmax(0, 1fr) auto auto / 34% minmax(0, 1fr); gap: 0 8px; }
+.gc-side .gc-billy { grid-area: 1 / 1 / 3 / 2; height: 100%; padding-bottom: 5px; }
+.gc-side .gc-billy > svg { height: auto; aspect-ratio: 9 / 10; } /* his feet on the counter, not halfway up */
+.gc-side .gc-talk { display: contents; }
+.gc-side .gc-steam { display: none; } /* it would rise through the buttons */
+.gc-side .gc-bubble { position: relative; z-index: 2; grid-area: 1 / 2; align-self: center; justify-self: start; max-height: 100%; }
+.gc-side .gc-ding { grid-area: 2 / 2; justify-self: start; margin-top: 6px; }
+.gc-side .gc-nudge { position: relative; z-index: 2; grid-area: 3 / 1 / 4 / 3; margin: 0 -12px; padding: 6px 12px 4px; max-width: none; background: var(--gc-room); border-top: 3px solid; border-image: var(--gc-chrome) 1; }
 
 /* the keyboard is up: him and what he says, above the box. No transition: nothing slides about. */
 body.gc-typing .gc-room { position: fixed; left: 0; right: 0; top: var(--gc-seen-top); height: var(--gc-seen); }
@@ -384,7 +385,8 @@ body.gc-typing.gc-roomy .gc-room { padding-top: 0; }
   .gc-pot { flex: 0 1 auto; }
   .gc-slip { left: 50%; right: auto; width: 24rem; margin-left: -12rem; }
   .gc-stage { grid-column: 1; grid-row: 2; height: auto; }
-  .gc-talk { top: 16px; left: max(100px, calc(50% - 15rem)); right: max(100px, calc(50% - 15rem)); }
+  .gc-scene { padding-top: 16px; }
+  .gc-talk { max-width: min(30rem, 100% - 176px); }
   .gc-port { width: 84px; height: 84px; }
   .gc-scroll { grid-column: 2; grid-row: 2 / 4; border: 0; background: none; padding-top: 16px; }
   .gc-dock { grid-column: 1; grid-row: 3; border-radius: 16px 16px 0 0; }

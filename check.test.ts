@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { checkModel, checkHTML, dinnerHTML, chestHTML, SAMPLE, esc } from "./public/check.js";
-import { pickMime, level, hintFor, holdVerdict, clockLabel, firstVisit, quickProfile, pencilFor } from "./public/app.js";
+import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, SAMPLE, esc } from "./public/check.js";
+import { pickMime, level, hintFor, holdVerdict, clockLabel, firstVisit, quickProfile, pencilFor, stagePlan } from "./public/app.js";
+import { partsOf } from "./public/setup.js";
 
 const line = (o = {}) => ({ id: 1, at: "08:10", who: "Sam", what: "Two eggs", kcal: 150, was: null, protein: 15, carbs: 0, fat: 10, ...o });
 const state = (lines: any[] = [], o: any = {}) => ({
@@ -123,4 +124,59 @@ describe("the check and the door", () => {
     expect(pencilFor(7)).toBe(0);
     expect(pencilFor(30)).toBe(0);
   });
+});
+
+describe("him and his words", () => {
+  const phone = { base: 354, room: 610, over: 240, side: 330, low: 53, column: 153, short: false };
+  const free = (p: any, over: number) => p.stage - p.him - over;
+  test("a short word: the stage and he are the size they always were", () => {
+    const p = stagePlan({ ...phone, over: 47 });
+    expect(p).toMatchObject({ side: false, stage: 354, cut: false });
+    expect(Math.round(p.him)).toBe(262);
+  });
+  test("a long one: the check gives way and he keeps his size, clear of the words", () => {
+    const p = stagePlan(phone);
+    expect(Math.round(p.him)).toBe(262);
+    expect(p.stage).toBeGreaterThan(354);
+    expect(free(p, 240)).toBeGreaterThanOrEqual(10);
+  });
+  test("then he gets smaller, or stands beside: never gone, never under the words", () => {
+    for (let room = 330; room <= 900; room += 10) for (const over of [47, 150, 240, 300]) {
+      const p = stagePlan({ ...phone, base: Math.min(354, room), room, over, side: over + 60 });
+      expect(p.stage).toBeLessThanOrEqual(room);
+      if (p.cut) continue;
+      expect(p.him).toBeGreaterThanOrEqual(100);
+      if (!p.side) expect(free(p, over)).toBeGreaterThanOrEqual(9.99);
+    }
+  });
+  test("a short phone: always beside", () => {
+    expect(stagePlan({ ...phone, base: 138, room: 400, short: true })).toMatchObject({ side: true, stage: 340, cut: false });
+  });
+  test("no check under him (a Mac, a keyboard): his place stays, he makes room inside it", () => {
+    expect(stagePlan({ ...phone, base: 600, room: 0 })).toMatchObject({ side: false, stage: 600, him: 350 });
+  });
+});
+
+describe("the hours", () => {
+  test("a line says its hour like the clock", () => {
+    expect(checkHTML(checkModel(state([line({ at: "14:20" })]), null))).toContain(">2:20 PM</time>");
+  });
+  test("yesterday's copy at eight: breakfast ticked, up to an hour ahead; the rest waits", () => {
+    const at = (id: number, hour: string) => line({ id, at: hour, what: `food ${id}` });
+    const [now, later] = copySheetHTML({ lines: [at(1, "07:30"), at(2, "09:00"), at(3, "09:01"), at(4, "19:00")] }, "08:00").split("Later today");
+    expect(now!.match(/ checked/g)).toHaveLength(2);
+    expect(later).toContain("food 3");
+    expect(later).toContain("food 4");
+    expect(later).not.toContain(" checked");
+  });
+  test("at night there is no later", () => {
+    const html = copySheetHTML({ lines: [line({ at: "19:00" })] }, "20:00");
+    expect(html).not.toContain("Later today");
+    expect(html).toContain(" checked");
+  });
+});
+
+test("My table in five lines, each as it stands", () => {
+  const parts = partsOf({ name: "Gus", me: [], stools: [{ name: "Pip", kind: "kid" }], plates: ["Tacos"], allergies: ["fish"], nevers: [], extraAllergy: "", extraNever: "olives", loud: "easy", checkAfterHours: 4 });
+  expect(parts.map((p) => p[1])).toEqual(["Gus", "2 of you · Make me eat", "Tacos", "fish, olives", "Easy · bugs you after 4 hours"]);
 });

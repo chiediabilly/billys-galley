@@ -3,6 +3,13 @@
 export const esc = (v) =>
   String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
+/** Every hour on the page is written like the clock on the wall. */
+export function clockLabel(hhmm) {
+  if (!hhmm) return "";
+  const [h, m] = hhmm.split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+
 /** What to draw, and what changed since the last paint. */
 export function checkModel(state, prev, seat = null) {
   const names = (state.profile?.table ?? []).map((p) => (p.kind === "me" ? state.profile.name || p.name : p.name));
@@ -52,7 +59,7 @@ function rowHTML(r) {
   const cls = ["gc-line", r.fresh && "gc-fresh", r.redone && "gc-redone"].filter(Boolean).join(" ");
   return `<li class="${cls}" data-id="${esc(r.id)}" tabindex="0" role="button" aria-haspopup="dialog">
 <div class="gc-item">${was}<span class="gc-what">${esc(r.what)}</span></div>
-<time class="gc-at">${esc(r.at)}</time>${r.who || r.table ? `
+<time class="gc-at">${esc(clockLabel(r.at))}</time>${r.who || r.table ? `
 <div class="gc-sub">${r.who ? `<span>${esc(r.who)}</span>` : ""}${r.table ? `<span class="gc-place">${esc(r.table)}</span>` : ""}</div>` : ""}
 </li>`;
 }
@@ -110,11 +117,17 @@ ${who}<button type="button" class="gc-off-check" data-do="remove">Take it off</b
 <button type="button" data-do="close">Close</button>`;
 }
 
-/** Yesterday's carbon copy: every line ticked, untick what's different. */
-export function copySheetHTML(yesterday) {
-  const rows = (yesterday?.lines ?? []).map((l) => `<li><label class="gc-tick">
-<input type="checkbox" value="${esc(l.id)}" checked><span>${esc(l.what)}</span></label></li>`).join("");
-  return `<h2 id="gc-sheet-title">Yesterday's copy</h2><ul class="gc-ticks">${rows}</ul>
+const minutesOf = (hhmm) => { const [h, m] = String(hhmm ?? "").split(":").map(Number); return h * 60 + m; };
+const SOON = 60; // breakfast an hour from now is this breakfast
+
+/** Yesterday's carbon copy: what was eaten by about this hour is ticked, the rest of the day waits unticked. */
+export function copySheetHTML(yesterday, clock) {
+  const later = (l) => minutesOf(l.at) > minutesOf(clock) + SOON; // no hour on either: ticked, as it always was
+  const rows = (lines, on) => `<ul class="gc-ticks">${lines.map((l) => `<li><label class="gc-tick">
+<input type="checkbox" value="${esc(l.id)}"${on ? " checked" : ""}><span>${esc(l.what)}</span></label></li>`).join("")}</ul>`;
+  const all = yesterday?.lines ?? [];
+  const now = all.filter((l) => !later(l)), rest = all.filter(later);
+  return `<h2 id="gc-sheet-title">Yesterday's copy</h2>${now.length ? rows(now, true) : ""}${rest.length ? `<p class="gc-label">Later today</p>${rows(rest, false)}` : ""}
 <button type="button" class="gc-big" data-do="copy">Copy it</button>
 <button type="button" class="gc-shut-sheet" data-do="close">Close</button>`;
 }

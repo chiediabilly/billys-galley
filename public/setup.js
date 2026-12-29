@@ -1,5 +1,5 @@
-// Setup: Billy takes your order in five steps.
-// openSetup(el, {profile, onDone(profile), speak(text), onClose(), onWipe()}) -> {close()}
+// Setup: Billy takes your order in five steps. Somebody who has a table gets the five parts as a list instead.
+// openSetup(el, {profile, onDone(profile), speak(text), onClose(), onWipe() -> true once it is wiped}) -> {close()}
 // openAllergies(el, {onDone(allergies), onClose(), speak(text)}) -> {close()}
 
 import { allergyLine, noticeButton } from "./sign.js";
@@ -15,7 +15,8 @@ export const PLATES = [
   ["Big salad", "🥗"], ["Ramen", "🍜"], ["Curry", "🍛"], ["Hot dogs", "🌭"],
 ];
 export const ALLERGIES = ["peanuts", "tree nuts", "dairy", "eggs", "gluten", "shellfish", "fish", "soy", "sesame"];
-// What he is here for, asked of each grown-up. Nothing tapped sends nothing: he just writes it down.
+// What he is here for, asked of each grown-up. What is drawn as chosen is what is saved: you start on the first,
+// anybody else on the last.
 export const GOALS = [
   ["feed", "Make me eat", "I forget"],
   ["slow", "Slow me down", "I overdo it"],
@@ -52,7 +53,7 @@ function draftFrom(p) {
     step: 0,
     name: p?.name && p.name !== "pal" ? p.name : "", // «pal» is the stand-in from the allergy sheet, not a name
     me: table[0]?.nevers || [],
-    goal: table[0]?.goal,
+    goal: table[0]?.goal || "feed",
     stools: table.slice(1).map((s) => ({ name: s.name, kind: s.kind, nevers: s.nevers || [], goal: s.goal })),
     plates: [...(p?.plates || [])],
     allergies: [...(p?.allergies || [])],
@@ -71,11 +72,11 @@ export function buildProfile(d) {
     name: s.name.trim() || `${s.kind === "kid" ? "Kid" : "Guest"} ${i + 1}`,
     kind: s.kind,
     nevers: s.nevers || [],
-    ...(s.goal && s.kind !== "kid" ? { goal: s.goal } : {}),
+    ...(s.kind !== "kid" ? { goal: s.goal || "write" } : {}),
   }));
   return {
     name,
-    table: [{ name, kind: "me", nevers: d.me || [], ...(d.goal ? { goal: d.goal } : {}) }, ...stools],
+    table: [{ name, kind: "me", nevers: d.me || [], goal: d.goal || "feed" }, ...stools],
     plates: d.plates.length ? [...d.plates] : demoProfile().plates,
     allergies: unique([...d.allergies, ...words(d.extraAllergy)]),
     nevers: unique([...d.nevers, ...words(d.extraNever)]),
@@ -84,6 +85,19 @@ export function buildProfile(d) {
     dinnerAt: d.dinnerAt || "16:00",
     tz: localZone(),
   };
+}
+
+/** The five parts, for somebody who has a table: what each is called, and how it stands now. */
+export function partsOf(d) {
+  const list = (all, none) => (all.length ? all.join(", ") : none);
+  const off = unique([...d.allergies, ...words(d.extraAllergy), ...d.nevers, ...words(d.extraNever)]);
+  return [
+    ["Your name", d.name.trim() || "Stranger"],
+    ["Who's at the table", [d.stools.length ? `${d.stools.length + 1} of you` : "Just you", GOALS.find(([v]) => v === (d.goal || "feed"))[1]].join(" · ")],
+    ["What you eat", list(d.plates, "Whatever he makes")],
+    ["Off the menu", list(off, "Nothing")],
+    ["How loud, and when", `${LOUD.find(([v]) => v === d.loud)?.[1] ?? "Loud"} · bugs you after ${d.checkAfterHours} hours`],
+  ];
 }
 
 const QUESTIONS = [
@@ -167,6 +181,9 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
   const d = (!profile && readDraft()) || draftFrom(profile);
   if (goal) d.goal = goal; // what they said out loud shows as chosen
   let finished = false;
+  const listed = !!profile; // they have a table: the list, one tap to each part
+  let listing = false;
+  const before = JSON.stringify(buildProfile(d));
 
   const save = () => {
     if (profile) return;
@@ -207,8 +224,19 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
   };
 
   const leave = () => { close(); onClose(); };
-  const back = h("button", { type: "button", class: "su-btn su-back", "aria-label": "Back", onclick: () => (d.step ? go(d.step - 1) : leave()) }, "‹");
-  const skip = h("button", { type: "button", class: "su-btn su-skip", onclick: () => finish(profile || demoProfile()) },
+  /** Closing the list saves it. Nothing changed: nothing is sent. */
+  const saveAndLeave = () => {
+    const now = buildProfile(d);
+    if (JSON.stringify(now) === before && profile.table?.[0]?.goal) return onClose ? leave() : finish(now);
+    finish(now);
+  };
+  const goBack = () => {
+    if (listed) return listing ? saveAndLeave() : openList();
+    if (d.step) go(d.step - 1);
+    else if (onClose) leave();
+  };
+  const back = h("button", { type: "button", class: "su-btn su-back", "aria-label": "Back", onclick: goBack }, "‹");
+  const skip = h("button", { type: "button", class: "su-btn su-skip", onclick: () => (listed && onClose ? leave() : finish(profile || demoProfile())) },
     profile ? "Never mind" : "Just feed me");
   const rail = h("ol", { class: "su-rail", "aria-hidden": "true" },
     ...Array.from({ length: STEPS }, (_, i) => h("li", { class: "su-stub" }, h("span", {}, String(i + 1)))));
@@ -224,17 +252,27 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
   function confirmWipe() {
     const done = () => { veil.remove(); wiper.focus(); };
     const keepIt = h("button", { type: "button", class: "su-btn su-next su-keep", onclick: done }, "Keep it");
-    const veil = h("div", { class: "su-veil" }, h("div", { class: "su-sheet", role: "alertdialog", "aria-modal": "true", "aria-label": "Wipe everything?" },
-      h("h2", { class: "su-ask" }, "Wipe everything?"),
-      h("p", {}, "Your check, your table and everything he remembers about you. There is no getting it back."),
-      h("button", { type: "button", class: "su-btn su-burn", onclick: () => {
+    const word = h("p", { role: "status" }, "Your check, your table and everything he remembers about you. There is no getting it back.");
+    let wiping = false;
+    const burn = h("button", { type: "button", class: "su-btn su-burn", onclick: async () => {
+      if (wiping) return;
+      wiping = burn.disabled = keepIt.disabled = true;
+      burn.textContent = "Wiping it...";
+      const gone = await Promise.resolve(onWipe()).catch(() => false);
+      if (gone) {
         try { sessionStorage.removeItem(DRAFT_KEY); } catch { /* private mode */ }
         veil.remove();
-        close();
-        onWipe();
-      } }, "Wipe it"),
-      keepIt));
-    veil.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); done(); } });
+        return close();
+      }
+      wiping = burn.disabled = keepIt.disabled = false;
+      word.textContent = "That didn't go through. I tried it twice.";
+      burn.textContent = "Try again";
+      burn.focus();
+    } }, "Wipe it");
+    const veil = h("div", { class: "su-veil" }, h("div", { class: "su-sheet", role: "alertdialog", "aria-modal": "true", "aria-label": "Wipe everything?" },
+      h("h2", { class: "su-ask" }, "Wipe everything?"),
+      word, burn, keepIt));
+    veil.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); if (!wiping) done(); } });
     form.append(veil);
     keepIt.focus();
   }
@@ -248,13 +286,12 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
 
   form.addEventListener("submit", (e) => {
     e.preventDefault();
+    if (listed) return goBack();
     if (d.step < STEPS - 1) go(d.step + 1);
     else finish(buildProfile(d), reaction(STEPS - 1, d));
   });
   form.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
-    if (d.step > 0) go(d.step - 1);
-    else if (onClose) leave();
+    if (e.key === "Escape") goBack();
   });
   form.addEventListener("touchstart", () => {}, { passive: true }); // lets :active show on iPhone
 
@@ -330,7 +367,7 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
       const me = h("div", { class: "su-stool su-me" }, h("span", { class: "su-seat", "aria-hidden": "true" }),
         h("span", { class: "su-myname" }, d.name.trim() || "Stranger"), h("span", { class: "su-you" }, "you"));
       const goals = h("div", { class: "su-goals", role: "group", "aria-label": GOAL_ASK }, ...GOALS.map(([value, name, why]) =>
-        h("button", { type: "button", class: "su-btn su-chip su-wants", "data-goal": value, "aria-pressed": String((d.goal || "write") === value), onclick: () => {
+        h("button", { type: "button", class: "su-btn su-chip su-wants", "data-goal": value, "aria-pressed": String((d.goal || "feed") === value), onclick: () => {
           d.goal = value;
           for (const b of goals.children) b.setAttribute("aria-pressed", String(b.dataset.goal === value));
           billy?.act("write");
@@ -409,6 +446,43 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
     },
   ];
 
+  /** A new page on the pane, coming in from the side it lives on. */
+  function turn(kids, from) {
+    pane.replaceChildren(...kids);
+    pane.dataset.from = from;
+    pane.style.animation = "none";
+    void pane.offsetWidth; // restart the entrance
+    pane.style.animation = "";
+    scroll.scrollTop = 0;
+  }
+
+  function openList(from = "left") {
+    const was = listing ? null : d.step;
+    listing = true;
+    form.classList.add("su-listing");
+    form.classList.remove("su-one");
+    react.textContent = "";
+    ask.textContent = "What're we changin'?";
+    const rows = partsOf(d).map(([name, now], i) => h("li", {}, h("button", { type: "button", class: "su-btn su-part", onclick: () => openPart(i) },
+      h("span", { class: "su-part-name" }, name), h("span", { class: "su-part-now" }, now), h("span", { class: "su-part-go", "aria-hidden": "true" }, "›"))));
+    turn([h("ul", { class: "su-parts" }, ...rows)], from);
+    next.textContent = "Done";
+    mood("opening");
+    if (from) rows[was]?.firstChild.focus({ preventScroll: true });
+    else { say(ask.textContent); ask.focus({ preventScroll: true }); } // the keys work from the first moment
+  }
+  function openPart(i) {
+    listing = false;
+    d.step = i;
+    form.classList.remove("su-listing");
+    form.classList.add("su-one");
+    react.textContent = "";
+    ask.textContent = QUESTIONS[i];
+    turn(views[i](), "right");
+    next.textContent = "Back to the list";
+    ask.focus({ preventScroll: true });
+  }
+
   function go(step, first) {
     const from = d.step;
     const forward = step > from;
@@ -417,12 +491,7 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
     const line = forward ? reaction(from, d) : "";
     react.textContent = line || (d.step === 0 ? "Sit down. I'm Billy." : "");
     ask.textContent = QUESTIONS[d.step];
-    pane.replaceChildren(...views[d.step]());
-    pane.dataset.from = first ? "" : forward ? "right" : "left";
-    pane.style.animation = "none";
-    void pane.offsetWidth; // restart the entrance
-    pane.style.animation = "";
-    scroll.scrollTop = 0;
+    turn(views[d.step](), first ? "" : forward ? "right" : "left");
     back.disabled = d.step === 0 && !onClose;
     next.textContent = d.step === STEPS - 1 ? "Send it to the kitchen" : "Next";
     count.textContent = `${d.step + 1} of ${STEPS}`;
@@ -455,7 +524,8 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
   }
 
   el.append(form);
-  go(d.step, true);
+  if (listed) openList("");
+  else go(d.step, true);
   // Tied to the keyboard, not to focus: a tap elsewhere must not move the button under the finger.
   const view = window.visualViewport;
   const sized = () => {
