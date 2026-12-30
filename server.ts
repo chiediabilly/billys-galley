@@ -10,7 +10,7 @@ import { amountOf, helping, listed } from "./lib/measures";
 import { asksLeft, biteNow, owed, progress, standing } from "./lib/progress";
 import { isEating, ownLines, portioned, tally } from "./lib/tally";
 import {
-  LINES, VARIANTS, ateTonight, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, onYourList, stumped, onlyPortion, parseAnswer, pick, plainPlate, saidAlone, prompt, quantity, roundFood, tokens, urgent, dinnerTalk, vague, voiceLine, words,
+  LINES, VARIANTS, ateTonight, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, onYourList, stumped, onlyPortion, parseAnswer, pick, plainPlate, saidAlone, prompt, quantity, roundFood, tokens, urgent, dinnerTalk, vague, voiceLine, words, eatenAgain, offAPlate,
   type Answer, type Rule,
 } from "./lib/billy";
 import { SPOKEN_ROOM, TAMPA, asksAboutChest, bodyAche, dropBanned, dropCheckup, dropQuiz, factFor, isLow, leaks, namedFood, noNumbers, plainFood, soften, ORDERS, QUIPS, jokeOf, quipKind } from "./lib/character";
@@ -564,11 +564,15 @@ export function createApp(options: Options = {}) {
   // The same words, the same number: plain food is read by code, amounts said win, and what only the brain could
   // read is kept the way it was read the first time. A correction is left alone and teaches nothing.
   function steady(id: string, heard: string, answer: Answer, visit: Visit): Answer {
+    // What they ate off somebody else's plate is theirs, and goes on the check.
+    const off = offAPlate(heard, visit.profile, foods);
+    if (off) return { ...answer, act: "eat", id: null, factor: null, plate: null, lines: off, say: answer.act === "eat" ? answer.say : LINES.gotIt };
     // A food the table knows, said by itself, is a line, whatever the brain made of it.
     const alone = saidAlone(heard, foods);
     // A fix is left alone when what they named is on the check, or the words change an amount.
     const onCheck = () => alone!.some((a) => visit.lines.some((l) => words(a.what).some((w) => words(l.what).includes(w))));
-    if (alone && (answer.act === "chat" || answer.act === "dinner" || (answer.act === "fix" && !onCheck() && !/\b(?:half|twice|double)\b/i.test(heard)))) {
+    const repeat = !!alone && (answer.act === "fix" || (answer.act === "eat" && answer.id !== null)) && eatenAgain(heard, alone, visit.lines);
+    if (alone && (repeat || answer.act === "chat" || answer.act === "dinner" || (answer.act === "fix" && !onCheck() && !/\b(?:half|twice|double)\b/i.test(heard)))) {
       return { ...answer, act: "eat", id: null, factor: null, plate: null, lines: alone, say: LINES.gotIt };
     }
     if (!foods.house || (answer.act !== "eat" && !(answer.act === "fix" && !visit.lines.length))) return answer;
@@ -1323,7 +1327,7 @@ export function createApp(options: Options = {}) {
     const portion = served(rough, plate, visit); // before any of it is on the check
     for (const name of who) {
       if (visit.lines.some((l) => l.copyOf === tag && l.who === name)) continue;
-      visit.lines.push({ id: visit.nextId++, at: clockOf(visit), who: name, what: plate, was: null, copyOf: tag, ...portion });
+      visit.lines.push({ id: visit.nextId++, at: clockOf(visit), who: name, what: plate, was: null, copyOf: tag, tapped: true, ...portion });
     }
     const added = visit.lines.filter((l) => !had.has(l.id));
     const front = lead(visit);
@@ -1358,7 +1362,12 @@ export function createApp(options: Options = {}) {
     const before = new Set(visit.lines.map((l) => l.id));
     const extra = said.rest ? cannedAnswer(said.rest, visit, foods) : null;
     const others = extra?.act === "eat" ? extra.lines.filter((l) => l.kcal !== null) : [];
-    const again = visit.lines.some((l) => l.copyOf === tag && l.who === who);
+    // Named again well after it was said: a second plate. «It», a second breath or a tap already made is the same one.
+    const last = visit.lines.findLast((l) => l.copyOf === tag && l.who === who);
+    const named = words(heard).includes(words(plate).at(-1)!);
+    const [h, m] = clockOf(visit).split(":").map(Number);
+    const since = last ? h! * 60 + m! - (Number(last.at.slice(0, 2)) * 60 + Number(last.at.slice(3, 5))) : 0;
+    const again = !!last && !(named && !last.tapped && since >= 20);
     if (again && !others.length) return reply(id, visit, LINES.alreadyOn, "suspicious");
     keepUndo(visit);
     const at = clockOf(visit);

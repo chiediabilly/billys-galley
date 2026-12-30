@@ -5,7 +5,7 @@ import { labelled, unknownAllergies } from "./billy";
 import { BITES, covered, easing, measured, ranked, safeBite } from "./bites";
 import { dueCall, eatsAlone, fillCall } from "./dinner";
 import { callback, isOff, waiting } from "./nudge";
-import { isEating, ownLines } from "./tally";
+import { isEating } from "./tally";
 import type { Visit } from "./store";
 
 export const b64u = (bytes: Uint8Array | ArrayBuffer) => Buffer.from(bytes as Uint8Array).toString("base64url");
@@ -202,7 +202,7 @@ const EMPTY = /nothin' on your check|on air|blank check/i;
 /** One message with everything in it but tonight's plate, so it can be said again as things stand. */
 export function unfilled(due: Due, visit: Visit, n: number, minutes = 12 * 60): string {
   const all = due.kind === "dinner" ? (due.again ? MESSAGES.backDinner : covered(visit, minutes) ? MESSAGES.fedTable : MESSAGES.dinner) : due.again ? MESSAGES.back : MESSAGES.missed;
-  const list = ownLines(visit).some(isEating) && EMPTY.test(all[n % all.length]!) ? all.filter((l) => !EMPTY.test(l)) : all;
+  const list = visit.lines.length && EMPTY.test(all[n % all.length]!) ? all.filter((l) => !EMPTY.test(l)) : all;
   const profile = visit.profile;
   const safe = grabs(visit, minutes);
   const food = safe[n % safe.length] ?? "somethin' safe for you";

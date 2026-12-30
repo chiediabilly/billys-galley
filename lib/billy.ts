@@ -546,7 +546,7 @@ function inFigures(said: string): string {
 
 export type Quantity = { amount: number | null; unit: string | null; size: How["size"]; article: boolean; rest: string };
 export function quantity(said: string): Quantity {
-  let rest = inFigures(said.trim()).replace(/[.!]+$/, "").replace(/^(?:(?:my|the|some|also|then|just|about|like|and)\s+)+(?!whole\b)/i, "");
+  let rest = inFigures(said.trim()).replace(/[.!]+$/, "").replace(/^(?:(?:my|the|some|also|then|just|about|like|and|another|more(?!\s+like\b))\s+)+(?!whole\b)/i, "");
   let amount: number | null = null;
   let unit: string | null = null;
   let article = false;
@@ -621,9 +621,9 @@ export function plainPlate(text: string, foods: Foods): Food[] | null {
 
 // ---- a food said alone: on the check whatever the brain calls it ----
 // What can stand in front of a food and change nothing; the second kind says it was eaten.
-const OPENING = /^(?:(?:u+m+|u+h+|oh|ok|okay|so|well|yeah|yes|and|also|then|just|only|billy)\b[\s,.]*|(?:nothing|nothin'?)\s+(?:but|except)\s+)/i;
+const OPENING = /^(?:(?:u+m+|u+h+|oh|ok|okay|so|well|yeah|yes|and|also|then|just|only|billy)\b[\s,.]*|(?:another|(?:some\s+)?more(?!\s+like\b))\s+|(?:nothing|nothin'?)\s+(?:but|except)\s+)/i;
 const HAD = /^(?:(?:(?:i|we)(?:'ve)?\s+)?(?:(?:have|just|only|also)\s+)*(?:had|ate|eaten)|(?:(?:i'?m|i am)\s+)?(?:(?:just|only)\s+)?(?:eating|having))\s+/i;
-const AFTER = /[\s,]+(?:billy|please|today|earlier|just now|so far|too|as well|a (?:minute|while|bit) ago|this (?:morning|afternoon)|last night|(?:for|at|with) (?:my )?(?:breakfast|lunch))$/i;
+const AFTER = /[\s,]+(?:billy|please|today|earlier|just now|so far|too|as well|again|a (?:minute|while|bit) ago|this (?:morning|afternoon)|last night|(?:for|at|with) (?:my )?(?:breakfast|lunch))$/i;
 // Said without «I had», this is a plan.
 const TONIGHT = /[\s,]+(?:(?:for|at|with) (?:my )?(?:dinner|supper)|tonight|this evening)$/i;
 const DENIED = /\b(?:not|no|nah|nope|never|didn'?t|don'?t)\b/i;
@@ -652,6 +652,55 @@ export function saidAlone(text: string, foods: Foods): Food[] | null {
   if (foods.whole(rest)) return name();
   const one = readOne(rest, foods).how;
   return one.food && foods.whole(one.food) ? line(one) : null;
+}
+
+// Said with these, it is about what is already written, not another helping.
+const CORRECTS = /\b(?:no|nah|not|only|actually|instead|was|were|make|it|that|half of)\b|\bjust\b(?!\s+(?:had|ate|eaten|finished)\b)/i;
+// Food already on the check, said again: eaten again, whatever the brain took it for.
+export function eatenAgain(heard: string, alone: Food[], lines: Pick<Line, "what" | "kcal" | "how">[]): boolean {
+  if (CORRECTS.test(heard)) return false;
+  // The food itself, not the «a bowl of» it shares with any other.
+  const named = (x: Pick<Line, "what" | "how">) => words(x.how?.food ?? x.what).at(-1);
+  const more = /\b(?:another|more|again)\b/i.test(heard);
+  return alone.every((food) => lines.some((line) => named(food) === named(line) && (more || roundFood(food).kcal === line.kcal)));
+}
+
+// ---- off somebody else's plate: crusts and leftovers somebody ate are on their check ----
+const KIDS = "daughter|son|kid|boy|girl|baby|toddler|child|little one";
+const GROWN = "wife|husband|partner|girlfriend|boyfriend|roommate";
+const ATE = "ate|eaten|had";
+const CLEARED = "finished(?: off| up)?|polished off|cleaned up|cleaned off";
+const PICKED = "picked at|nibbled(?: on| at)?";
+const EATING = `${ATE}|${CLEARED}|${PICKED}`;
+const SCRAPS = "crusts?|leftovers?|scraps|rest|last bites?|last";
+export function offAPlate(text: string, profile: Profile | null, foods: Foods): Food[] | null {
+  const said = text.replace(/’/g, "'").trim().replace(/[\s,.!…]+$/, "");
+  if (said.includes("?") || DENIED.test(said)) return null;
+  const rest = said.replace(/^(?:(?:um|uh|oh|ok|okay|so|well|yeah|yes|and|also|then|billy)\b[\s,.]*)+/i, "")
+    .replace(/^(?:i|we)(?:'ve)?\s+/i, "").replace(/^(?:(?:just|also|only)\s+)+/i, "");
+  const table = (profile?.table ?? []).filter((p) => p.kind !== "me");
+  const names = (kid: boolean) => table.filter((p) => !kid || p.kind === "kid").map((p) => p.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const owner = (people: string, named: string[]) =>
+    `(?:(?:my|the|our) (?:${people})(?:'s|s'|s)${named.length ? `|(?:${named.join("|")})'s` : ""})`;
+  const anybody = owner(`${KIDS}|${GROWN}`, names(false));
+  const child = owner(KIDS, names(true));
+  // Somebody's name the table does not have: only with crusts or scraps beside it.
+  const whose = `(?:${anybody}|[a-z]+'s(?<!yesterday's|night's|today's))`;
+  const after = (s: string | undefined) => (s ?? "").replace(/[\s,]+(?:for (?:my )?(?:breakfast|lunch|dinner)|today|earlier|too|again|billy)$/i, "").trim();
+  const scraps = rest.match(new RegExp(`^(?:(?:${EATING}) )?(?:(?:the|some|all|a few) )*(?<bit>${SCRAPS}) (?:off |of |from )+(?:of )?${whose}(?: (?<food>.+))?$`, "i"))
+    ?? rest.match(new RegExp(`^(?:${EATING}) ${whose} (?<bit>crusts?|leftovers?|scraps)(?: (?<food>.+))?$`, "i"));
+  const theirs = scraps ? null : rest.match(new RegExp(`^(?:(?<verb>${CLEARED}|${PICKED}) ${anybody}|(?:${ATE}) ${child}) (?<food>.+)$`, "i"));
+  const found = scraps ?? theirs;
+  if (!found) return null;
+  const { bit, verb, food: named } = found.groups!;
+  const food = after(named);
+  // A second food in the same breath is the brain's to read.
+  if (/,|\b(?:and (?:a|an|then)|plus|but)\b/i.test(food) || (theirs && !foods.find(food))) return null;
+  const little = !!verb && new RegExp(`^(?:${PICKED})$`, "i").test(verb);
+  const how: How = /^crust/i.test(bit ?? "") ? { food: "bread", amount: 30, unit: "g", size: null }
+    : food ? { food, amount: little ? 0.25 : 0.5, unit: "serving", size: null }
+    : { food: "leftovers", amount: null, unit: null, size: null };
+  return [counted({ who: "you", what: rest.replace(new RegExp(`^(?:${EATING}) `, "i"), ""), how: { ...how, kind: "other" } }, foods)];
 }
 
 // The words a reading is kept under: what was eaten and how much, nothing about who. Vague words are never kept.
@@ -952,7 +1001,7 @@ function foodSaid(text: string): string {
   const around = [
     /^(nah|no|and|oh|so|well|then|also|just|only|now|like|ok|okay|yeah)\b[\s,]*/i, /^(i'?m|i am|i've|i)\b\s*/i,
     /^(about to eat|going to eat|gonna eat|eating|having|have|had|ate)\s+/i, /^(some|with)\s+/i,
-    /[\s,]+(for (some reason|breakfast|lunch|dinner)|(at|with) (my )?(breakfast|lunch|dinner|supper)|this (morning|afternoon|evening)|last night|tonight|earlier|a (minute|while|bit) ago|just now|today|too|as well)$/i,
+    /[\s,]+(for (some reason|breakfast|lunch|dinner)|(at|with) (my )?(breakfast|lunch|dinner|supper)|this (morning|afternoon|evening)|last night|tonight|earlier|a (minute|while|bit) ago|just now|today|too|as well|again)$/i,
   ];
   for (let before = ""; before !== what; ) {
     before = what;
