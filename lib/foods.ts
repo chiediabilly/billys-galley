@@ -69,6 +69,23 @@ const unitOf = (unit: string | null) => {
   return Object.hasOwn(UNITS, one) ? UNITS[one]! : one || null;
 };
 
+// «Stracchino cheese» is the stracchino: a food of ours said with the general word for its kind behind it.
+// The kind it has to be, and the ones that would be something else said that way («grape fruit», «butter sauce»).
+const GENERAL: Record<string, { kind: string; not?: string[]; only?: string[] }> = {
+  cheese: { kind: "cheese", not: ["yogurt"] },
+  fish: { kind: "fish", not: ["sushi", "onigiri", "poke", "crab cake"] },
+  bread: { kind: "bread", not: ["cereal", "granola", "oatmeal", "pancake", "waffle", "crepe", "french toast", "avocado toast", "rice cake", "cracker", "biscuit and gravy"] },
+  pasta: { kind: "pasta" }, soup: { kind: "soup" }, meat: { kind: "meat" }, salad: { kind: "salad" },
+  rice: { kind: "rice dish", not: ["dal"] },
+  sauce: { kind: "sauce", not: ["butter", "cream", "lemon"] },
+  egg: { kind: "egg dish" },
+  fruit: { kind: "fruit", not: ["grapes"] },
+  sandwich: { kind: "sandwich", not: ["pizza", "margherita pizza", "pepperoni pizza"] },
+  // Most sweet things make a cake that is not them («honey cake»): only the ones that are cakes.
+  cake: { kind: "sweet", only: ["pandoro", "panettone", "colomba", "tiramisu", "brownie", "cupcake"] },
+  wine: { kind: "drink", only: ["red wine", "white wine"] },
+};
+
 export function openFoods(table: Entry[], house?: House) {
   const byName = new Map<string, Entry>(); // the first of a name wins: generic entries come first
   const named = table.map((entry) => {
@@ -96,6 +113,18 @@ export function openFoods(table: Entry[], house?: House) {
   }
   const plates = new Map(Object.entries(house?.kinds ?? {}).map(([kind, h]) => [kind, own(h)]));
 
+  // Ours named before the general word; with `loose`, words in front of the name are let by («local stracchino cheese»).
+  function kinded(said: string[], loose = false): Entry | null {
+    const word = said.at(-1) ?? "";
+    if (!Object.hasOwn(GENERAL, word) || said.length < 2) return null;
+    const { kind, not, only } = GENERAL[word]!;
+    for (let from = 0; from < (loose ? said.length - 1 : 1); from++) {
+      const found = ours.get(key(said.slice(from, -1)));
+      if (found && found.kind === kind && found !== ours.get(word) && !not?.includes(found.name) && (only?.includes(found.name) ?? true)) return found;
+    }
+    return null;
+  }
+
   // The survey by its words: every word they said is in the name, and the name adds nothing that changes the food.
   function byWords(said: string[]): Entry | null {
     for (const { entry, names, head } of named) {
@@ -114,6 +143,8 @@ export function openFoods(table: Entry[], house?: House) {
     const said = words(main).filter((w) => !DRESSING.includes(w));
     const head = said.at(-1);
     if (!head) return null;
+    const own = kinded(said, true);
+    if (own) return own;
     const fits = aliases.filter((a) => a.said.includes(head) && a.said.every((w) => said.includes(w)));
     return fits.sort((a, b) => b.said.length - a.said.length)[0]?.entry ?? null;
   }
@@ -136,7 +167,9 @@ export function openFoods(table: Entry[], house?: House) {
   }
   const lookup = (said: string[]): Entry | null => {
     const bare = said.filter((w) => !DRESSING.includes(w));
-    return strict(said) ?? (house && bare.length ? byWords(bare) : null);
+    // The whole name as ours first, then the food in front of a general word, before the survey's nearest.
+    if (!said.length) return null; // one name of ours is in no alphabet `words` reads: nothing said is not it
+    return ours.get(key(said)) ?? (bare.length ? ours.get(key(bare)) : undefined) ?? kinded(said) ?? kinded(bare) ?? strict(said) ?? (house && bare.length ? byWords(bare) : null);
   };
   const named_ = (food: string) => strict(words(plain(food)));
   const whole = (food: string) => lookup(words(plain(food))); // that name itself, never a neighbor

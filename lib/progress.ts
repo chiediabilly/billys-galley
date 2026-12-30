@@ -1,6 +1,6 @@
 // How far along the day's eating is, what is still owed and what time it is, all in a cook's words.
 // The count under it (lib/balance.ts) is never said.
-import { GREEN_FOOD, partOf } from "./balance";
+import { GREEN_FOOD, partOf, tenthsOf } from "./balance";
 import { stumped } from "./billy";
 import { hourSaid } from "./clock";
 import { appetite, easing, foods, hadAlready, measured, nextBite, safeBite, shut, standingBite, type Bite } from "./bites";
@@ -13,8 +13,10 @@ import type { Visit } from "./store";
 const DAY = { kcal: 2000, protein: 50, carbs: 260 }; // the same ordinary day as lib/balance.ts
 
 // ---- how far along ----
-const WORDS = ["barely a bite", "barely a bite", "about a fifth", "about a third", "not quite half", "about half", "a little over half",
-  "about two thirds", "most of it", "nearly all of it", "all of it"];
+const WORDS: [number, string][] = [[0, "barely a bite"], [1 / 6, "about a sixth"], [0.2, "about a fifth"], [0.25, "about a quarter"], [1 / 3, "about a third"],
+  [0.4, "not quite half"], [0.5, "about half"], [0.6, "a little over half"], [2 / 3, "about two thirds"], [0.75, "about three quarters"],
+  [0.8, "most of it"], [0.9, "nearly all of it"], [1, "all of it"]];
+const wordFor = (part: number) => WORDS.findLast(([share]) => share <= part)![1];
 
 /** The same as a piece of a sentence: «half the day's food is in». */
 function farSaid(visit: Visit, part: number): string {
@@ -26,9 +28,9 @@ function farSaid(visit: Visit, part: number): string {
   if (part >= 1) return "all the day's food is in";
   if (part >= 0.9) return "you're a bite or two from done";
   if (part >= 0.8) return "most of the day's food is in";
-  if (part < 0.2) return "barely a bite in";
+  if (!part) return "barely a bite in";
   // Shorter than on the page: «half the day's food is in».
-  return `${WORDS[Math.round(part * 10)]!.replace("about ", "")} the day's food is in`.replace(/(fifth|thirds?) the/, "$1 of the");
+  return `${wordFor(part).replace("about ", "")} the day's food is in`.replace(/(sixth|fifth|quarters?|thirds?) the/, "$1 of the");
 }
 
 /** «Ten past two, half the day's food is in» */
@@ -60,7 +62,7 @@ export function biteNow(visit: Visit, minutes: number): { bite: Bite; says: stri
 /** The one list, for the page, the pencil and his answer: up to three real foods with their amounts, for what the
  *  whole day lacks, the one to eat now first. */
 export function owed(visit: Visit, minutes: number): string[] {
-  const part = partOf(visit, minutes);
+  const part = tenthsOf(visit, minutes);
   if (shut(visit, minutes) || easing(visit, minutes) || stumped(visit.profile)) return [];
   const first = biteNow(visit, minutes);
   const now = first?.bite;
@@ -92,7 +94,7 @@ export function owed(visit: Visit, minutes: number): string[] {
 export type Progress = { part: number; word: string; left: string[] };
 export function progress(visit: Visit, minutes: number): Progress {
   const part = partOf(visit, minutes);
-  return { part, word: ownLines(visit).some(isEating) ? WORDS[Math.round(part * 10)]! : "nothin' yet", left: owed(visit, minutes) };
+  return { part, word: ownLines(visit).some(isEating) ? wordFor(part) : "nothin' yet", left: owed(visit, minutes) };
 }
 
 // ---- «what do I still have to eat?» ----
