@@ -11,6 +11,7 @@ export type Line = {
   base?: string; share?: number; // «half a bagel» is half of «a bagel»
   table?: string; // where they ate it, when they said
   copyOf?: string; // the line of an earlier day it was copied from
+  tapped?: boolean; // put there by the button, so saying it afterwards is the same plate
   plate?: boolean; // one cold plate from the fridge: its things can be taken off one by one
   how?: How; // what was looked up in the food table, and how much
   counted?: string; // said small on the line's sheet: «3 slices, about 30 g»
