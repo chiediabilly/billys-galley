@@ -207,8 +207,8 @@ function compile(profile: Profile): Compiled {
 /** Eaten all the same: «Dairy's on your list.» Null when none of it breaks an allergy at this table. */
 export function onYourList(lines: Pick<Food, "what" | "how">[], profile: Profile | null): string | null {
   const rules = lines.length ? (profile?.allergies ?? []) : [];
-  const eaten = words(lines.flatMap(({ what, how }) => [what, how?.food ?? "", ...[...(how?.parts ?? []), ...(how?.with ?? [])].map((p) => p.food)]).join(" | "));
-  const broken = rules.filter((rule) => blocks(rule, true).some((b) => holds(eaten, b))).slice(0, 2);
+  const eaten = lines.flatMap(({ what, how }) => [what, how?.food ?? "", ...[...(how?.parts ?? []), ...(how?.with ?? [])].map((p) => p.food)]).map((name) => words(name)); // one by one: «rice» and «cake» on two lines are no rice cake
+  const broken = rules.filter((rule) => blocks(rule, true).some((b) => eaten.some((name) => holds(name, b)))).slice(0, 2);
   if (!broken.length) return null;
   // A whole sentence in the box is quoted, not bent into a word.
   if (broken.some((r) => r.split(/\s+/).length > 2)) return `That's on your list: ${excerpt(broken[0]!, profile)}.`;
@@ -221,8 +221,8 @@ export function onYourList(lines: Pick<Food, "what" | "how">[], profile: Profile
 export function brokenRule(plate: string, profile: Profile | null): Rule | null {
   if (!profile) return null;
   const { rules, looks } = compile(profile);
-  const said = words(plate);
-  return rules[looks.findIndex((l) => l.some((b) => holds(said, b)))] ?? null;
+  const said = plate.split(/[;|+&\n]/).map((part) => words(part));
+  return rules[looks.findIndex((l) => l.some((b) => said.some((part) => holds(part, b))))] ?? null;
 }
 
 // A long name shortened to be shown, keeping the word that breaks a rule. Never used before a check.

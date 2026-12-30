@@ -107,3 +107,18 @@ describe("what none of the nine stops", () => {
     expect(HIDDEN.filter(([a, f]) => !brokenRule(f, profile(a)))).toEqual([]);
   });
 });
+
+test("cheeses said by their own name are dairy, in the list or not", () => {
+  const said = "caciotta, tomino, stracciatella, robiola, caprino, gruyere, camembert, halloumi, casatella, raviggiolo, primo sale, bufala, manchego, provola, roquefort, pepper jack, queso fresco, raita, buttered pasta, egg mcmuffin".split(", ");
+  expect(said.filter((name) => !brokenRule(name, profile("dairy")))).toEqual([]);
+});
+
+test("an exception never reaches into the next food, nor past a «not»", () => {
+  const two = (...names: string[]) => names.map((what) => ({ what, how: undefined }));
+  for (const [allergy, ...names] of [["gluten", "rice", "cake"], ["egg", "rice", "cake"], ["gluten", "rice", "noodles"], ["dairy", "ice cream", "soda"]] as const)
+    expect([allergy, names, !!onYourList(two(...names), profile(allergy))]).toEqual([allergy, names, true]);
+  for (const [allergy, plate] of [["gluten", "rice + cake"], ["gluten", "not gluten free bread"], ["gluten", "non-gluten-free pasta"], ["dairy", "ice cream soda"]] as const)
+    expect([plate, !!brokenRule(plate, profile(allergy))]).toEqual([plate, true]);
+  expect(brokenRule("gluten free bread", profile("gluten"))).toBeNull();
+  expect(brokenRule("cream soda", profile("dairy"))).toBeNull();
+});

@@ -21,7 +21,7 @@ const LINKS = "sausage, hot dog";
 // Mixed things, which may hold any nut.
 const NUT_MIXES = "trail mix, granola, cereal, muesli, protein bar, energy bar";
 const WHEAT = `bread, breadcrumb, crumb, flour, pasta, spaghetti, noodle, ramen, gnocchi, couscous, pita, tortilla, bun, roll, pancake, waffle, soy sauce, broth, stock, ${LINKS}, meatball, curry sauce, soup, minestrone, cracker, granola, cereal, muesli, protein bar, energy bar, toast, sandwich, wrap, quesadilla, burrito, pizza, burger, hamburger, cheeseburger, lasagna, dumpling, carbonara, mac, grilled, bagel, croissant, cornetto, brioche, muffin, donut, doughnut, brownie, pastry, biscuit, pretzel, breadstick, grissini, focaccia, baguette, ciabatta, piadina, panino, panini, calzone, crepe, penne, macaroni, ravioli, tortellini, tiramisu, cookie, cake, seitan, stir, teriyaki, soy, beer`;
-const DAIRY = `milk, butter, cheese, cheeseburger, cream, yogurt, yoghurt, parmesan, parmigiano, mozzarella, cheddar, feta, ricotta, pesto, kefir, whey, casein, ghee, pancake, waffle, bun, crusty bread, sandwich bread, breadcrumb, crumb, ${LINKS}, granola, cereal, protein bar, energy bar, chocolate, mac, pizza, lasagna, alfredo, quesadilla, risotto, carbonara, smoothie, curry sauce, cappuccino, macchiato, mocha, flat white, milkshake, gelato, tiramisu, cheesecake, pudding, bechamel, besciamella, croissant, cornetto, brioche, muffin, brownie, ravioli, tortellini`;
+const DAIRY = `milk, butter, caciotta, tomino, stracciatella, robiola, caprino, gruyere, camembert, halloumi, casatella, raviggiolo, primo sale, bufala, manchego, havarti, munster, muenster, monterey jack, pepper jack, colby, provola, scamorza, ricotta salata, cotija, queso, queso fresco, raclette, limburger, roquefort, stilton, raita, tzatziki, zabaione, zabaglione, buttered, mcmuffin, cheese, cheeseburger, cream, yogurt, yoghurt, parmesan, parmigiano, mozzarella, cheddar, feta, ricotta, pesto, kefir, whey, casein, ghee, pancake, waffle, bun, crusty bread, sandwich bread, breadcrumb, crumb, ${LINKS}, granola, cereal, protein bar, energy bar, chocolate, mac, pizza, lasagna, alfredo, quesadilla, risotto, carbonara, smoothie, curry sauce, cappuccino, macchiato, mocha, flat white, milkshake, gelato, tiramisu, cheesecake, pudding, bechamel, besciamella, croissant, cornetto, brioche, muffin, brownie, ravioli, tortellini`;
 const NO_DAIRY = "peanut butter, coconut milk, almond milk, soy milk, soya milk, oat milk, rice milk, butter bean, latte di mandorla, latte d avena, latte di soia, cream soda";
 // Cheeses and coffees asked for by their own names.
 const DAIRY_NAMES = "burrata, stracchino, crescenza, squacquerone, gorgonzola, pecorino, taleggio, mascarpone, brie, provolone, scamorza, paneer, philadelphia, panna cotta, caffellatte, caffelatte, marocchino, frappuccino";
@@ -289,6 +289,7 @@ export function blocks(rule: string, allergy = false): Block[] {
 /** Whether these words of a plate or an ingredient run into the block. */
 export function holds(plate: string[], { find, not }: Block): boolean {
   let text = ` ${plate.join(" ")} `;
-  for (const p of not) text = text.replaceAll(` ${p} `, " | ");
+  // «Not gluten free» is gluten, and an ice cream soda is not a cream soda: there the exception does not count.
+  for (const p of not) text = text.replaceAll(` ${p} `, (hit, at: number) => (/ (?:not|non|isn t|isnt|never|no|ice)$/.test(text.slice(0, at)) ? hit : " | "));
   return find.some((p) => text.includes(` ${p} `));
 }
