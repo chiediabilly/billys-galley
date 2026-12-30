@@ -556,7 +556,7 @@ describe("last leftovers", () => {
   const nearly = async (goal: string, allergies: string[] = []) => {
     const t = seat("08:00", { goal, allergies }); await t.sit(); await t.say("three pancakes");
     t.at("13:00"); const out = await t.say("a double cheeseburger, fries and 2 beers");
-    expect(out.state.progress.part).toBeGreaterThanOrEqual(0.8);
+    expect(out.state.progress.part).toBeGreaterThanOrEqual(0.75); // three quarters and over, said no bigger
     expect(out.state.progress.part).toBeLessThan(1);
     return { t, out };
   };
@@ -578,7 +578,7 @@ describe("last leftovers", () => {
     const eaten = eat({ lines: [{ who: "you", what: "pizza", food: "pizza", amount: 650, unit: "g" }] });
     const t = seat("13:00", { goal: "slow" }, gateway({ chat: [eaten, chat("Boats float. Garlic knots?")] })); await t.sit();
     const { progress } = (await t.say("I had pizza, a long story")).state;
-    expect(progress.part).toBeGreaterThanOrEqual(0.8); expect(progress.part).toBeLessThan(1);
+    expect(progress.part).toBeGreaterThanOrEqual(0.75); expect(progress.part).toBeLessThan(1);
     const { say } = await t.say("tell me about your boat");
     expect([say, /garlic|\?/i.test(say)]).toEqual([say, false]);
   });

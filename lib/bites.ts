@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { blocks } from "./allergens";
 import { unknownAllergies, words } from "./billy";
-import { balance, GREEN_FOOD, partOf, type Nutrient } from "./balance";
+import { balance, GREEN_FOOD, tenthsOf, type Nutrient } from "./balance";
 import { openFoods, type Foods } from "./foods";
 import { mealAt } from "./clock";
 import { goalOf, isShort, selfName } from "./goals";
@@ -200,7 +200,7 @@ export const shut = (visit: Visit, minutes: number) =>
 
 /** «Slow me down» with most of the day in: he orders nothing more. Not to somebody who missed a meal today. */
 export const easing = (visit: Visit, minutes: number) =>
-  goalOf(visit) === "slow" && partOf(visit, minutes) >= 0.8 && !shut(visit, minutes) && !isShort(visit, selfName(visit), minutes);
+  goalOf(visit) === "slow" && tenthsOf(visit, minutes) >= 0.8 && !shut(visit, minutes) && !isShort(visit, selfName(visit), minutes);
 
 /** Nothing new to eat: the kitchen is closed, he is easing off, or dinner was eaten and they did not ask to be fed. */
 export const closed = (visit: Visit, minutes: number) =>

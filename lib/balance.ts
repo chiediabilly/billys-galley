@@ -31,9 +31,19 @@ export function balance(visit: Visit, minutes: number): { short: Nutrient[]; ful
 }
 
 const UNCOUNTED = 300; // something eaten that the table does not know: still not nothing
-/** How much of an ordinary day is in, in tenths: one only when the day is full. */
+const eatenOf = (visit: Visit) => ownLines(visit).reduce((n, l) => n + (l.kcal ?? (isEating(l) ? UNCOUNTED : 0)), 0);
+/** In tenths, one only when the day is full: how much more he orders goes by this. Never said, never shown. */
+export function tenthsOf(visit: Visit, minutes: number): number {
+  if (balance(visit, minutes).full) return 1;
+  return Math.min(0.9, Math.round((eatenOf(visit) / 2000) * 10) / 10); // done is when the day is full, not nearly
+}
+
+// The shares that can be said, and what the pot is filled to.
+const SHARES = [0, 1 / 6, 0.2, 0.25, 1 / 3, 0.4, 0.5, 0.6, 2 / 3, 0.75, 0.8, 0.9];
+const ABOUT = 50; // as far over the count as «about» goes
+/** How much of an ordinary day is in, as it is said and shown: never a bigger share than was eaten. */
 export function partOf(visit: Visit, minutes: number): number {
   if (balance(visit, minutes).full) return 1;
-  const eaten = ownLines(visit).reduce((n, l) => n + (l.kcal ?? (isEating(l) ? UNCOUNTED : 0)), 0);
-  return Math.min(0.9, Math.round((eaten / 2000) * 10) / 10); // done is when the day is full, not nearly
+  const eaten = eatenOf(visit);
+  return SHARES.findLast((share) => share * 2000 <= eaten + ABOUT)!;
 }
