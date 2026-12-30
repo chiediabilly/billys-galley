@@ -63,7 +63,7 @@ export function visitor(app: ReturnType<typeof createApp>) {
   return { id: () => cookie.split("=")[1] ?? "", send, raw, post, record, say: (text: string) => post("/api/talk", { text }), state: async () => (await send("/api/state")).body };
 }
 
-export type Asked = { check: { id: number; what: string; grams: number | null; kcal: number }[]; before: string[]; now: string };
+export type Asked = { check: { id: number; what: string; grams: number | null; kcal: number }[]; before: string[]; now: string; where?: string };
 export type Call = { url: string; path: string; headers: Headers; body: any };
 
 // A stand-in for both connectors: records each request, answers with what the test lines up.
@@ -76,8 +76,8 @@ export function gateway(opts: { chat?: string[]; seconds?: number; heard?: strin
     const body = init.body instanceof FormData ? Object.fromEntries(init.body) : JSON.parse(init.body);
     // The book (lib/book.ts) is its own call: not one of his, and with no stand-in book today's path counts.
     if (path.endsWith("/v1/messages") && body.system === BOOK) {
-      const [, check, before, now] = String(body.messages[0].content).match(/^CHECK: (.*)\nSAID BEFORE: (.*)\nNOW: (.*)$/)!;
-      const asked = { check: JSON.parse(check!), before: JSON.parse(before!), now: JSON.parse(now!) };
+      const [, check, before, now, where] = String(body.messages[0].content).match(/^CHECK: (.*)\nSAID BEFORE: (.*)\nNOW: (.*?)(?:\nWHERE: (.*))?$/)!;
+      const asked = { check: JSON.parse(check!), before: JSON.parse(before!), now: JSON.parse(now!), where };
       books.push({ ...asked, system: body.system });
       const out = (await opts.book?.(asked)) ?? {};
       if (out instanceof Response) return out;

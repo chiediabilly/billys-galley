@@ -5,6 +5,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openFoods } from "../lib/foods";
+import { SYSTEM } from "../lib/book";
 import { counted } from "../lib/billy";
 import { createApp } from "../server";
 import { gateway, visitor, FIGURES, NOON } from "./helpers";
@@ -416,4 +417,112 @@ test("fresh Italian cheeses have their own values", () => {
   expect(foods.find("stracchino")!.per100).toMatchObject({ kcal: 300, protein: 18, fat: 25 });
   expect(foods.find("crescenza")!.per100.protein).toBeGreaterThan(14);
   expect(foods.find("squacquerone")!.per100.protein).not.toBe(foods.find("cream cheese")!.per100.protein);
+});
+
+// Piece Z6: the wild ones left after the real brain's feed.
+describe("Z6: a new food is never a «set»", () => {
+  const cases: [string, [string, number], string, number][] = [
+    ["half a burrata", ["a burrata", 300], "half a burrata", 150],
+    ["100 grams of focaccia genovese", ["a focaccia", 800], "100 grams of focaccia genovese", 300],
+    ["a cup of gelato", ["a gelato cone", 250], "a cup of gelato", 200],
+    ["100 grams of caciotta cheese", ["50 g Philadelphia", 150], "100 grams of caciotta cheese", 350],
+  ];
+  test.each(cases)("%s", async (_, old, said, kcal) => {
+    const k = await seeded(old);
+    await k.say(said, chat(), { set: [{ id: 1, ...item(said, kcal) }] });
+    expect(await k.whats()).toEqual([`${old[0]} ${old[1]}`, `${said} ${kcal}`]);
+  });
+  test("«another» adds only what is more", async () => {
+    const k = await seeded(["a slice of pizza", 300]);
+    await k.say("another slice of pizza", chat(), { set: [{ id: 1, ...item("2 slices of pizza", 600) }] });
+    expect((await k.lines()).map((l) => l.kcal)).toEqual([300, 300]);
+  });
+  test.each(["no, 120 grams", "120 grams", "actually it was a burrata and a half", "era mezza", "the burrata had oil on it"])("«%s» still corrects", async (said) => {
+    const k = await seeded(["a burrata", 300]);
+    await k.say(said, chat(), { set: [{ id: 1, ...item("a burrata with oil", 350) }] });
+    expect(await k.whats()).toEqual(["a burrata with oil 350"]);
+  });
+});
+
+describe("Z6: figures that cannot be", () => {
+  test.each([6000, 2000, 300])("«make it ten»: %i for ten wings becomes the old ones times ten sixths", async (wild) => {
+    const k = await seeded(["6 chicken wings", 500]);
+    await k.say("make it ten", chat(), { set: [{ id: 1, ...item("10 chicken wings", wild) }] });
+    const [line] = await k.lines();
+    expect(line.what).toBe("10 chicken wings");
+    expect(line.kcal).toBeGreaterThanOrEqual(830);
+    expect(line.kcal).toBeLessThanOrEqual(860);
+    expect(line.counted).toContain("about 417 g");
+  });
+  test("more than three times the table's figure for a food it knows: not believed", async () => {
+    const k = kitchen();
+    await k.say("a burrata", chat(), { add: [item("a burrata", 2400, 500)] });
+    expect((await k.lines())[0].kcal).toBeLessThan(900);
+  });
+  test("over 2500 with nothing said to explain it: not believed", async () => {
+    const k = kitchen();
+    await k.say("that thing from the market", chat(), { add: [item("a market thing", 3000, 600)] });
+    expect(await k.lines()).toEqual([]);
+  });
+  test.each([["40 eggs", "40 eggs", 2850, 2000], ["2 kilos of watermelon", "2 kilos of watermelon", 600, 2000], ["the whole pandoro", "a whole pandoro", 2900, 750]])("%s is explained", async (said, what, kcal, grams) => {
+    const k = kitchen();
+    await k.say(said, chat(), { add: [item(what, kcal, grams)] });
+    expect((await k.lines()).length).toBe(1);
+    expect((await k.lines())[0].kcal).toBeGreaterThan(500);
+  });
+});
+
+test("Z6: where the table has no number, the book's is taken though its parts do not add up", async () => {
+  const k = kitchen();
+  await k.say("70 grams of bresaola with rocket and parmigiano", chat(), { add: [{ what: "bresaola with rocket and parmigiano", grams: 110, kcal: 250, protein: 5, carbs: 2, fat: 3 }] });
+  expect((await k.lines()).map((l) => l.kcal)).toEqual([250]);
+});
+
+describe("Z6: an empty book over food eaten", () => {
+  test.each(["chicken", "a charcuterie board, I ate about half"])("«%s»: today's lines are written", async (said) => {
+    const k = kitchen();
+    await k.say(said, eats([["chicken", "chicken", 1]]), {});
+    expect(await k.lines()).toHaveLength(1);
+  });
+  test.each(["is chicken good?", "no chicken for me", "I'm gonna have chicken later", "my dog ate the chicken", "she had chicken"])("«%s»: nothing", async (said) => {
+    const k = kitchen();
+    await k.say(said, eats([["chicken", "chicken", 1]]), {});
+    expect(await k.lines()).toEqual([]);
+  });
+});
+
+test("Z6: the book is told the rules for sides, shares, packs and the place", async () => {
+  for (const line of [/side or a drink/, /750 g/, /family pack/, /WHERE/, /300 g before baking/]) expect(SYSTEM).toMatch(line);
+  const k = kitchen();
+  await k.say("a pizza", chat(), {});
+  expect(k.g.books.at(-1)!.where).toBe("not Italy");
+  await k.v.send("/api/state", { headers: { "x-zone": "Europe/Rome" } });
+  await k.say("a pizza", chat(), {});
+  expect(k.g.books.at(-1)!.where).toBe("Italy");
+});
+
+describe("Z6: what they said", () => {
+  test("a line of trouble, or an emergency, never travels in a later request", async () => {
+    const k = kitchen();
+    await k.say("I'm starving myself on purpose");
+    await k.say("I can't breathe, my throat is closing");
+    await k.say("a pear", chat(), {});
+    expect(k.g.books.at(-1)!.before).toEqual([]);
+  });
+  test("Wipe takes it", async () => {
+    const k = kitchen();
+    await k.say("a kiwi", chat(), {});
+    const id = k.v.id();
+    await k.v.post("/api/reset", {});
+    // The old cookie, sent again, finds nothing kept.
+    await k.app.handle(new Request("http://billy.test/api/talk", { method: "POST", headers: { "content-type": "application/json", cookie: `billy=${id}` }, body: JSON.stringify({ text: "a fig" }) }));
+    expect(k.g.books.flatMap((b) => b.before)).not.toContain("a kiwi");
+  });
+  test("it does not outlive the day", async () => {
+    const k = kitchen();
+    await k.say("a kiwi", chat(), {});
+    k.clock.ms += 86400_000;
+    await k.say("a fig", chat(), {});
+    expect(k.g.books.at(-1)!.before).toEqual([]);
+  });
 });

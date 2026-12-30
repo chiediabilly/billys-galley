@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { mergeHow, openFoods, type How } from "./lib/foods";
-import { BOOK_MS, aloneKey, askBook, join as joinBook, saidByItself, type Book, type Joined } from "./lib/book";
+import { BOOK_MS, aloneKey, askBook, join as joinBook, plainlyAte, saidByItself, type Book, type Joined } from "./lib/book";
 import { asksIfGood, asksThere, atFridge, coldPlate, emptyFridge, givesUp, looksFood, mentioned, noAnswer, placeOf, plateCut, thingsSeen, wholePlate, withoutPlace, type Cut } from "./lib/fridge";
 import { Busy, openGateway } from "./lib/ai";
 import { balance } from "./lib/balance";
@@ -90,6 +90,8 @@ const whole = (words: string) => {
   if (words.length > HEARD) throw tooMuch();
   return words;
 };
+
+const ITALY = new Set(["Europe/Rome", "Europe/San_Marino", "Europe/Vatican"]);
 
 // A time zone Intl knows, or nothing.
 function knownZone(name: string | null): string {
@@ -619,7 +621,7 @@ export function createApp(options: Options = {}) {
     }
     const today = answer?.act === "eat" ? (plainPlate(what, foods) ?? answer.lines) : [];
     const book = await booked;
-    const lines = book?.add.length ? joinBook(book, today, what, [], foods).add.map(roundFood) : today;
+    const lines = (book?.add.length ? joinBook(book, today, what, [], foods)?.add.map(roundFood) : null) ?? today;
     // The keys are always there, so an old count never stays on a line that was counted again.
     const none = { kcal: null, protein: 0, carbs: 0, fat: 0, fiber: 0, how: undefined, counted: undefined };
     if (!lines.length || lines.some((l) => l.kcal === null)) return none;
@@ -1494,11 +1496,14 @@ export function createApp(options: Options = {}) {
   }
 
   // The last things each said, for the book. In memory only: never written down.
-  const past = new Map<string, string[]>();
+  // Today's only, and gone with a Wipe.
+  const past = new Map<string, { day: string; said: string[] }>();
   function saidBefore(id: string, heard: string): string[] {
-    const before = past.get(id) ?? [];
+    const { day } = local(load(id));
+    const kept = past.get(id);
+    const before = kept?.day === day ? kept.said : [];
     past.delete(id);
-    past.set(id, [...before, heard].slice(-3));
+    past.set(id, { day, said: [...before, heard].slice(-3) });
     if (past.size > 500) past.delete(past.keys().next().value!);
     return before;
   }
@@ -1577,9 +1582,10 @@ export function createApp(options: Options = {}) {
       heard = whole(out.text);
     }
     still(id);
-    const before3 = saidBefore(id, heard);
 
     if (urgent(heard, foods, load(id).profile)) return { heard, ...(await alarm(id)) };
+    // Kept for the book only once it is neither an emergency nor trouble.
+    const before3 = inTrouble(heard) ? [] : saidBefore(id, heard);
     if (USUAL.test(heard)) return usual(id, heard);
     if (load(id).judge?.beat === 1 && NOTHING.test(heard)) {
       const visit = load(id);
@@ -1633,6 +1639,7 @@ export function createApp(options: Options = {}) {
         check: earlier.lines.filter((l) => l.who === speaker || l.who === "you").slice(-30)
           .map((l) => ({ id: l.id, what: l.what, grams: Number(l.counted?.match(/about (\d+) g$/)?.[1]) || null, kcal: l.kcal })),
         before: before3, now: said,
+        where: ITALY.has(earlier.profile?.tz || earlier.zone) ? "Italy" : "not Italy",
       }, options.bookMs ?? BOOK_MS, foods) : Promise.resolve(null);
     let answer: Booked | null = trouble ? null : own ? napkins : cut ? { ...napkins } : cold ? { ...napkins, mood: cold.mood, say: cold.say }
       : asksAboutChest(heard) ? napkins
@@ -1657,11 +1664,16 @@ export function createApp(options: Options = {}) {
     // The book decides what is on the check; a dinner call, and a fix to somebody else's line, are his.
     const book = await booked;
     const theirs = answer?.act === "fix" && earlier.lines.some((l) => l.id === answer!.id && l.who !== speaker && l.who !== "you");
-    if (book && answer && answer !== napkins && answer.act !== "dinner" && !theirs) {
+    // An empty book over food plainly eaten: today's lines stand.
+    const missed = !!book && !book.add.length && !book.set.length && !book.remove.length
+      && answer?.act === "eat" && answer.id === null && answer.lines.length > 0 && plainlyAte(said);
+    if (book && answer && answer !== napkins && answer.act !== "dinner" && !theirs && !missed) {
       const others = people(earlier.profile).filter((n) => n !== speaker && n !== selfName(earlier));
-      const joined = joinBook(book, answer.lines, said, others, foods);
-      const act = joined.add.length ? "eat" : joined.set.length || joined.remove.length ? "fix" : "chat";
-      answer = { ...answer, act, lines: [], id: null, factor: null, book: { ...joined, was: answer.act } };
+      const joined = joinBook(book, answer.lines, said, others, foods, earlier.lines);
+      if (joined) {
+        const act = joined.add.length ? "eat" : joined.set.length || joined.remove.length ? "fix" : "chat";
+        answer = { ...answer, act, lines: [], id: null, factor: null, book: { ...joined, was: answer.act } };
+      }
     }
 
     // The model may not throw a whole plate away over one thing on it.
@@ -2033,9 +2045,13 @@ export function createApp(options: Options = {}) {
       const blank = { ...blankVisit(), zone: store.load(id)?.zone ?? "" };
       const { day } = local(blank);
       ticket.next = store.wipe(id);
+      past.delete(id);
       // Their seat on the guided path is theirs too.
       const seat = cookieOf(req, SEAT);
-      if (seat && store.load(seat)?.judge?.by === id) store.wipe(seat);
+      if (seat && store.load(seat)?.judge?.by === id) {
+        store.wipe(seat);
+        past.delete(seat);
+      }
       return stateOf(ticket.next, { ...blank, day, visited: day, first: day, days: 1 });
     }
     if (route === "POST /api/profile") {
