@@ -590,3 +590,12 @@ describe("Z8: the book's good lines are trusted", () => {
     expect(lines[0].kcal).not.toBe(150);
   });
 });
+
+test("parts that do not add up never let the table's cooked oats win over 90 g dry", async () => {
+  const k = kitchen();
+  await k.say("60 grams of oatmeal", eats([["60 grams of oatmeal", "oatmeal", 60, "g"]]), { add: [{ what: "oatmeal, 60 g dry", grams: 60, kcal: 230, protein: 8, carbs: 40, fat: 4 }] });
+  await k.say("wait the oatmeal was 90 grams", fix({ id: 1, lines: [{ who: "you", what: "oatmeal", food: "oatmeal", amount: 90, unit: "g" }] }),
+    { set: [{ id: 1, what: "oatmeal, 90 g dry", grams: 90, kcal: 340, protein: 5, carbs: 30, fat: 4 }] });
+  const [line] = await k.lines();
+  expect(line.kcal).toBe(350);
+});

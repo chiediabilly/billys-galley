@@ -194,6 +194,17 @@ function measureSaid(q: ReturnType<typeof quantity>, sentence: string) {
   return amount !== null && new RegExp(`(?<![\\d.])${amount}(?![\\d.])`).test(said);
 }
 
+// Parts that do not add up: today's figure stands when it is near the book's. When the two are far apart the book's
+// energy is the better guess («90 g of oats» is not 50), and its parts are brought in line with it.
+function settled<T extends Item>(item: T, today?: Food): T {
+  if (!item.loose || !today || today.kcal === null || Math.abs(today.kcal - item.kcal) <= 0.4 * item.kcal) return item;
+  const made = 4 * item.protein + 4 * item.carbs + 9 * item.fat;
+  if (made < item.kcal / 2 || made > item.kcal * 2) return item; // too far apart to believe either
+  const by = item.kcal / made;
+  const { loose, ...rest } = { ...item, protein: item.protein * by, carbs: item.carbs * by, fat: item.fat * by };
+  return rest as T;
+}
+
 // Food said and nothing against it: no denial, question, plan or somebody else's mouth.
 const DENIED = /\b(?:no|not|nah|never|nothing|none|skip\w*|non|niente)\b|n['’]t\b/i;
 const PLANNED = /\b(?:gonna|going to|will|might|may|want\w*|wanna|think(?:ing)? (?:of|about)|plan\w*|later|tomorrow|craving|wish|should|would|could|voglio|vorrei|domani|dopo)\b|['’]ll\b/i;
@@ -248,13 +259,15 @@ export function join(book: Book, today: Food[], sentence: string, others: string
     if (id !== undefined && old && corrects(sentence, old)) set.push({ ...m, who: whose(m), id });
     else add.push({ ...m, who: whose(m) });
   };
-  for (const { id, ...item } of sets) {
-    const m = matched(item);
+  for (const { id, ...raw } of sets) {
+    const m = matched(raw);
+    const item = settled(raw, m);
     if (item.loose || !believed(item, sentence, foods, italy)) fallBack(m, id);
     else set.push({ ...lineOf(item, m, whose(m), sentence, foods, italy), what: item.what, id }), stood++;
   }
-  for (const item of [...book.add, ...adds]) {
-    const m = matched(item);
+  for (const raw of [...book.add, ...adds]) {
+    const m = matched(raw);
+    const item = settled(raw, m);
     // Parts that do not add up stand only where today has no number.
     if (item.loose && m && m.kcal !== null) fallBack(m);
     else if (believed(item, sentence, foods, italy)) add.push(lineOf(item, m, whose(m), sentence, foods, italy)), stood++;

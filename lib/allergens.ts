@@ -45,7 +45,7 @@ const FAMILIES: Record<string, Family> = {
   },
   egg: { has: "lobster roll, shakshuka, caesar salad, chicken salad, coleslaw, tuna salad, insalata russa, arancino, fried rice, lumpia, pierogi, bibimbap, moussaka, schnitzel, chicken nugget, fried chicken, chicken fried steak, chicken tenders, chicken parm, meatloaf, salisbury steak, onion rings, mozzarella stick, lasagna, ravioli, tortellini, gelato, ice cream, big mac, whopper, club sandwich, blt, banh mi, breakfast burrito, fish sandwich, corn dog, veggie burger, empanada, naan, french toast, pad thai, panettone, colomba, torrone, cantucci, sfogliatella, cannoncino, chiacchiere, amaretti, zuppa inglese, trifle, cheesecake, pudding, pie, tart, churro, scone, danish, cinnamon roll, banana bread, cupcake, salad dressing, erbazzone",
     say: "egg, egss, uovo, uova, albumen",
-    in: "egg, mayo, mayonnaise, pancake, waffle, gnocchi, ramen, noodle, pasta, spaghetti, bun, omelet, omelette, frittata, carbonara, quiche, meatball, aioli, cake, cookie, muffin, brownie, donut, doughnut, croissant, brioche, crepe, tiramisu, meringue, custard, tagliatelle, tortelli, maionese, pandoro",
+    in: "egg, zabaione, zabaglione, eggnog, mayo, mayonnaise, pancake, waffle, gnocchi, ramen, noodle, pasta, spaghetti, bun, omelet, omelette, frittata, carbonara, quiche, meatball, aioli, cake, cookie, muffin, brownie, donut, doughnut, croissant, brioche, crepe, tiramisu, meringue, custard, tagliatelle, tortelli, maionese, pandoro",
     not: "rice noodle, rice cake, risotto alla milanese, pizza pie, fior di latte mozzarella", kind: "egg dish",
   },
   fish: { has: "pho, banh mi, pad thai, miso soup, salad dressing",
@@ -132,7 +132,7 @@ const FAMILIES: Record<string, Family> = {
   nightshade: { say: "nightshade, solanacee", in: "potato, pepper, eggplant", also: ["tomato"] },
   honey: { say: "honey, miele", in: "honey, granola" },
   gelatin: { say: "gelatin, gelatine, gelatina", in: "gelatin, gelatine, marshmallow, jello, gummy" },
-  alcohol: { say: "alcohol, alcool, alcol", in: "alcohol, wine, beer, liquor, tiramisu" },
+  alcohol: { say: "alcohol, alcool, alcol", in: "alcohol, wine, beer, liquor, tiramisu, zabaione, zabaglione" },
   caffeine: { say: "caffeine, caffeina", in: "coffee, espresso, chocolate, tea, cola" },
   spicy: { say: "spicy, piccante", in: "spicy, curry, chili, salsa, jalapeno, kimchi, buffalo, pepperoni" },
 
@@ -289,7 +289,9 @@ export function blocks(rule: string, allergy = false): Block[] {
 /** Whether these words of a plate or an ingredient run into the block. */
 export function holds(plate: string[], { find, not }: Block): boolean {
   let text = ` ${plate.join(" ")} `;
-  // «Not gluten free» is gluten, and an ice cream soda is not a cream soda: there the exception does not count.
-  for (const p of not) text = text.replaceAll(` ${p} `, (hit, at: number) => (/ (?:not|non|isn t|isnt|never|no|ice)$/.test(text.slice(0, at)) ? hit : " | "));
+  // A «not» anywhere before it and the exception does not count: «not gluten free», «isn't really gluten free».
+  // An ice cream soda is not a cream soda.
+  const denied = (before: string) => / (?:not|non|no|never|without|senza|[a-z]+n t|isnt|aint|wasnt)(?: |$)/.test(before) || / ice$/.test(before);
+  for (const p of not) text = text.replaceAll(` ${p} `, (hit, at: number) => (denied(text.slice(0, at)) ? hit : " | "));
   return find.some((p) => text.includes(` ${p} `));
 }
