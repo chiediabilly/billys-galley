@@ -115,6 +115,8 @@ function bird(what: string, how: How | undefined): How | null {
 
 // The figures for what the table knows; «?» for what it does not.
 export function counted(food: Pick<Food, "who" | "what" | "how">, foods: Foods): Food {
+  // Already counted by the counter: nothing here reads it again.
+  if (food.how?.figured) return { ...food, ...(foods.count(food.how) ?? { kcal: null, protein: 0, carbs: 0, fat: 0, counted: undefined }) };
   const how = bird(food.what, food.how) ?? (food.how && filled(food.what, manyMeant(food.what, composed(food.what, food.how, foods), foods), foods));
   // A palm, a fist: his own measures, weighed as he means them.
   const hand = how ? inHand(how.food, how.unit) : null;
@@ -535,7 +537,7 @@ const ONES = "one|two|three|four|five|six|seven|eight|nine";
 const TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety";
 const WEIGHT_WORD = "(?:grams?|g|ml|milliliters?|kilos?|kg|pounds?|lbs?|ounces?|oz)(?![a-z])";
 const SAID_NUMBER = new RegExp(`\\b(?:(a|${ONES})[\\s-]+hundred(?:\\s+and)?(?:[\\s-]+(${TENS}))?(?:[\\s-]+(${ONES}))?|(${TENS})(?:[\\s-]+(${ONES}))?)(?=\\s+${WEIGHT_WORD})`, "gi");
-function inFigures(said: string): string {
+export function inFigures(said: string): string {
   const one = (w = "") => (w.toLowerCase() === "a" ? 1 : ONES.split("|").indexOf(w.toLowerCase()) + 1);
   const ten = (w = "") => (w ? (TENS.split("|").indexOf(w.toLowerCase()) + 2) * 10 : 0);
   return said

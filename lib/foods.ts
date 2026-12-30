@@ -7,7 +7,9 @@ export const KINDS = ["pasta", "rice dish", "soup", "sandwich", "meat", "fish", 
 export type Kind = (typeof KINDS)[number];
 // `told`: the parts came from their own correction, so they beat the name of a set dish.
 // `with`: what was put in or on it, weighed in grams; `per`: once for each one of the main thing.
-export type How = { food: string; amount: number | null; unit: string | null; size: Size | null; parts?: How[]; kind?: Kind; told?: true; with?: How[]; per?: boolean };
+// The counter's figures for this reading (lib/counter.ts): for `per` of the amount, scaled from there.
+export type Figured = { grams: number; kcal: number; protein: number; carbs: number; fat: number };
+export type How = { figured?: Figured & { fiber: number; per: number }; food: string; amount: number | null; unit: string | null; size: Size | null; parts?: How[]; kind?: Kind; told?: true; with?: How[]; per?: boolean };
 export type Entry = {
   name: string; also?: string[];
   per100: { kcal: number; protein: number; carbs: number; fat: number; fiber?: number };
@@ -85,6 +87,8 @@ const GENERAL: Record<string, { kind: string; not?: string[]; only?: string[] }>
   cake: { kind: "sweet", only: ["pandoro", "panettone", "colomba", "tiramisu", "brownie", "cupcake"] },
   wine: { kind: "drink", only: ["red wine", "white wine"] },
 };
+
+export const GENERAL_WORDS: string[] = [...Object.keys(GENERAL), ...KINDS];
 
 export function openFoods(table: Entry[], house?: House) {
   const byName = new Map<string, Entry>(); // the first of a name wins: generic entries come first
@@ -262,13 +266,28 @@ export function openFoods(table: Entry[], house?: House) {
   }
 
   function count(how: How): Count | null {
+    if (how.figured) {
+      const { grams, per, ...sum } = how.figured;
+      const times = (how.amount ?? 1) / per;
+      if (!(grams * times <= MOST_GRAMS)) return null;
+      const unit = how.unit && !Object.hasOwn(WEIGHTS, unitOf(how.unit) ?? "") ? unitOf(how.unit) : null;
+      const measure = how.amount && unit ? `${fmt(how.amount)} ${plural(unit, how.amount)}` : how.amount && how.amount !== 1 && !how.unit ? fmt(how.amount) : "";
+      return {
+        kcal: sum.kcal * times, protein: sum.protein * times, carbs: sum.carbs * times, fat: sum.fat * times, fiber: sum.fiber * times,
+        counted: [measure, `about ${Math.round(grams * times)} g`].filter(Boolean).join(", "),
+      };
+    }
     // A set dish is counted as itself: the same words give the same number, whatever parts the model made of it.
     const set = !how.told && !!lookup(words(plain(how.food)))?.dish;
     // More than he can count is never cut down to what he can.
     if (!set && (how.parts?.length ?? 0) > MOST_PARTS) return null;
     let pieces = !set && how.parts?.length ? how.parts.map((p) => ({ name: p.food, got: one(p) })) : null;
     let times = 1;
-    if (pieces?.every((p) => p.got)) times = (how.amount ?? 1) * SIZES[how.size ?? "normal"];
+    // The count said on the dish and again on the thing counted («10 nuggets», «half a bagel») is one count.
+    const named = words(plain(how.food));
+    const held = how.amount !== null && how.amount !== 1 && !!how.parts?.some((p) => p.amount === how.amount
+      && (!p.unit || unitOf(p.unit) === "piece") && words(plain(p.food)).some((w) => named.includes(w)));
+    if (pieces?.every((p) => p.got)) times = (held ? 1 : how.amount ?? 1) * SIZES[how.size ?? "normal"];
     else pieces = null; // never the known half of a dish: the dish itself, or nothing
     const list = pieces ? pieces.map((p) => ({ name: p.name, ...p.got! })) : [];
     if (!pieces) {
@@ -341,11 +360,18 @@ export function readHow(o: any, what: string, deep = true): How {
 // A correction changes what it names and keeps the rest.
 export function mergeHow(old: How | undefined, next: How): How {
   if (!old) return next;
+  const { figured, ...before } = old;
+  old = before;
   const other = !!next.food && key(words(plain(next.food))) !== key(words(plain(old.food)));
   const parts = next.parts ?? (other ? undefined : old.parts);
   const kind = next.kind ?? old.kind;
   const told = next.parts ? true : parts ? old.told : undefined;
   const added = next.with ?? (other || next.parts ? undefined : old.with);
+  // The counter's figure is for that food in that measure: how many of it may change.
+  const measure = (u: string | null) => (unitOf(u) === "piece" || unitOf(u) === "serving" ? null : unitOf(u));
+  const stays = !other && !next.parts && !next.with && (!next.size || next.size === "normal" || next.size === old.size)
+    && (!next.unit || measure(next.unit) === measure(old.unit));
+  if (figured && stays) return { ...old, amount: next.amount ?? old.amount, figured };
   return {
     food: next.food || old.food, amount: next.amount ?? old.amount, unit: next.unit ?? old.unit, size: next.size ?? old.size,
     ...(parts ? { parts } : {}), ...(kind ? { kind } : {}), ...(told ? { told } : {}), ...(added ? { with: added } : {}),
