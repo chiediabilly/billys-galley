@@ -11,6 +11,7 @@ export const SYSTEM = `You keep one person's food check for today. You get the c
 - Only food or drink this person really ate or drank. Not plans, wishes, skipped meals, questions, talk, tobacco, or what others or animals ate. Food shared with someone: only this person's share.
 - Every food in the sentence, however long the story is. One dish is one entry, with its sauce, bread and toppings in it; separate foods are separate entries. In one sentence only the final version counts after "no wait", "sorry", "I mean".
 - A food that is not on the check is an "add", also when it comes with "half", "another" or "also". Use "set" only when they correct something already written; then give the complete new entry with new numbers. "that", "it", "another one", "same again" mean the last food talked about. "the rest" is what was left of it.
+- Every entry you return, a corrected one too, has all its numbers: grams, kcal, protein, carbs and fat.
 - Never touch an entry they did not mean. Nothing to change: empty lists.
 - Numbers: the energy of exactly the amount said; no amount means a normal adult portion as it is really served; known brands by their published figure; "a third of a lasagna for four" is a third of the whole lasagna. Italians give pasta and rice in dry grams. kcal must fit the macros. Water, black coffee, tea and zero drinks are 0.
 - A side or a drink (fries, a salad, a beer) is its own entry.
@@ -26,7 +27,7 @@ const MOST_KCAL = 6000;
 const MOST_GRAMS = 5000;
 
 // `loose`: the parts do not add up to the energy, so it stands only where the table has no number.
-export type Item = { what: string; grams: number; kcal: number; protein: number; carbs: number; fat: number; loose?: true };
+export type Item = { what: string; grams: number; kcal: number; protein: number; carbs: number; fat: number; loose?: true; bare?: true };
 // `bad`: lines of the book whose figures cannot be; each falls back on its own.
 export type Book = { add: Item[]; set: (Item & { id: number })[]; remove: number[]; bad?: { what: string; id?: number }[] };
 export type Asked = { check: { id: number; what: string; grams: number | null; kcal: number | null }[]; before: string[]; now: string; where?: string };
@@ -37,6 +38,9 @@ const BOOZE = /\b(?:wine|beer|lager|ale|prosecco|champagne|spumante|spritz|apero
 // Numbers only, and only ones food can have.
 function sound(o: any, foods: Foods): Item | null {
   const what = typeof o?.what === "string" ? o.what.replace(/\s+/g, " ").trim().slice(0, 60) : "";
+  // A correction often comes back with the weight and the energy only: the parts are an ordinary plate's until the line it corrects lends its own.
+  const bare = [o?.protein, o?.carbs, o?.fat].every((n) => n === undefined || n === null) && typeof o?.kcal === "number";
+  if (bare) o = { ...o, protein: (o.kcal * 0.15) / 4, carbs: (o.kcal * 0.5) / 4, fat: (o.kcal * 0.35) / 9 };
   const all = [o?.grams, o?.kcal, o?.protein, o?.carbs, o?.fat];
   if (!what || !all.every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0)) return null;
   const { kcal, protein, carbs, fat } = o as Item;
@@ -49,7 +53,7 @@ function sound(o: any, foods: Foods): Item | null {
   if (kcal === 0 && !NOTHING_IN_IT.test(what) && !((foods.whole(quantity(what).rest)?.per100.kcal ?? 99) < 15)) return null;
   const made = 4 * protein + 4 * carbs + 9 * fat;
   const loose = over || (kcal >= 50 && (made > kcal * 1.25 || (made < kcal * 0.75 && !BOOZE.test(what))));
-  return { what, grams, kcal, protein, carbs, fat, ...(loose ? { loose } : {}) };
+  return { what, grams, kcal, protein, carbs, fat, ...(loose ? { loose } : {}), ...(bare ? { bare } : {}) };
 }
 
 // Null when it is not a book, or no line in it can stand.
@@ -122,7 +126,7 @@ function lineOf(item: Item, match: Food | undefined, who: string, sentence: stri
   const q = quantity(item.what);
   const amount = q.amount ?? 1;
   const fiber = match?.fiber && match.kcal ? Math.min((match.fiber * item.kcal) / match.kcal, item.carbs) : 0;
-  const { what, loose, ...figures } = item;
+  const { what, loose, bare, ...figures } = item;
   const { parts, with: added, kind } = match?.how ?? {};
   const how: How = {
     food: match?.how?.food || what, amount, unit: q.unit, size: null,
@@ -235,7 +239,9 @@ export function join(book: Book, today: Food[], sentence: string, others: string
   for (const { id, ...item } of book.set) {
     const old = check.find((l) => l.id === id);
     if (!old || corrects(sentence, old)) {
-      sets.push({ ...(old ? inStep(item, old, sentence) : item), id });
+      const lent = item.bare && old?.kcal && food(old.what) === food(item.what) && old.protein !== undefined
+        ? { ...item, protein: (old.protein * item.kcal) / old.kcal, carbs: ((old.carbs ?? 0) * item.kcal) / old.kcal, fat: ((old.fat ?? 0) * item.kcal) / old.kcal } : item;
+      sets.push({ ...(old ? inStep(lent, old, sentence) : lent), id });
       continue;
     }
     // A new food is never a «set»: the old line stays, and this one is written beside it.
