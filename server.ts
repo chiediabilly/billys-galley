@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { mergeHow, openFoods, type How } from "./lib/foods";
-import { COUNTER_MS, ask, figured, needsCounter, reading, type Kept } from "./lib/counter";
+import { BOOK_MS, aloneKey, askBook, join as joinBook, saidByItself, type Book, type Joined } from "./lib/book";
 import { asksIfGood, asksThere, atFridge, coldPlate, emptyFridge, givesUp, looksFood, mentioned, noAnswer, placeOf, plateCut, thingsSeen, wholePlate, withoutPlace, type Cut } from "./lib/fridge";
 import { Busy, openGateway } from "./lib/ai";
 import { balance } from "./lib/balance";
@@ -35,7 +35,7 @@ type Options = {
   now?: () => number;
   fetch?: typeof fetch;
   push?: typeof fetch; // the wire to the phones' push services
-  counterMs?: number; // how long his words may wait for the counter
+  bookMs?: number; // how long his words may wait for the book
 };
 
 const PUBLIC = resolve(import.meta.dir, "public");
@@ -604,38 +604,12 @@ export function createApp(options: Options = {}) {
     return { ...answer, lines };
   }
 
-  // The new food of a turn, counted by the counter where the table would only be guessing (lib/counter.ts).
-  // The same words by the same person are not asked twice.
-  async function recount(id: string, lines: Answer["lines"], sentence: string, thinks: boolean): Promise<Answer["lines"]> {
-    if (!gateway?.chat || !thinks) return lines;
-    still(id); // nothing is counted for somebody who has wiped
-    const out = [...lines];
-    const open: { at: number; key: string | null }[] = [];
-    for (const [at, line] of lines.entries()) {
-      if (!needsCounter(line, sentence, foods)) continue;
-      // With more in the sentence than the foods' names, the sentence may change the amount: it is part of the key.
-      const named = new Set(lines.flatMap((l) => tokens(l.what)));
-      const more = tokens(sentence).some((w) => !named.has(w));
-      const text = [line.what, more ? sentence : ""].map((s) => s.toLowerCase().replace(/[^\p{L}\p{N}.]+/gu, " ").trim()).join("|");
-      const key = vague(line.what) ? null : new Bun.CryptoHasher("sha256").update(`counted|${text}`).digest("hex");
-      const kept = key ? store.reading(id, key) : null;
-      if (kept) out[at] = figured(line, JSON.parse(kept) as Kept, foods);
-      else open.push({ at, key });
-    }
-    if (!open.length || !caps.think(id, now())) return out;
-    const got = await ask(gateway.chat, open.map((o) => lines[o.at]!), sentence, options.counterMs ?? COUNTER_MS);
-    for (const [i, { at, key }] of open.entries()) {
-      if (!got[i]) continue;
-      const kept = reading(lines[at]!, got[i]!);
-      out[at] = figured(lines[at]!, kept, foods);
-      if (key) store.keepReading(id, key, JSON.stringify(kept), now());
-    }
-    return out;
-  }
-
   // The figure for food named in their own words: the brain reads it, the table counts it; «?» when either cannot.
   type Figure = { kcal: number | null; protein: number; carbs: number; fat: number; fiber?: number; how?: How; counted?: string };
-  async function figure(id: string, what: string, visit: Visit, thinks: boolean): Promise<Figure> {
+  // With `ask`, the book counts beside him: new words on a line's sheet are new food.
+  async function figure(what: string, visit: Visit, thinks: boolean, ask: string | null = null): Promise<Figure> {
+    const booked = ask && thinks && gateway?.chat && caps.think(ask, now())
+      ? askBook(gateway.chat, { check: [], before: [], now: what }, options.bookMs ?? BOOK_MS, foods) : null;
     const clean = { ...visit, lines: [], dinner: null, said: [], off: 0 };
     let answer: Answer | null = null;
     try {
@@ -643,7 +617,9 @@ export function createApp(options: Options = {}) {
     } catch (error) {
       console.error(error);
     }
-    const lines = answer?.act === "eat" ? await recount(id, plainPlate(what, foods) ?? answer.lines, what, thinks) : [];
+    const today = answer?.act === "eat" ? (plainPlate(what, foods) ?? answer.lines) : [];
+    const book = await booked;
+    const lines = book?.add.length ? joinBook(book, today, what, [], foods).add.map(roundFood) : today;
     // The keys are always there, so an old count never stays on a line that was counted again.
     const none = { kcal: null, protein: 0, carbs: 0, fat: 0, fiber: 0, how: undefined, counted: undefined };
     if (!lines.length || lines.some((l) => l.kcal === null)) return none;
@@ -651,9 +627,9 @@ export function createApp(options: Options = {}) {
       { kcal: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 });
     const how: How | undefined = lines.length === 1 ? lines[0]!.how
       : { food: what, amount: null, unit: null, size: null, parts: lines.flatMap((l) => l.how?.parts ?? (l.how ? [l.how] : [])) };
-    // Several lines made one: the counter's figures are kept as the sum, or a later half would forget them.
+    // Several lines made one: the book's figures are kept as their sum, or a later half would forget them.
     if (how && lines.length > 1 && lines.some((l) => l.how?.figured)) {
-      const grams = lines.reduce((n, l) => n + (l.how?.figured ? l.how.figured.grams * ((l.how.amount ?? 1) / l.how.figured.per) : Number(l.counted?.match(/about (\d+) g$/)?.[1] ?? 0)), 0);
+      const grams = lines.reduce((n, l) => n + Number(l.counted?.match(/about (\d+) g$/)?.[1] ?? 0), 0);
       how.figured = { ...sum, grams, per: 1 };
     }
     const { who: _, what: __, ...rounded } = roundFood({ who: "", what: "", ...sum, how, counted: lines.map((l) => l.counted).join("; ") });
@@ -702,7 +678,7 @@ export function createApp(options: Options = {}) {
   type Turn = { say: string; mood: Mood; amounts?: string; line?: Omit<Line, "id" | "at" | "was" | "who">; waiting: boolean; fed?: boolean };
   // One plate of what is there: how much of each, and the count of just that.
   const NEAR = /^(?:jar|can|tin|bottle|tub|pot|box|pack|packet|bag|carton|loaf|bowl|plate|piece|bit|bite|cup|mug|glass|handful|serving|portion|chunk|hunk|slab|scoop|spoonful|spoon)$/;
-  async function plated(id: string, things: string[], visit: Visit, who: string, thinks: boolean): Promise<{ amounts: (width: number) => string; number: Figure }> {
+  async function plated(things: string[], visit: Visit, who: string, thinks: boolean): Promise<{ amounts: (width: number) => string; number: Figure }> {
     const minutes = minutesNow(visit);
     const share = [1, 1, 1, 0.85, 0.7][things.length] ?? 0.7;
     const times = share * (isKid(visit, who) ? 0.6 : who === selfName(visit) ? appetite(visit, minutes) : 1);
@@ -720,7 +696,7 @@ export function createApp(options: Options = {}) {
     const amounts = (width: number) => capital(listed([...all.filter((a) => a.counted), ...all.filter((a) => !a.counted)].map((a) => a.short(width))));
     const how: How = { food: things.join(", "), amount: null, unit: null, size: null, parts: all.map((a) => ({ food: a.food, amount: a.grams, unit: "g", size: null })) };
     const got = all.every((a) => foods.whole(a.food)) ? foods.count(how) : null;
-    if (!got) return { amounts, number: await figure(id, things.join(", "), visit, thinks) };
+    if (!got) return { amounts, number: await figure(things.join(", "), visit, thinks) };
     const { who: _, what: __, ...number } = roundFood({ who: "", what: "", ...got, how });
     return { amounts, number };
   }
@@ -731,7 +707,7 @@ export function createApp(options: Options = {}) {
     return labelled(`${LINES.fedFridge} ${light ? `Then ${measured(light, visit, minutesNow(visit))}.` : LINES.holler}`, visit.profile);
   }
   const fedLine = (visit: Visit) => (!visit.judge && covered(visit, minutesNow(visit)) ? fedAtFridge(visit) : null);
-  async function fridge(id: string, heard: string, visit: Visit, thinks: boolean, who = selfName(visit)): Promise<Turn | null> {
+  async function fridge(heard: string, visit: Visit, thinks: boolean, who = selfName(visit)): Promise<Turn | null> {
     const arrived = atFridge(heard);
     if (!arrived && !visit.fridge) return null;
     const seen = arrived ? arrived.seen : heard;
@@ -754,7 +730,7 @@ export function createApp(options: Options = {}) {
     const left = out.length ? ` Left off: ${out.map((t) => excerpt(t, visit.profile)).join(", ")}.` : "";
     if (!on.length) return { say: `Nothin' there goes on a plate at this table.${left} Name me somethin' else.`, mood: "worried", waiting: true };
     const what = on.join(", ");
-    const { amounts, number } = await plated(id, on, visit, who, thinks);
+    const { amounts, number } = await plated(on, visit, who, thinks);
     // What was left off goes first: a long line is cut from its end. No amount is, so the rest gives way.
     const few = out.length ? ` Left off: ${excerpt(out[0]!, visit.profile, 20)}${out.length > 1 ? " and more" : ""}.` : "";
     const plate = amounts(24);
@@ -766,19 +742,19 @@ export function createApp(options: Options = {}) {
   // Things taken off a plate: the line is made again from what is left, and he says what the check shows.
   type Remade = Cut & { number: Awaited<ReturnType<typeof figure>> };
   // The plate as he measured it, without what went; a plate he did not measure is counted again.
-  async function countLeft(id: string, cut: Cut, visit: Visit, thinks: boolean): Promise<Figure> {
+  async function countLeft(cut: Cut, visit: Visit, thinks: boolean): Promise<Figure> {
     const line = visit.lines.find((l) => l.id === cut.id);
     const items = [...cut.gone, ...cut.left];
     const parts = line?.how?.parts ?? [];
     const kept = parts.filter((p) => cut.left.some((t) => (quantity(t).rest || t) === p.food));
     const how: How = { food: cut.left.join(", "), amount: line?.how?.amount ?? null, unit: null, size: null, parts: kept };
     const got = parts.length === items.length && kept.length === cut.left.length ? foods.count(how) : null;
-    if (!got) return figure(id, cut.left.join(", "), visit, thinks);
+    if (!got) return figure(cut.left.join(", "), visit, thinks);
     const { who: _, what: __, ...number } = roundFood({ who: "", what: "", ...got, how });
     return number;
   }
-  const remake = async (id: string, cut: Cut, visit: Visit, thinks: boolean): Promise<Remade> =>
-    ({ ...cut, number: cut.left.length ? await countLeft(id, cut, visit, thinks) : { kcal: null, protein: 0, carbs: 0, fat: 0, fiber: 0 } });
+  const remake = async (cut: Cut, visit: Visit, thinks: boolean): Promise<Remade> =>
+    ({ ...cut, number: cut.left.length ? await countLeft(cut, visit, thinks) : { kcal: null, protein: 0, carbs: 0, fat: 0, fiber: 0 } });
 
   function takeOff(visit: Visit, cut: Remade): string {
     const line = visit.lines.find((l) => l.id === cut.id);
@@ -982,7 +958,20 @@ export function createApp(options: Options = {}) {
   }
 
   // ---- what an answer does to the check ----
-  function apply(visit: Visit, answer: Answer, heard: string, low: boolean, seat: string | null = null): { say: string; mood: Mood } {
+  // His words match what the check did: no question or denial over a change, no claim over none.
+  const CLAIMS = /\b(?:fixed|got it|wrote|written|writin['’]?|on the check|penciled|scratched|crossed|struck|changed|updated|noted|logged|added|copied)\b/i;
+  const DENIES = /\?|\bain['’]?t no\b|\bnothin['’g]? (?:to )?chang|\bnot on (?:this|the|your) check\b|\bwrote nothin/i;
+  function squared(say: string, visit: Visit, heard: string, was: Answer["act"], done: { added: boolean; fixed: boolean }): string {
+    if (done.added || done.fixed) {
+      const wrong = DENIES.test(say) || (!done.fixed && /\bfixed\b/i.test(say));
+      return wrong ? (done.added ? LINES.gotIt : LINES.fixed) : say;
+    }
+    if (/\byesterday\b/i.test(heard) && !yesterdayOf(visit).length) return LINES.noYesterday;
+    return was === "eat" || was === "fix" || CLAIMS.test(say) ? pick(VARIANTS.chat, visit) : say;
+  }
+
+  type Booked = Answer & { book?: Joined & { was: Answer["act"] } };
+  function apply(visit: Visit, answer: Booked, heard: string, low: boolean, seat: string | null = null): { say: string; mood: Mood } {
     const at = clockOf(visit);
     // The customer is always «you», whatever the model calls them; anybody else keeps their name.
     const self = visit.profile?.name || "you";
@@ -1008,8 +997,31 @@ export function createApp(options: Options = {}) {
     if (answer.act === "eat" || answer.act === "fix") say = dropQuiz(say) || LINES.gotIt;
     if (answer.act === "eat") say = rightMeal(say, heard, minutesNow(visit));
 
+    const book = answer.book;
+    if (book) {
+      let fixed = false, added = false;
+      for (const id of book.remove) {
+        const at = visit.lines.findIndex((l) => l.id === id);
+        if (at >= 0) { visit.lines.splice(at, 1); fixed = true; }
+      }
+      for (const { id, ...food } of book.set) {
+        const line = visit.lines.find((l) => l.id === id);
+        const { what, who, ...figures } = clean(food);
+        if (!line || !what) continue;
+        rewrite(line, what);
+        Object.assign(line, figures, { was: line.kcal }, people(visit.profile).includes(who) && who !== self ? { who } : {});
+        fixed = true;
+      }
+      for (const food of book.add) {
+        const next = clean(food);
+        if (!next.what) continue;
+        visit.lines.push({ id: visit.nextId++, at, was: null, ...next, ...(table ? { table } : {}) });
+        added = true;
+      }
+      say = squared(say, visit, heard, book.was, { added, fixed });
+    }
     // A correction first, so "the last line" means the one already there.
-    if (answer.act === "fix" || (answer.act === "eat" && answer.id !== null && answer.factor !== null)) {
+    else if (answer.act === "fix" || (answer.act === "eat" && answer.id !== null && answer.factor !== null)) {
       const line: Line | undefined = answer.id !== null ? visit.lines.find((l) => l.id === answer.id)
         : visit.lines.findLast((l) => !seat || l.who === seat) ?? visit.lines.at(-1);
       const f = answer.factor;
@@ -1030,7 +1042,7 @@ export function createApp(options: Options = {}) {
       else if (line.kcal === null) say = LINES.stillNoNumber;
       else scale(line, f);
     }
-    if (answer.act === "eat") {
+    if (answer.act === "eat" && !book) {
       for (const food of answer.lines) {
         const next = clean(food);
         if (!next.what) continue; // where they are is not a food
@@ -1287,7 +1299,7 @@ export function createApp(options: Options = {}) {
     }
     const what = onlyPortion(text) ? `${line.what}, ${text}` : withoutPlace(text) || line.what;
     const paid = caps.take(id, now());
-    const number = await figure(id, what, visit, caps.think(id, now()));
+    const number = await figure(what, visit, caps.think(id, now()), id);
     // Loaded again after the waiting.
     still(id);
     visit = load(id);
@@ -1311,10 +1323,7 @@ export function createApp(options: Options = {}) {
     if (times === 1) return rough;
     const { who: _, what: __, ...figured } = roundFood({ who: "", what: "", kcal: rough.kcal === null ? null : rough.kcal * times,
       protein: rough.protein * times, carbs: rough.carbs * times, fat: rough.fat * times, ...(rough.fiber === undefined ? {} : { fiber: rough.fiber * times }) });
-    const own = (rough as { how?: How }).how;
-    if (!own?.figured) return { ...rough, ...figured };
-    const how = { ...own, amount: (own.amount ?? 1) * times };
-    return { ...rough, ...figured, how, counted: foods.count(how)?.counted };
+    return { ...rough, ...figured };
   };
   function ownPlate(recipe: NonNullable<ReturnType<typeof recipeNamed>>) {
     const { kcal, protein, carbs, fat, fiber } = figures(recipe);
@@ -1351,7 +1360,7 @@ export function createApp(options: Options = {}) {
     if (!rough) {
       paid = caps.take(id, now());
       const thinks = caps.think(id, now());
-      rough = await figure(id, plate, visit, thinks);
+      rough = await figure(plate, visit, thinks);
       still(id);
       visit = load(id);
       const late = stopped();
@@ -1392,7 +1401,7 @@ export function createApp(options: Options = {}) {
     let rough = own ? ownPlate(own) : ticket.rough;
     const paid = caps.take(id, now());
     if (!rough) {
-      rough = await figure(id, plate, visit, caps.think(id, now()));
+      rough = await figure(plate, visit, caps.think(id, now()));
       still(id);
       visit = load(id);
       if (visit.dinner?.plate !== plate) return null;
@@ -1400,13 +1409,7 @@ export function createApp(options: Options = {}) {
     const tag = `tonight:${plate}`;
     const before = new Set(visit.lines.map((l) => l.id));
     const extra = said.rest ? cannedAnswer(said.rest, visit, foods) : null;
-    let others = extra?.act === "eat" ? extra.lines.filter((l) => l.kcal !== null) : [];
-    if (others.length && gateway?.chat) {
-      others = await recount(id, others, heard, true);
-      still(id);
-      visit = load(id);
-      if (visit.dinner?.plate !== plate) return null;
-    }
+    const others = extra?.act === "eat" ? extra.lines.filter((l) => l.kcal !== null) : [];
     // Named again well after it was said: a second plate. «It», a second breath or a tap already made is the same one.
     const last = visit.lines.findLast((l) => l.copyOf === tag && l.who === who);
     const named = words(heard).includes(words(plate).at(-1)!);
@@ -1490,6 +1493,16 @@ export function createApp(options: Options = {}) {
     store.save(id, visit);
   }
 
+  // The last things each said, for the book. In memory only: never written down.
+  const past = new Map<string, string[]>();
+  function saidBefore(id: string, heard: string): string[] {
+    const before = past.get(id) ?? [];
+    past.delete(id);
+    past.set(id, [...before, heard].slice(-3));
+    if (past.size > 500) past.delete(past.keys().next().value!);
+    return before;
+  }
+
   // One recording at a time each: the next waits its turn, and nothing is bought for it.
   const hearing = new Set<string>();
   async function talk(req: Request, id: string) {
@@ -1564,6 +1577,7 @@ export function createApp(options: Options = {}) {
       heard = whole(out.text);
     }
     still(id);
+    const before3 = saidBefore(id, heard);
 
     if (urgent(heard, foods, load(id).profile)) return { heard, ...(await alarm(id)) };
     if (USUAL.test(heard)) return usual(id, heard);
@@ -1603,13 +1617,24 @@ export function createApp(options: Options = {}) {
     const own = trouble ? null : ownWord(heard, earlier, who);
     const napkins: Answer = { act: "chat", lines: [], factor: null, id: null, plate: null, mood: "suspicious", say: LINES.chest };
     const asked = trouble || own ? null : plateCut(heard, earlier.lines, seat);
-    let cut = asked ? await remake(id, asked, earlier, thinks) : null;
+    let cut = asked ? await remake(asked, earlier, thinks) : null;
     let unsure = false;
-    const cold = trouble || own || cut ? null : await fridge(id, heard, earlier, thinks, who);
+    const cold = trouble || own || cut ? null : await fridge(heard, earlier, thinks, who);
     // At the open fridge only food is written: a question or a remark is answered and that is all.
     const there = atFridge(heard)?.seen ?? (earlier.fridge ? heard : "");
     const asksHere = !!there && !trouble && !own && !cut && !cold && asksThere(there);
-    let answer: Answer | null = trouble ? null : own ? napkins : cut ? { ...napkins } : cold ? { ...napkins, mood: cold.mood, say: cold.say }
+    // The book is asked at the same moment as he is, about their own lines. Never on a written path.
+    const speaker = seat ?? selfName(earlier);
+    const booking = thinks && !!gateway?.chat && !own && !cut && !cold && !there && !earlier.judge && !asksAboutChest(heard);
+    const key = booking ? aloneKey(said) : null;
+    const known = key ? store.reading(id, key) : null;
+    const booked: Promise<Book | null> = known ? Promise.resolve({ add: [JSON.parse(known)], set: [], remove: [] })
+      : booking && caps.think(id, now()) ? askBook(gateway!.chat!, {
+        check: earlier.lines.filter((l) => l.who === speaker || l.who === "you").slice(-30)
+          .map((l) => ({ id: l.id, what: l.what, grams: Number(l.counted?.match(/about (\d+) g$/)?.[1]) || null, kcal: l.kcal })),
+        before: before3, now: said,
+      }, options.bookMs ?? BOOK_MS, foods) : Promise.resolve(null);
+    let answer: Booked | null = trouble ? null : own ? napkins : cut ? { ...napkins } : cold ? { ...napkins, mood: cold.mood, say: cold.say }
       : asksAboutChest(heard) ? napkins
       : thinks ? await think(said, earlier, fact, low, placeOf(heard), seat, low ? null : biteAfter(said, earlier, who)) : cannedAnswer(said, earlier, foods);
 
@@ -1628,21 +1653,27 @@ export function createApp(options: Options = {}) {
         say: heardIt || (fits && answer!.act === "chat") ? answer!.say : `${capital(wanted)}. Fine.` };
     }
 
+    const read = answer?.act === "eat" ? answer.lines : [];
+    // The book decides what is on the check; a dinner call, and a fix to somebody else's line, are his.
+    const book = await booked;
+    const theirs = answer?.act === "fix" && earlier.lines.some((l) => l.id === answer!.id && l.who !== speaker && l.who !== "you");
+    if (book && answer && answer !== napkins && answer.act !== "dinner" && !theirs) {
+      const others = people(earlier.profile).filter((n) => n !== speaker && n !== selfName(earlier));
+      const joined = joinBook(book, answer.lines, said, others, foods);
+      const act = joined.add.length ? "eat" : joined.set.length || joined.remove.length ? "fix" : "chat";
+      answer = { ...answer, act, lines: [], id: null, factor: null, book: { ...joined, was: answer.act } };
+    }
+
     // The model may not throw a whole plate away over one thing on it.
     if (!cut && answer && answer.factor === 0 && (answer.act === "fix" || (answer.act === "eat" && answer.id !== null)) && !wholePlate(heard)) {
       const target = answer.id !== null ? earlier.lines.find((l) => l.id === answer!.id)
         : earlier.lines.findLast((l) => !seat || l.who === seat) ?? earlier.lines.at(-1);
       const named = target ? mentioned(heard, target) : null;
       if (named && named.left.length) {
-        if (named.gone.length) cut = await remake(id, named, earlier, thinks);
+        if (named.gone.length) cut = await remake(named, earlier, thinks);
         else unsure = true;
         answer = { ...answer, id: null, factor: null };
       }
-    }
-
-    // The new food is counted last, when it is settled what is new. The written answers of the tour never get here.
-    if (answer && answer.act === "eat" && answer.lines.length && answer !== napkins && !cold && !cut) {
-      answer = { ...answer, lines: await recount(id, answer.lines, said, thinks) };
     }
 
     // Loaded again after the waiting, so a turn that finished meanwhile is kept.
@@ -1685,8 +1716,9 @@ export function createApp(options: Options = {}) {
     // A goal said along with food: acknowledged first.
     if (spoke && !own) result = { ...result, say: `${isKid(visit, who) ? LINES.kidGoal : goalAck[spoke.goal]} ${result.say}` };
     // What they ate that is on the allergy list is written, and said at once.
-    const wrote = visit.lines.filter((l) => !before.has(l.id) || (answer?.act === "fix" && l.rev !== earlier.lines.find((o) => o.id === l.id)?.rev));
-    const note = trouble || cold ? null : onYourList(wrote, visit.profile);
+    const wrote = visit.lines.filter((l) => !before.has(l.id) || ((answer?.act === "fix" || !!answer?.book) && l.rev !== earlier.lines.find((o) => o.id === l.id)?.rev));
+    // The book's name may be shorter than theirs: what his own call read is checked against the list too.
+    const note = trouble || cold ? null : onYourList(answer?.book && wrote.length ? [...wrote, ...read] : wrote, visit.profile);
     const moved = slow && !note && !cut && !unsure && !cold?.line && (answer?.act === "eat" || answer?.act === "chat" || !!cold)
       ? move(visit, heard, who, visit.lines.filter((l) => !before.has(l.id)), !!cold?.waiting && !cold.fed, result.say) : null;
     if (moved) result = { ...result, say: moved };
@@ -1711,7 +1743,8 @@ export function createApp(options: Options = {}) {
     }
     if (front && stamped) result = { ...result, say: hourOnce(result.say, front, minutesNow(visit)) };
     // Something new on the check: an undo from before it would take that away too.
-    if (JSON.stringify(visit.lines) !== had) visit.undo = null;
+    // A turn the book wrote can be taken back whole.
+    if (JSON.stringify(visit.lines) !== had) visit.undo = answer?.book ? JSON.parse(had) : null;
     moveOn(visit);
     // On the path, something written moves it along; until then the fridge stays open.
     const beat = visit.judge?.beat;
@@ -1728,6 +1761,9 @@ export function createApp(options: Options = {}) {
     const shown = trouble ? LINES.starving : line.shown;
     remember(visit, shown, stamped && !fixed);
     store.save(id, visit);
+    // A food said by itself is kept as it was counted. A correction teaches nothing.
+    if (key && !known && book && book.add.length === 1 && !book.set.length && !book.remove.length && saidByItself(said, book.add[0]!))
+      store.keepReading(id, key, JSON.stringify(book.add[0]), now());
     // Anything the brain wrote is theirs alone, and so is anything not word for word in the code.
     // The fridge's words are the code's own, never the brain's.
     const written = thinks && (!!cut || (answer !== null && answer !== napkins && !cold));

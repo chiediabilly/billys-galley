@@ -17,7 +17,7 @@ export const ALLERGY_LINE = "He can get it wrong. Read the label, every time.";
 // Every claim here is read off the code; test/sign.test.ts holds the numbers to it.
 export const SMALL_PRINT = [
   "What you say or type is sent to AI services: ElevenLabs hears your voice and speaks his lines, Anthropic does the thinking.",
-  "With it go your name and the names at your table, who is a kid, allergies and foods you never eat, the time, today's check, tonight's dinner and his last few lines.",
+  "With it go your name and the names at your table, who is a kid, allergies and foods you never eat, the time, today's check, tonight's dinner, his last few lines and the last things you said.",
   "He keeps a rough count you never see: food tables from USDA FoodData Central (U.S.) and CREA (Italy), with our own names and portion sizes.",
   "This app does not store your recordings.",
   "If you turn on messages, the push service of your device (Apple, Google, Mozilla or Microsoft) carries them, sealed so it cannot read them. Its address for your device is kept until you turn them off, Wipe, or your counter is erased; your quiet hours stay with your counter.",
