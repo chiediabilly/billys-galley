@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { createApp } from "../server";
+import { SYSTEM as COUNTER } from "../lib/counter";
 import { mp4, webm } from "./audio";
 
 // The older tests count from the small table; test/real.test.ts and test/house.test.ts use the real one.
@@ -65,12 +66,22 @@ export function visitor(app: ReturnType<typeof createApp>) {
 export type Call = { url: string; path: string; headers: Headers; body: any };
 
 // A stand-in for both connectors: records each request, answers with what the test lines up.
-export function gateway(opts: { chat?: string[]; seconds?: number; heard?: string; ttsFails?: boolean; chatFails?: boolean | number; sttFails?: number; refuses?: boolean; noSeconds?: boolean; usage?: object } = {}) {
+export function gateway(opts: { chat?: string[]; seconds?: number; heard?: string; ttsFails?: boolean; chatFails?: boolean | number; sttFails?: number; refuses?: boolean; noSeconds?: boolean; usage?: object; counter?: (items: { words: string }[], sentence: string) => unknown } = {}) {
   const calls: Call[] = [];
+  const counts: { items: { words: string }[]; sentence: string; system: string }[] = []; // the calls to the counter, apart from his own
   const chat = [...(opts.chat ?? [])];
   const fake = (async (url: any, init: any) => {
     const path = new URL(String(url)).pathname;
     const body = init.body instanceof FormData ? Object.fromEntries(init.body) : JSON.parse(init.body);
+    // The counter (lib/counter.ts) is its own call: not one of his, and with no stand-in figures the table counts.
+    if (path.endsWith("/v1/messages") && String(body.system).startsWith(COUNTER)) {
+      const asked = JSON.parse(body.messages[0].content);
+      counts.push({ items: asked.items, sentence: asked.sentence, system: body.system });
+      const out = await opts.counter?.(asked.items, asked.sentence);
+      if (out instanceof Response) return out;
+      const text = typeof out === "string" ? out : JSON.stringify({ lines: out ?? [] });
+      return Response.json({ stop_reason: "end_turn", content: [{ type: "text", text }] });
+    }
     calls.push({ url: String(url), path, headers: new Headers(init.headers), body });
     if (path.endsWith("/v1/speech-to-text")) {
       if (opts.sttFails) return new Response("quota_exceeded", { status: opts.sttFails });
@@ -84,7 +95,7 @@ export function gateway(opts: { chat?: string[]; seconds?: number; heard?: strin
     if (opts.ttsFails) return new Response("no credit", { status: 402 });
     return new Response(new Uint8Array([73, 68, 51]));
   }) as typeof fetch;
-  return { fake, calls, env: { BILLY_CLAUDE: "http://claude.test", BILLY_ELEVEN: "http://eleven.test" } };
+  return { fake, calls, counts, env: { BILLY_CLAUDE: "http://claude.test", BILLY_ELEVEN: "http://eleven.test" } };
 }
 
 // A test that writes `kcal` on a stand-in line means «count this much»: it is turned into that many grams of the
