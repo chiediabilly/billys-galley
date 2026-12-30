@@ -92,6 +92,7 @@ const whole = (words: string) => {
 };
 
 const ITALY = new Set(["Europe/Rome", "Europe/San_Marino", "Europe/Vatican"]);
+const inItaly = (visit: { profile?: { tz?: string } | null; zone: string }) => ITALY.has(visit.profile?.tz || visit.zone);
 
 // A time zone Intl knows, or nothing.
 function knownZone(name: string | null): string {
@@ -611,7 +612,7 @@ export function createApp(options: Options = {}) {
   // With `ask`, the book counts beside him: new words on a line's sheet are new food.
   async function figure(what: string, visit: Visit, thinks: boolean, ask: string | null = null): Promise<Figure> {
     const booked = ask && thinks && gateway?.chat && caps.think(ask, now())
-      ? askBook(gateway.chat, { check: [], before: [], now: what }, options.bookMs ?? BOOK_MS, foods) : null;
+      ? askBook(gateway.chat, { check: [], before: [], now: what, where: inItaly(visit) ? "Italy" : "not Italy" }, options.bookMs ?? BOOK_MS, foods) : null;
     const clean = { ...visit, lines: [], dinner: null, said: [], off: 0 };
     let answer: Answer | null = null;
     try {
@@ -621,7 +622,7 @@ export function createApp(options: Options = {}) {
     }
     const today = answer?.act === "eat" ? (plainPlate(what, foods) ?? answer.lines) : [];
     const book = await booked;
-    const lines = (book?.add.length ? joinBook(book, today, what, [], foods)?.add.map(roundFood) : null) ?? today;
+    const lines = (book?.add.length ? joinBook(book, today, what, [], foods, [], inItaly(visit))?.add.map(roundFood) : null) ?? today;
     // The keys are always there, so an old count never stays on a line that was counted again.
     const none = { kcal: null, protein: 0, carbs: 0, fat: 0, fiber: 0, how: undefined, counted: undefined };
     if (!lines.length || lines.some((l) => l.kcal === null)) return none;
@@ -1639,7 +1640,7 @@ export function createApp(options: Options = {}) {
         check: earlier.lines.filter((l) => l.who === speaker || l.who === "you").slice(-30)
           .map((l) => ({ id: l.id, what: l.what, grams: Number(l.counted?.match(/about (\d+) g$/)?.[1]) || null, kcal: l.kcal })),
         before: before3, now: said,
-        where: ITALY.has(earlier.profile?.tz || earlier.zone) ? "Italy" : "not Italy",
+        where: inItaly(earlier) ? "Italy" : "not Italy",
       }, options.bookMs ?? BOOK_MS, foods) : Promise.resolve(null);
     let answer: Booked | null = trouble ? null : own ? napkins : cut ? { ...napkins } : cold ? { ...napkins, mood: cold.mood, say: cold.say }
       : asksAboutChest(heard) ? napkins
@@ -1669,7 +1670,7 @@ export function createApp(options: Options = {}) {
       && answer?.act === "eat" && answer.id === null && answer.lines.length > 0 && plainlyAte(said);
     if (book && answer && answer !== napkins && answer.act !== "dinner" && !theirs && !missed) {
       const others = people(earlier.profile).filter((n) => n !== speaker && n !== selfName(earlier));
-      const joined = joinBook(book, answer.lines, said, others, foods, earlier.lines);
+      const joined = joinBook(book, answer.lines, said, others, foods, earlier.lines, inItaly(earlier));
       if (joined) {
         const act = joined.add.length ? "eat" : joined.set.length || joined.remove.length ? "fix" : "chat";
         answer = { ...answer, act, lines: [], id: null, factor: null, book: { ...joined, was: answer.act } };
@@ -1774,7 +1775,7 @@ export function createApp(options: Options = {}) {
     remember(visit, shown, stamped && !fixed);
     store.save(id, visit);
     // A food said by itself is kept as it was counted. A correction teaches nothing.
-    if (key && !known && book && book.add.length === 1 && !book.set.length && !book.remove.length && saidByItself(said, book.add[0]!))
+    if (key && !known && book && !book.bad && book.add.length === 1 && !book.set.length && !book.remove.length && saidByItself(said, book.add[0]!))
       store.keepReading(id, key, JSON.stringify(book.add[0]), now());
     // Anything the brain wrote is theirs alone, and so is anything not word for word in the code.
     // The fridge's words are the code's own, never the brain's.

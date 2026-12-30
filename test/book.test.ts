@@ -526,3 +526,67 @@ describe("Z6: what they said", () => {
     expect(k.g.books.at(-1)!.before).toEqual([]);
   });
 });
+
+// Z8: the figures are the real ones (the split into protein, carbs and fat is filled in to the recorded totals).
+const raw = (what: string, grams: number, kcal: number, protein: number, carbs: number, fat: number) => ({ what, grams, kcal, protein, carbs, fat });
+const rocket = [raw("70 g bresaola", 70, 125, 23, 0, 3), raw("rocket", 10, 5, 0, 0, 0), raw("parmigiano shavings", 15, 60, 5, 0, 4)];
+
+describe("Z8: the book's good lines are trusted", () => {
+  test("ten M&Ms: macros a gram over the grams, the grams go up", async () => {
+    const k = kitchen();
+    await k.say("ten M&Ms", eats([["ten M&Ms", "M&M's", 10, "piece"]]), { add: [raw("M&M's, 10 pieces", 18, 90, 1, 13, 5)] });
+    const [line] = await k.lines();
+    expect(line.kcal).toBe(100); // 90, rounded as every line is
+    expect(line.counted).toContain("about 19 g");
+  });
+  test("bresaola with rocket and parmigiano: all three written, the rocket's 5 and all", async () => {
+    const k = kitchen();
+    await k.say("70 grams of bresaola with rocket and parmigiano", chat(), { add: rocket });
+    const lines = await k.lines();
+    expect(lines.map((l) => l.what)).toEqual(["70 g bresaola", "rocket", "parmigiano shavings"]);
+    const total = lines.reduce((n, l) => n + l.kcal, 0);
+    expect(total).toBeGreaterThanOrEqual(160);
+    expect(total).toBeLessThanOrEqual(280);
+  });
+  test("a chicken quesadilla: the table's one serving is no limit", async () => {
+    const k = kitchen();
+    await k.say("a chicken quesadilla", eats([["a chicken quesadilla", "chicken quesadilla", 1]]), { add: [raw("a chicken quesadilla", 200, 625, 30, 45, 35)] });
+    expect((await k.lines())[0].kcal).toBeGreaterThanOrEqual(600);
+  });
+  const nothing = raw("a burrata", 125, 0, 0, 0, 0);
+  test("one bad line goes to today's figure for that food, the others stay the book's", async () => {
+    const k = kitchen();
+    await k.say("a burrata and a pear", eats([["a burrata", "burrata", 1], ["a pear", "pear", 1]]), { add: [nothing, item("a pear", 150)] });
+    const lines = await k.lines();
+    expect(lines.map((l) => l.what).sort()).toEqual(["a burrata", "a pear"]);
+    expect(lines.find((l) => l.what === "a pear").kcal).toBe(150);
+    expect(lines.find((l) => l.what === "a burrata").kcal).toBeGreaterThan(200);
+  });
+  test("one bad line with no figure of today's is left out, alone", async () => {
+    const k = kitchen();
+    await k.say("same as my neighbour, both of them", chat(), { add: [nothing, item("a pear", 150)] });
+    expect(await k.whats()).toEqual(["a pear 150"]);
+  });
+  test("a correction that cannot be believed does not throw away the new line", async () => {
+    const k = await seeded(["a burrata", 300]);
+    await k.say("no, the burrata was huge, and a pear", chat(), { set: [{ id: 1, ...raw("a burrata", 6000, 7000, 0, 0, 0) }], add: [item("a pear", 150)] });
+    expect(await k.whats()).toEqual(["a burrata 300", "a pear 150"]);
+  });
+  test("a weight said still holds the book to three times the table", async () => {
+    const k = kitchen();
+    await k.say("100 grams of stracchino", chat(), { add: [item("100 g stracchino", 2400, 500)] });
+    expect((await k.lines())[0].kcal).toBeLessThan(900);
+  });
+  const rice = () => [eats([["80 grams of rice", "rice", 80, "g"]]), { add: [raw("80 g rice", 80, 150, 3, 33, 0)] }] as const;
+  test("rice by weight: the table's cooked figure abroad, the book's dry one in Italy", async () => {
+    const k = kitchen();
+    const [brain, out] = rice();
+    await k.say("80 grams of rice", brain, out);
+    await k.v.send("/api/state", { headers: { "x-zone": "Europe/Rome" } });
+    await k.say("80 grams of rice", brain, { add: [raw("80 g white rice", 80, 150, 3, 33, 0)] });
+    const lines = await k.lines();
+    expect(lines.at(-1).what).toBe("80 g white rice");
+    expect(lines.at(-1).kcal).toBe(150);
+    expect(lines[0].kcal).not.toBe(150);
+  });
+});

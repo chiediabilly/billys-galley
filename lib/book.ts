@@ -27,7 +27,8 @@ const MOST_GRAMS = 5000;
 
 // `loose`: the parts do not add up to the energy, so it stands only where the table has no number.
 export type Item = { what: string; grams: number; kcal: number; protein: number; carbs: number; fat: number; loose?: true };
-export type Book = { add: Item[]; set: (Item & { id: number })[]; remove: number[] };
+// `bad`: lines of the book whose figures cannot be; each falls back on its own.
+export type Book = { add: Item[]; set: (Item & { id: number })[]; remove: number[]; bad?: { what: string; id?: number }[] };
 export type Asked = { check: { id: number; what: string; grams: number | null; kcal: number | null }[]; before: string[]; now: string; where?: string };
 
 const NOTHING_IN_IT = /\b(?:water|black coffee|espresso|tea|diet|zero|sugar[- ]?free)\b/i;
@@ -38,16 +39,20 @@ function sound(o: any, foods: Foods): Item | null {
   const what = typeof o?.what === "string" ? o.what.replace(/\s+/g, " ").trim().slice(0, 60) : "";
   const all = [o?.grams, o?.kcal, o?.protein, o?.carbs, o?.fat];
   if (!what || !all.every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0)) return null;
-  const { grams, kcal, protein, carbs, fat } = o as Item;
-  if (grams > MOST_GRAMS || kcal > MOST_KCAL || (kcal > 0 && kcal / grams > 9) || protein + carbs + fat > grams * 1.05) return null;
+  const { kcal, protein, carbs, fat } = o as Item;
+  // Parts a little over the weight: the weight goes up to hold them.
+  const parts = protein + carbs + fat;
+  const over = parts > o.grams * 1.25;
+  const grams: number = over ? o.grams : Math.max(o.grams, parts);
+  if (grams > MOST_GRAMS || kcal > MOST_KCAL || (kcal > 0 && kcal / grams > 9)) return null;
   // Nothing at all for something that is food.
-  if (kcal < 15 && !NOTHING_IN_IT.test(what) && !((foods.whole(quantity(what).rest)?.per100.kcal ?? 99) < 15)) return null;
+  if (kcal === 0 && !NOTHING_IN_IT.test(what) && !((foods.whole(quantity(what).rest)?.per100.kcal ?? 99) < 15)) return null;
   const made = 4 * protein + 4 * carbs + 9 * fat;
-  const loose = kcal >= 50 && (made > kcal * 1.25 || (made < kcal * 0.75 && !BOOZE.test(what)));
+  const loose = over || (kcal >= 50 && (made > kcal * 1.25 || (made < kcal * 0.75 && !BOOZE.test(what))));
   return { what, grams, kcal, protein, carbs, fat, ...(loose ? { loose } : {}) };
 }
 
-// Null when it is not a book, or any figure in it is not one.
+// Null when it is not a book, or no line in it can stand.
 export function readBook(text: string, ids: number[], foods: Foods): Book | null {
   const o = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
   if (![o?.add, o?.set, o?.remove].some(Array.isArray)) return null;
@@ -56,8 +61,13 @@ export function readBook(text: string, ids: number[], foods: Foods): Book | null
   const add = list(o.add), set = list(o.set).filter((s: any) => known(s?.id));
   if (add.length + set.length > MOST_LINES) return null;
   const read = { add: add.map((a) => sound(a, foods)), set: set.map((s: any) => { const i = sound(s, foods); return i && { ...i, id: s.id as number }; }) };
-  if ([...read.add, ...read.set].some((i) => !i)) return null;
-  return { ...(read as Pick<Book, "add" | "set">), remove: [...new Set(list(o.remove).filter(known) as number[])] };
+  const bad = [
+    ...add.filter((_, i) => !read.add[i]).map((a: any) => ({ what: String(a?.what ?? "") })),
+    ...set.filter((_, i) => !read.set[i]).map((s: any) => ({ what: String(s.what ?? ""), id: s.id as number })),
+  ];
+  const good = { add: read.add.filter((i) => !!i), set: read.set.filter((i) => !!i) };
+  if (bad.length && !good.add.length && !good.set.length) return null;
+  return { ...good, remove: [...new Set(list(o.remove).filter(known) as number[])], ...(bad.length ? { bad } : {}) };
 }
 
 type Chat = (messages: { role: string; content: string }[]) => Promise<{ text: string }>;
@@ -102,9 +112,13 @@ function tableStands(line: Food, item: Item, sentence: string, foods: Foods): bo
 const FILLER = words("a an the some of my and with on in half quarter third slice piece plate glass cup bowl g gram");
 const named = (s: string) => words(s).filter((w) => !FILLER.includes(w));
 
+// Italians say pasta and rice dry; the table counts them cooked.
+const DRY = /\b(?:pasta|spaghetti|penne|rigatoni|fusilli|linguine|tagliatelle|orecchiette|farfalle|bucatini|paccheri|rice|riso|risotto)\b/i;
+const saidDry = (what: string, how?: How) => how?.kind === "pasta" || how?.kind === "rice dish" || DRY.test(`${what} ${how?.food ?? ""}`);
+
 // The book's entry as a line. `match` is today's line for the same food: its names stay, so allergies are read as ever.
-function lineOf(item: Item, match: Food | undefined, who: string, sentence: string, foods: Foods): Food {
-  if (match && tableStands(match, item, sentence, foods)) return { ...match, who };
+function lineOf(item: Item, match: Food | undefined, who: string, sentence: string, foods: Foods, italy: boolean): Food {
+  if (match && !(italy && saidDry(match.what, match.how)) && tableStands(match, item, sentence, foods)) return { ...match, who };
   const q = quantity(item.what);
   const amount = q.amount ?? 1;
   const fiber = match?.fiber && match.kcal ? Math.min((match.fiber * item.kcal) / match.kcal, item.carbs) : 0;
@@ -160,14 +174,24 @@ const WHOLE = /\b(?:whole|entire|family|intera|intero|pandoro|panettone|colomba|
 const MOST_UNSAID = 2500;
 const A_PLATEFUL = 600;
 // A figure nobody said enough to explain is not believed.
-function believed(item: Item, sentence: string, foods: Foods): boolean {
+function believed(item: Item, sentence: string, foods: Foods, italy: boolean): boolean {
   if (WHOLE.test(`${item.what} ${sentence}`)) return true;
   const q = quantity(item.what);
-  const table = foods.whole(q.rest) && !GENERAL_WORDS.includes(q.rest.toLowerCase())
-    ? foods.count({ food: q.rest, amount: q.amount ?? 1, unit: q.unit, size: null })?.kcal : null;
-  // The table's one serving of a baguette or of meatballs is small: under a plateful the book is left alone.
-  if (table && table >= 15) return item.kcal <= Math.max(3 * table, A_PLATEFUL);
+  const table = foods.whole(q.rest) && !GENERAL_WORDS.includes(q.rest.toLowerCase()) && !(italy && saidDry(item.what))
+    ? foods.count({ food: q.rest, amount: q.amount ?? 1, unit: q.unit, size: null }) : null;
+  // The table is a limit only where its figure comes from a weight or a count they said, never from its one serving.
+  if (table && table.kcal >= 15 && !/\bservings?\b|^counted as an ordinary/.test(table.counted) && measureSaid(q, sentence)) {
+    return item.kcal <= Math.max(3 * table.kcal, A_PLATEFUL);
+  }
   return item.kcal <= MOST_UNSAID || WEIGHT.test(inFigures(sentence)) || (q.amount ?? 0) >= 5;
+}
+
+function measureSaid(q: ReturnType<typeof quantity>, sentence: string) {
+  const said = inFigures(sentence);
+  if (q.unit && WEIGHTS.test(q.unit)) return WEIGHT.test(said);
+  const amount = q.amount ?? (q.article ? 1 : null);
+  if (amount === 1) return /\b(?:a|an|one|1)\b/i.test(said);
+  return amount !== null && new RegExp(`(?<![\\d.])${amount}(?![\\d.])`).test(said);
 }
 
 // Food said and nothing against it: no denial, question, plan or somebody else's mouth.
@@ -179,8 +203,9 @@ export const plainlyAte = (sentence: string) => ![DENIED, ASKS, PLANNED, OTHERS_
 
 export type Joined = { add: Food[]; set: (Food & { id: number })[]; remove: number[] };
 // The book says what is on the check; today's call says whose it is. `others` are the other names at the table.
-// Null when the book says something that cannot stand: today's path counts instead.
-export function join(book: Book, today: Food[], sentence: string, others: string[], foods: Foods, check: Checked[] = []): Joined | null {
+// A line that cannot stand falls on today's figure for the same food, or is left out. Null when nothing of the
+// book's own can stand: today's path counts instead.
+export function join(book: Book, today: Food[], sentence: string, others: string[], foods: Foods, check: Checked[] = [], italy = false): Joined | null {
   const free = new Set(today);
   const matched = (item: Item) => {
     const own = named(item.what);
@@ -214,25 +239,38 @@ export function join(book: Book, today: Food[], sentence: string, others: string
 
   const add: Food[] = [];
   const set: Joined["set"] = [];
+  let stood = 0, fell = 0;
+  // Today's figure for the same food, if it has one that can be.
+  const fallBack = (m: Food | undefined, id?: number) => {
+    fell++;
+    if (!m || m.kcal === null || m.kcal > MOST_UNSAID) return;
+    const old = check.find((l) => l.id === id);
+    if (id !== undefined && old && corrects(sentence, old)) set.push({ ...m, who: whose(m), id });
+    else add.push({ ...m, who: whose(m) });
+  };
   for (const { id, ...item } of sets) {
     const m = matched(item);
-    if (item.loose || !believed(item, sentence, foods)) return null;
-    set.push({ ...lineOf(item, m, whose(m), sentence, foods), what: item.what, id });
+    if (item.loose || !believed(item, sentence, foods, italy)) fallBack(m, id);
+    else set.push({ ...lineOf(item, m, whose(m), sentence, foods, italy), what: item.what, id }), stood++;
   }
   for (const item of [...book.add, ...adds]) {
     const m = matched(item);
-    if (item.loose && m && m.kcal !== null) return null;
-    let line = lineOf(item, m, whose(m), sentence, foods);
-    if (!believed(item, sentence, foods)) {
+    // Parts that do not add up stand only where today has no number.
+    if (item.loose && m && m.kcal !== null) fallBack(m);
+    else if (believed(item, sentence, foods, italy)) add.push(lineOf(item, m, whose(m), sentence, foods, italy)), stood++;
+    else if (m && m.kcal !== null && m.kcal <= MOST_UNSAID) fallBack(m);
+    else {
       const q = quantity(item.what);
       const how: How = { food: q.rest, amount: q.amount ?? 1, unit: q.unit, size: null };
       const table = foods.count(how);
-      if (m && m.kcal !== null && m.kcal <= MOST_UNSAID) line = { ...m, who: whose(m) };
-      else if (table) line = { who: whose(m), what: item.what, how, ...table };
-      else return null;
+      if (table) add.push({ who: whose(m), what: item.what, how, ...table }), stood++;
+      else fell++;
     }
-    add.push(line);
   }
+  // Last, so a good line is never robbed of today's line.
+  for (const { what, id } of book.bad ?? []) fallBack(matched({ what } as Item), id);
+  // Nothing taken off on the strength of a book that lost a line.
+  if (fell && (book.remove.length || !stood)) return null;
   // What somebody else at the table had is not in this person's book.
   return { add: [...add, ...[...free].filter((l) => others.includes(l.who))], set, remove: book.remove };
 }
