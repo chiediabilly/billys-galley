@@ -198,8 +198,6 @@ describe("the purge", () => {
     for (const sql of seen) {
       if (!/^\s*(SELECT|INSERT|UPDATE|DELETE)/i.test(sql)) continue;
       const plan = db.query(`EXPLAIN QUERY PLAN ${sql}`).all(...Array((sql.match(/\?\d+/g) ? new Set(sql.match(/\?\d+/g)).size : (sql.match(/\?/g) ?? []).length)).fill(1)) as { detail: string }[];
-      // `lies` does not grow with strangers: each row is a hearing already paid for, under the day's voice budget, gone in 2 days.
-      if (sql.includes("COUNT(DISTINCT visitor) AS n FROM lies")) continue;
       for (const p of plan) if (/^SCAN (visitors|seen|firsts|turns|thoughts|lies|seats)\b/.test(p.detail)) scans.push(`${p.detail} <= ${sql}`);
     }
     expect(seen.size).toBeGreaterThan(20);

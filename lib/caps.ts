@@ -114,7 +114,7 @@ export function openCaps(store: Store, limit: number, each: number = VISITOR_CRE
   // No more hearing today for who sent a lying file; five of them in an hour and nobody is heard for the hour.
   function earsOpen(visitor: string, now: number) {
     const mine = db.query("SELECT at FROM lies WHERE visitor = ?").all(visitor) as { at: number }[];
-    const all = db.query("SELECT COUNT(DISTINCT visitor) AS n FROM lies WHERE at > ?").get(now - 3600_000) as { n: number };
+    const all = db.query("SELECT COUNT(DISTINCT +visitor) AS n FROM lies WHERE at > ?").get(now - 3600_000) as { n: number };
     return !mine.some((l) => day(l.at) === day(now)) && all.n < LIES_AN_HOUR;
   }
 
@@ -146,11 +146,9 @@ export function openCaps(store: Store, limit: number, each: number = VISITOR_CRE
       add(credits, now, visitor);
       return { credits, month: month(now), day: day(now), payer: visitor ?? null };
     },
-    // Swaps the reservation for what the call reported. The four-figure form goes when server.ts holds slips.
-    settle(slip: Slip | number, actual: number, now?: number, visitor?: string) {
-      if (typeof slip === "number") add(actual - slip, now!, visitor);
-      else settleSlip(slip, actual);
-    },
+    // Swaps the reservation for what the call reported.
+    settle: settleSlip,
+    known: isKnown,
     brainMeter,
   };
 }

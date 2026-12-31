@@ -4,18 +4,16 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openCaps } from "../lib/caps";
+import { billedCredits, hearCredits, openCaps } from "../lib/caps";
 import { openStore } from "../lib/store";
 import { kitchen, visitor, gateway, eat, NOON } from "./helpers";
-
-const HEAR = 330 / 60; // credits a second
 
 function counted(opts: Parameters<typeof gateway>[0] = {}) {
   const g = gateway({ chat: [eat()], ...opts });
   const db = join(mkdtempSync(join(tmpdir(), "billy-")), "billy.db");
   const k = kitchen({ env: g.env, fetch: g.fake, db });
   const used = () => (new Database(db).query("SELECT COALESCE(SUM(used), 0) AS n FROM credits").get() as { n: number }).n;
-  const voice = () => g.calls.filter((c) => c.path.includes("/text-to-speech/")).reduce((n, c) => n + c.body.text.length * 0.2, 0);
+  const voice = () => g.calls.filter((c) => c.path.includes("/text-to-speech/")).reduce((n, c) => n + billedCredits(c.body.text.length * 0.2), 0);
   return { ...k, g, v: visitor(k.app), used, beyondVoice: () => used() - voice(), voice };
 }
 
@@ -26,17 +24,17 @@ describe("size and length", () => {
     expect(c.g.calls).toHaveLength(0);
     expect(c.used()).toBe(0);
   });
-  test("missing seconds are billed as 15", async () => {
+  test("missing seconds are billed as the longest let in", async () => {
     const typed = counted(), spoken = counted({ noSeconds: true });
     await typed.v.say("a bagel");
     await spoken.v.record();
-    expect(spoken.beyondVoice() - typed.beyondVoice()).toBeCloseTo(15 * HEAR, 5);
+    expect(spoken.beyondVoice() - typed.beyondVoice()).toBeCloseTo(hearCredits(), 5);
   });
   test("reported seconds are billed as reported", async () => {
     const typed = counted(), spoken = counted({ seconds: 9 });
     await typed.v.say("a bagel");
     await spoken.v.record();
-    expect(spoken.beyondVoice() - typed.beyondVoice()).toBeCloseTo(9 * HEAR, 5);
+    expect(spoken.beyondVoice() - typed.beyondVoice()).toBeCloseTo(hearCredits(9), 5);
   });
 });
 

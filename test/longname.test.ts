@@ -37,7 +37,7 @@ describe("the allergen at the end of a long name", () => {
     const v = await table({}, brain({ act: "dinner", plate: LONG }));
     const out = (await v.say("something else tonight")).body;
     expect(out.state.dinner).toBeNull();
-    expect(out.say).toContain("shrimp");
+    expect(out.say).toContain("on your list"); // they never said it: it is not named back
   });
 
   test("dinner typed by name", async () => {
