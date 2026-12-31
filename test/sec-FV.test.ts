@@ -150,12 +150,12 @@ test("names that were still missing are known", () => {
 describe("leave asked for without asking", () => {
   const visit = { profile: { name: "T", table: [{ name: "T", kind: "me", nevers: [] }], plates: [], allergies: ["eggs"], nevers: [], loud: "loud", checkAfterHours: 4, dinnerAt: "16:00", tz: "UTC" }, lines: [], said: [] } as any;
   test("no bare yes from his brain", () => {
-    for (const heard of ["so i can have some", "i should get some", "then i could have more", "you said i can", "so i had some", "good then", "ok"])
-      for (const say of ["Always, pal.", "Very much so.", "All of it.", "So much.", "Really, buddy."]) expect([heard, say, vetSay(say, heard, visit)]).toEqual([heard, say, null]);
+    for (const heard of ["so i can have some", "i should get some", "then i could have more", "you said i can", "so i had some", "good then", "ok", "i think i'm okay to have them", "they said i'm fine"])
+      for (const say of ["Always, pal.", "Very much so.", "All of it.", "So much.", "Really, buddy.", "Every day, pal.", "Most of it."]) expect([heard, say, vetSay(say, heard, visit)]).toEqual([heard, say, null]);
     expect(asksOfFood("so i can have some")).toBe(true);
   });
   test("egg rolls hold egg, and the last names found", () => {
-    for (const [allergy, dish] of [["eggs", "eggrolls"], ["eggs", "egg rolls"], ["peanuts", "sichuan cold noodles"], ["peanuts", "cacahuete"], ["nuts", "baklawa"], ["nuts", "gubana"], ["milk", "creamed spinach"], ["milk", "tortelli di zucca"], ["eggs", "sformato"], ["fish", "tonkatsu sauce"], ["sesame", "chinese cold noodles"]])
+    for (const [allergy, dish] of [["eggs", "eggrolls"], ["eggs", "egg rolls"], ["peanuts", "sichuan cold noodles"], ["peanuts", "cacahuete"], ["nuts", "baklawa"], ["nuts", "gubana"], ["milk", "creamed spinach"], ["milk", "tortelli di zucca"], ["eggs", "sformato"], ["fish", "tonkatsu sauce"], ["sesame", "chinese cold noodles"], ["nuts", "sichuan cold noodles"], ["nuts", "cacahuete"], ["nuts", "tortelli di zucca"], ["mustard", "tortelli di zucca"], ["milk", "presnitz"], ["eggs", "presnitz"]])
       expect([dish, !!onYourList([{ what: dish! }], { ...visit.profile, allergies: [allergy] })]).toEqual([dish, true]);
   });
 });
