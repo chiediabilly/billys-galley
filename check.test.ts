@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, SAMPLE, esc } from "./public/check.js";
+import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, esc } from "./public/check.js";
 import { pickMime, level, hintFor, holdVerdict, clockLabel, firstVisit, quickProfile, pencilFor, stagePlan } from "./public/app.js";
 import { partsOf } from "./public/setup.js";
 
@@ -93,14 +93,14 @@ describe("the counter", () => {
 });
 
 describe("the check and the door", () => {
-  test("the sample is cereal over the sink, one stroke, with nothing to open", () => {
-    const html = checkHTML(SAMPLE);
+  test("a check that is only looked at: one stroke, with nothing to open", () => {
+    const html = checkHTML({ rows: [{ id: "sample", at: "", who: "", what: "Cereal over the sink" }], tally: { strokes: 1, word: "Somethin' in the tank" }, drawn: false, missing: null });
     expect(html).toContain("Cereal over the sink");
     expect(html).toContain("gc-strokes");
     expect(html).not.toMatch(/about \d/);
     expect(html).not.toContain("<button");
   });
-  test("the sample is for a stranger only", () => {
+  test("the welcome is for a stranger only", () => {
     expect(firstVisit({ ...state(), profile: null }, null)).toBe(true);
     expect(firstVisit({ ...state(), profile: null }, "1")).toBe(false);
     expect(firstVisit({ ...state([line()]), profile: null }, null)).toBe(false);
