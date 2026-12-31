@@ -54,6 +54,10 @@ export function openCaps(store: Store, limit: number, each: number = VISITOR_CRE
   // The brain's tokens, by day.
   db.run("CREATE TABLE IF NOT EXISTS brain (day TEXT PRIMARY KEY, input REAL, output REAL)");
   const budget = Number.isFinite(dollars) && dollars >= 0 ? dollars : BRAIN_DOLLARS_A_DAY;
+  // A liar whose address is already counted: not heard either, and no part of everybody's limit.
+  db.run("CREATE TABLE IF NOT EXISTS hushed (visitor TEXT, at INTEGER)");
+  db.run("CREATE INDEX IF NOT EXISTS hushed_visitor ON hushed(visitor)");
+  db.run("CREATE INDEX IF NOT EXISTS hushed_at ON hushed(at)");
   const cost = (input: number, output: number) => (input * DOLLARS_IN + output * DOLLARS_OUT) / 1e6;
   const day = (now: number) => new Date(now).toISOString().slice(0, 10);
   const hour = (now: number) => new Date(now).toISOString().slice(0, 13);
@@ -113,7 +117,7 @@ export function openCaps(store: Store, limit: number, each: number = VISITOR_CRE
 
   // No more hearing today for who sent a lying file; five of them in an hour and nobody is heard for the hour.
   function earsOpen(visitor: string, now: number) {
-    const mine = db.query("SELECT at FROM lies WHERE visitor = ?").all(visitor) as { at: number }[];
+    const mine = db.query("SELECT at FROM lies WHERE visitor = ?1 UNION ALL SELECT at FROM hushed WHERE visitor = ?1").all(visitor) as { at: number }[];
     const all = db.query("SELECT COUNT(DISTINCT +visitor) AS n FROM lies WHERE at > ?").get(now - 3600_000) as { n: number };
     return !mine.some((l) => day(l.at) === day(now)) && all.n < LIES_AN_HOUR;
   }
@@ -121,7 +125,16 @@ export function openCaps(store: Store, limit: number, each: number = VISITOR_CRE
   return {
     open,
     earsOpen,
-    lied(visitor: string, now: number) { db.run("INSERT INTO lies VALUES (?, ?)", [visitor, now]); },
+    // `counts` false: this visitor is not heard, but their lie adds nothing to everybody's limit.
+    lied(visitor: string, now: number, counts = true) {
+      if (counts) db.run("INSERT INTO lies VALUES (?, ?)", [visitor, now]);
+      else {
+        db.run("DELETE FROM hushed WHERE at <= ?", [now - 2 * 86400_000]);
+        db.run("INSERT INTO hushed VALUES (?, ?)", [visitor, now]);
+      }
+    },
+    // A wipe gives the visitor a new name; what is held against the old one goes with it.
+    moved(from: string, to: string) { db.run("UPDATE hushed SET visitor = ? WHERE visitor = ?", [to, from]); },
     // Room left for him to hear and speak, this month and for this visitor today. Past it he still reads and writes.
     voiceOpen: (visitor: string, now: number) => affords(WORST_TURN, now, visitor),
     // Whether the brain may be asked, and counted if so.

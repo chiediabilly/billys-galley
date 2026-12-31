@@ -159,9 +159,9 @@ export function createApp(options: Options = {}) {
   type Held = { slip: Slip; address: AddressSlip | null };
   const caps = {
     open: (id: string, now: number) => addresses.room(from(), "turns", now) && limits.open(payer(id), now),
-    earsOpen: (id: string, now: number) => limits.earsOpen(payer(id), now),
+    earsOpen: (id: string, now: number) => addresses.heard(from(), now) && limits.earsOpen(payer(id), now),
     voiceOpen: (id: string, now: number) => addresses.room(from(), "credits", now) && limits.voiceOpen(payer(id), now),
-    lied: (id: string, now: number) => limits.lied(payer(id), now),
+    lied: (id: string, now: number) => limits.lied(payer(id), now, addresses.lied(from(), now)),
     think(id: string, now: number): boolean {
       if (!addresses.room(from(), "thoughts", now) || !limits.think(payer(id), now)) return false;
       addresses.take(from(), "thoughts", now);
@@ -2221,6 +2221,7 @@ export function createApp(options: Options = {}) {
       const seat = store.seatOf(id);
       if (seat) past.delete(seat);
       ticket.next = store.wipe(id);
+      limits.moved(id, ticket.next);
       past.delete(id);
       return stateOf(ticket.next, { ...blank, day, visited: day, first: day, days: 1 });
     }

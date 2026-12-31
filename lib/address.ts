@@ -45,6 +45,9 @@ export function openAddresses(limits: { turns?: number; thoughts?: number; credi
     firsts: FIRSTS_AN_HOUR, counters: COUNTERS_AN_HOUR,
   };
   const seen = new Map<string, Tally>(); // the least recently heard from is first, and goes first
+  // Who sent a lying file today. Apart from `seen`, so a crowd of addresses cannot push one out.
+  // Each entry took a paid hearing, so the day's credits bound it.
+  const liars = new Set<string>();
   let day = "", salt = randomBytes(32);
   const dayOf = (now: number) => new Date(now).toISOString().slice(0, 10);
   function turnOver(now: number) {
@@ -52,6 +55,7 @@ export function openAddresses(limits: { turns?: number; thoughts?: number; credi
     day = dayOf(now);
     salt = randomBytes(32);
     seen.clear();
+    liars.clear();
   }
   function tally(key: string, now: number): Tally {
     turnOver(now);
@@ -92,6 +96,19 @@ export function openAddresses(limits: { turns?: number; thoughts?: number; credi
       slip.done = true;
       const t = slip.key && slip.day === day ? seen.get(slip.key) : undefined;
       if (t) t.credits += actual - slip.credits;
+    },
+    /** Whether this address still has ears today. One we cannot tell always has. */
+    heard(key: string | null, now: number): boolean {
+      turnOver(now);
+      return !key || !liars.has(key);
+    },
+    /** A file lied. True if it counts toward everybody's limit: an address does that once, however many cookies. */
+    lied(key: string | null, now: number): boolean {
+      turnOver(now);
+      if (!key) return true;
+      if (liars.has(key)) return false;
+      liars.add(key);
+      return true;
     },
     size: () => seen.size,
   };
