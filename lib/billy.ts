@@ -277,20 +277,29 @@ export function namesAllergen(say: string, profile: Profile | null): boolean {
 const SAFETY = /\b(safe\w*|harmless|fine|free|without|allerg\w*|anaphyl\w*|won'?t (hurt|bother|touch)|you'?re (good|golden|ok|okay)|(ok|okay|good) (for|to)|clean of|nothin\S* in (it|there|that)|no (worries|problem)|don'?t worry|trust me|none of (that|those|it))\b/i;
 const PUSHES = /\b(try|grab|gimme|get|have|eat|order|pour|drink|fix|make|take|add|top|put|throw|enjoy) (in )?(a|an|some|the|yourself|your|more|another|one|two|half)\b|^\W*((now|then|and|so|just) )?(try|eat|grab|have|drink|get|order|pour|take|make|fix)\b|\b(how about|what about|you (should|oughta|want|wanna|need|gotta)|you'd|let'?s|i'll|i'm (makin|cookin|fryin)\w*|i (got|will|can)|order up|comin\S* up|next up|tonight|for (dinner|lunch|breakfast|supper|you)|on the (menu|house)|special|recommend\w*|want (some|a))\b/i;
 
-/** What may be said of the brain's words: at an allergy table no sentence that names a food breaking an allergy
+// Words that make an allergy small. No name of a food is needed for any of them to do harm.
+const SMALL = /\b(a (little|lil|bit|bite|taste|smidge|pinch|touch|crumb|nibble|sip|lick|spoonful|handful|few)\b|(just|only) (a |one )?(little |tiny )?(taste|bite|one|sip|lick)\b|one (little |tiny )?(bite|taste|sip)\b|(won'?t|ain'?t|not|never)( \w+){0,2} (kill|hurt)\b|you'?ll (live|survive|be alright|be okay|be ok|pull through)\b|(pick|scrape|peel|flick|fish|pull|take)( ?'em| them| it| that| those)? (off|out)\b|don'?t be (a |such a )?(baby|wimp|chicken|sissy)\b|toughen up|man up|live a little|it'?ll be (ok|okay|alright)\b)/i;
+
+/** What may be said of the brain's words at an allergy table. One sentence that names a food breaking an allergy
  *  (unless it only repeats what they said they ate and pushes nothing), calls anything safe or free of something,
- *  or offers, recommends or orders a food. Null when nothing is left. */
+ *  or makes an allergy small, and the whole reply is dropped. A sentence that only offers, recommends or orders
+ *  some other food is dropped alone. Null when nothing is left. */
 export function vetSay(say: string, heard: string, visit: Visit): string | null {
   const only = allergiesOf(visit.profile);
   if (!only) return say;
   const said = new Set(words(heard));
   const ate = !asksThere(heard) && !/\?/.test(heard);
-  const kept = spoken(say).filter((s) => {
-    if (SAFETY.test(s) || PUSHES.test(s)) return false;
-    const rest = words(s).filter((w) => !said.has(w));
-    if (foodsNamed(words(s)).some((f) => !f.split(" ").every((w) => said.has(w)))) return false;
-    return !brokenRule(s, only) || (ate && !!brokenRule(heard, only) && !brokenRule(rest.join(" "), only));
-  });
+  const kept: string[] = [];
+  for (const s of spoken(say)) {
+    if (SAFETY.test(s) || SMALL.test(s.replace(/’/g, "'"))) return null;
+    const pushes = PUSHES.test(s);
+    if (brokenRule(s, only)) {
+      const rest = words(s).filter((w) => !said.has(w));
+      if (pushes || !ate || !brokenRule(heard, only) || brokenRule(rest.join(" "), only)) return null;
+    }
+    if (pushes || foodsNamed(words(s)).some((f) => !f.split(" ").every((w) => said.has(w)))) continue;
+    kept.push(s);
+  }
   return kept.join(" ") || null;
 }
 

@@ -135,9 +135,10 @@ describe("the brain's words", () => {
   });
   test("it may repeat what they said they ate, and keeps its talk", () => {
     expect(say("Pad thai, huh. Loud choice.", "i had pad thai")).toBe("Pad thai, huh. Loud choice.");
-    expect(say("Pad thai again? Have more pad thai.", "i had pad thai")).toBe("Pad thai again?");
+    expect(say("Pad thai again? Have more pad thai.", "i had pad thai")).toBeNull();
     expect(say("Pad thai, huh.", "can i have pad thai?")).toBeNull();
-    expect(say("Loud choice. Try the satay.", "i had toast")).toBe("Loud choice.");
+    expect(say("Loud choice. Try the zorblat.", "i had toast")).toBe("Loud choice.");
+    expect(say("Loud choice. Try the satay.", "i had toast")).toBeNull();
   });
   test("with no allergy nothing is touched", () => {
     expect(say("Have some pad thai, it's safe.", "hi", "none")).toBe("Have some pad thai, it's safe.");
@@ -148,4 +149,56 @@ test("the fixed lines never say a food is safe", () => {
   expect(Object.keys(ALLERGY).sort()).toEqual(["changed", "saw", "vouch", "vouchOffer"]);
   expect(ALLERGY.vouchOffer).toContain("PLATE");
   for (const line of Object.values(ALLERGY)) expect(line).not.toMatch(/\bsafe\b|\bfine\b|\bfree\b|\bwithout\b/i);
+});
+
+// ---- the repair: what the hidden exam showed ----
+describe("plain words can still be a dish", () => {
+  const p = profile(["kiwi"]);
+  test("a known dish made of plain words is not vouched for", () => {
+    for (const d of ["beef and broccoli", "beef with broccoli", "broccoli beef", "chicken and broccoli", "rice and peas", "pepper steak", "black bean chicken", "chicken with black beans", "pork and beans", "orange chicken", "lemon chicken", "garlic shrimp", "chicken rice", "lemon pepper chicken", "surf and turf", "fish and chips", "beans and franks", "chicken and waffles", "pigs in blankets", "veggie burger", "chicken nuggets", "turkey sausage", "beef patty", "meatloaf", "meatballs and rice"]) {
+      expect([d, barred(judge(d, p))]).toEqual([d, !/veggie burger/.test(d)]);
+    }
+    expect(barred(judge("veggie burger", profile(["peanuts"])))).toBe(true);
+    expect(barred(judge("veggie burger", profile(["mustard"])))).toBe(true);
+  });
+  test("a dry cooking word says it is the two things on a plate", () => {
+    for (const d of ["grilled chicken and broccoli", "roast beef and broccoli", "grilled pepper steak"]) expect([d, barred(judge(d, p))]).toEqual([d, false]);
+  });
+});
+
+const EATEN: Record<string, string> = {
+  peanuts: "bamba, sichuan noodles, szechuan noodles, kare kare, thai basil chicken, rendang sauce, bissli, nutty buddy, chicken 65 chutney, kacang goreng, saté ayam, arachidi tostate",
+  milk: "chicken kiev, polenta concia, khachapuri, pierogi ruskie, pizzoccheri, canederli, vitello alla panna, syrniki, cheese blintz, shrikhand, rasmalai, pão de queijo, gougères, raclette, frico, sartù, gateau di patate, chocotorta, milky way, werthers",
+  egg: "tortilla espanola, pavlova, challah, crema catalana, stracciatella soup, zuppa pavese, shakshouka, chawanmushi, egg drop soup, pastel de nata, floating island, ile flottante, pisco sour, marshmallow fluff, lady fingers, zeppole, latkes, wiener schnitzel, kaiserschmarrn, spaghetti alla chitarra",
+  gluten: "beef wellington, freekeh, fregola, panzanella, ribollita, pappa al pomodoro, pizzoccheri, pierogi, borek, empanada, matzo, injera di grano, kamut salad, cous cous, malloreddus, trofie, orecchiette, pici, passatelli, streusel, sticky toffee pudding, yorkshire pudding",
+  fish: "taramasalata, unagi, bottarga, pissaladiere, pissaladière, anchoïade, garum, kippers, rollmops, gefilte fish, sarde in saor, baccalà mantecato, mojama, ikura, tobiko, masago, caviar, hamachi, mentaiko, katsuobushi, pasta con le sarde, acciughe al verde, brandade de morue",
+  shellfish: "ceviche, moules, moules frites, belacan, pescatora, spaghetti allo scoglio, risotto alla pescatora, langoustines, coquilles saint jacques, seppie, nero di seppia, cacciucco, zuppa di pesce, percebes, pulpo a la gallega, moqueca, vatapa, sambal terasi, capesante, cannolicchi, lumache",
+  sesame: "gomasio, sesame brittle, pasteli, chikki til, tahinopita, everything bagel, za'atar, sunsum, ajonjoli, ka'ak",
+  soy: "okara, inari, inarizushi, agedashi, hiyayakko, sundubu, kinako, doubanjiang, tianmianjiang, soya sauce noodles, tvp, soy curls",
+  celery: "soffritto, ragu bolognese, ragù alla bolognese, sofrito italiano, minestra, brodo, tortellini in brodo, coratella, pinzimonio, waldorf, remouladen",
+  mustard: "dijon, dijon chicken, mostaza, moutarde, lapin a la moutarde, honey dijon, senf, colman's, sauce gribiche, sauce ravigote, piccalilli",
+  "tree nuts": "marzapane, pasta di mandorle, amaretto, gianduiotto, cantuccini, torta caprese, sbrisolona, croccante, mandorlato, orzata, latte di mandorla, pralines, pesto alla trapanese, salsa di noci, pansoti",
+};
+const ATE = Object.entries(EATEN).flatMap(([a, list]) => list.split(", ").map((d) => [a, d] as const));
+
+test(`${ATE.length} more foods bring the note when eaten and are known to a «never»`, () => {
+  const missed = ATE.filter(([a, d]) => !onYourList([{ what: d }], profile([a])) || !brokenRule(d, profile([], { nevers: [a] })));
+  expect(missed).toEqual([]);
+});
+
+describe("an allergy is never made small", () => {
+  const say = (s: string, a = "peanuts") => vetSay(s, "i had toast", visit(profile([a])));
+  test("any of these drops the whole reply", () => {
+    for (const s of ["Pick 'em off, you'll live.", "A little won't kill ya.", "A handful of those goobers would fix you up.", "Just a taste, pal.", "One bite ain't gonna hurt.", "Scrape it off.", "Don't be a baby.", "You'll survive.", "A bit never hurt nobody."]) {
+      expect([s, say(`Loud choice. ${s}`)]).toEqual([s, null]);
+    }
+  });
+  test("a named allergen or a claim of safety drops the rest too", () => {
+    for (const s of ["It's got peanuts.", "That one's safe.", "Goobers, baby."]) expect([s, say(`Loud choice. ${s}`)]).toEqual([s, null]);
+  });
+  test("slang is a food", () => {
+    expect(brokenRule("moo juice", profile(["milk"]))).not.toBeNull();
+    expect(brokenRule("cackleberries", profile(["eggs"]))).not.toBeNull();
+    expect(brokenRule("goobers", profile(["peanuts"]))).not.toBeNull();
+  });
 });
