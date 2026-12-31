@@ -197,6 +197,36 @@ DEEP.dairy += ", moo juice, cow juice";
 // Convenience foods under a name of ours that the shop's version may hold what our recipe does not.
 for (const k of ["peanut", "nut", "mustard"]) DEEP[k] += ", veggie burger, vegetable burger";
 
+// Names that still got through, with their cousins. Plates only too.
+const PECEL = "ayam pelecing, ayam plecing, pelecing, plecing, ayam taliwang";
+const COLD_NOODLES = "cold sesame noodle, sesame noodle, sichuan noodle, szechuan noodle, liang mian, ma jiang mian, biang biang";
+const KBBQ = "korean bbq, korean barbecue, kbbq, bulgogi";
+const SACHER = "sachertorte, sacher torte, sacher, dobos torte";
+const MONT_BLANC = "mont blanc, montblanc, monte bianco";
+const KRAPAO = "pad kra pao, pad krapao, pad krapow, pad gaprao, pad kaprao";
+const SEA_SOUP = "sopa de mariscos, sopa de marisco, mariscada, zarzuela de mariscos, caldeirada";
+const LADYFINGERS = "ladyfinger, lady finger, savoiardi, pavesini";
+const LICORICE = "licorice, liquorice, twizzler, red vine";
+const EGG_ROLLS = "egg roll, eggroll";
+const LAST: Record<string, string> = {
+  peanut: `${COLD_NOODLES}, ${EGG_ROLLS}`,
+  nut: `${COLD_NOODLES}, ${EGG_ROLLS}, ${MONT_BLANC}, bacio, baci di dama, brutti ma buoni`,
+  sesame: `${COLD_NOODLES}, ${KBBQ}`,
+  soy: `${COLD_NOODLES}, ${KBBQ}, ${KRAPAO}, ${EGG_ROLLS}, gado gado, tonkotsu`,
+  gluten: `${COLD_NOODLES}, ${KBBQ}, ${SACHER}, ${KRAPAO}, ${LADYFINGERS}, ${LICORICE}, ${EGG_ROLLS}, bacio di dama, baci di dama, tonkotsu, currywurst, bloody mary, fritto misto`,
+  dairy: `${SACHER}, ${MONT_BLANC}, bacio, baci di dama, meringata, vichyssoise, potage parmentier`,
+  egg: `${SACHER}, ${MONT_BLANC}, ${LADYFINGERS}, meringa, meringue, meringata, brutti ma buoni, tonkotsu`,
+  crustacean: `${PECEL}, ${SEA_SOUP}, gado gado, fritto misto, ${EGG_ROLLS}`,
+  mollusc: `${SEA_SOUP}, ${KRAPAO}, clamato`,
+  fish: `${SEA_SOUP}, ${KRAPAO}, gado gado, fritto misto, bloody mary, michelada, clamato`,
+  celery: `vichyssoise, tonkatsu, currywurst, ${EGG_ROLLS}, sopa de mariscos, sopa de marisco`,
+  mustard: "currywurst",
+  pork: `tonkatsu, tonkotsu, currywurst, ${EGG_ROLLS}`,
+  meat: `tonkatsu, tonkotsu, currywurst, ${EGG_ROLLS}, ${KBBQ}`,
+  tomato: "bloody mary, currywurst",
+  alcohol: "bloody mary",
+};
+
 const phrases = (list = "") => list.split(",").map((s) => words(s).join(" ")).filter(Boolean);
 const TERMS = new Map<string, string[]>(); // a word or phrase people type, and its families
 for (const [name, f] of Object.entries(FAMILIES)) {
@@ -304,7 +334,7 @@ function familyBlock(name: string): Block {
   let done = MADE.get(name);
   if (done) return done;
   const f = FAMILIES[name]!;
-  const own = [...phrases(f.say), ...phrases(f.in), ...phrases(f.has), ...phrases(MORE[name]), ...phrases(DEEP[name])].filter((p) => !TOO_WIDE.has(p));
+  const own = [...phrases(f.say), ...phrases(f.in), ...phrases(f.has), ...phrases(MORE[name]), ...phrases(DEEP[name]), ...phrases(LAST[name])].filter((p) => !TOO_WIDE.has(p));
   const not = phrases(f.not);
   const kinds = f.kind?.split(", ") ?? [];
   const skip = f.skip?.split(", ") ?? [];
@@ -389,15 +419,20 @@ const RUN_TOGETHER = phrases("chicken rice, duck rice, pork rice");
 // Said of food cooked dry, so that two things named together are two things on a plate.
 const DRY = new Set(words("grilled roasted roast baked boiled plain"));
 function namedDish(said: string[]): boolean {
-  if (said.some((w) => DRY.has(w))) return false;
   const all = ` ${said.join(" ")} `;
   const bare = ` ${said.filter((w) => !["with", "and", "a", "an", "the", "some"].includes(w)).join(" ")} `;
-  return PLAIN_DISHES.some((d) => bare.includes(` ${d} `)) || RUN_TOGETHER.some((d) => all.includes(` ${d} `));
+  // Cooked dry, two things joined by «and» or «with» are two things; run together they are still the dish.
+  const dry = said.some((w) => DRY.has(w));
+  return RUN_TOGETHER.some((d) => all.includes(` ${d} `))
+    || PLAIN_DISHES.some((d) => bare.includes(` ${d} `) && (!dry || all.includes(` ${d} `)));
 }
+const AMOUNT = /^\s*(?:\d+(?:[.,/]\d+)?|[½¼¾])\s*(?:x|g|kg|oz|lbs?|ml)?(?![a-z0-9])/i;
 /** Made only of plain foods: one unknown word and it is not. Baked beans out of a tin are a sauce. */
 export function plainOnly(name: string): boolean {
   if (unreadable(name)) return false;
-  const said = words(name);
+  // «chicken 65» is a dish: a digit or a symbol counts only as an amount in front.
+  if (/[^a-z\s,.'’&+!?;:()|-]/i.test(name.replace(AMOUNT, ""))) return false;
+  const said = words(name.replace(/&/g, " and "));
   if (` ${said.join(" ")} `.includes(" baked bean ") || namedDish(said)) return false;
   let found = false;
   for (let i = 0; i < said.length; ) {

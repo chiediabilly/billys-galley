@@ -14,7 +14,7 @@ import { amountOf, helping, listed } from "./lib/measures";
 import { asksLeft, biteNow, owed, progress, standing } from "./lib/progress";
 import { isEating, ownLines, portioned, tally } from "./lib/tally";
 import {
-  LINES, VARIANTS, ateTonight, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, onYourList, stumped, onlyPortion, parseAnswer, pick, plainPlate, saidAlone, prompt, quantity, roundFood, tokens, urgent, dinnerTalk, vague, voiceLine, words, eatenAgain, offAPlate, namesAllergen, vetSay,
+  LINES, VARIANTS, ateTonight, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, onYourList, stumped, onlyPortion, parseAnswer, pick, plainPlate, saidAlone, prompt, quantity, roundFood, tokens, urgent, dinnerTalk, vague, voiceLine, words, eatenAgain, offAPlate, namesAllergen, vetSay, asksOfFood,
   type Answer, type Rule,
 } from "./lib/billy";
 import { ALLERGY, SPOKEN_ROOM, TAMPA, asksAboutChest, bodyAche, dropBanned, dropCheckup, dropQuiz, factFor, isLow, leaks, namedFood, noNumbers, plainFood, soften, ORDERS, QUIPS, jokeOf, quipKind } from "./lib/character";
@@ -1106,7 +1106,11 @@ export function createApp(options: Options = {}) {
     let { say, mood } = answer;
     const careful = allergic(visit.profile);
     // At an allergy table only what may be said of his words is shown, spoken or remembered.
-    if (answer.model && careful) say = vetSay(say, heard, visit) ?? (answer.act === "chat" ? pick(VARIANTS.chat, visit) : LINES.gotIt);
+    // An eat, a fix and a dinner get code's own words there, whatever he wrote.
+    if (answer.model && careful) {
+      const kept = answer.act === "chat" ? vetSay(say, heard, visit) : null;
+      say = kept ?? (answer.act !== "dinner" && asksOfFood(heard) ? ALLERGY.ask : answer.act === "chat" ? pick(VARIANTS.chat, visit) : LINES.gotIt);
+    }
     // A chat that was nothing but an order wrote nothing: it must not claim it did.
     say = dropBanned(noNumbers(say)) || (answer.act === "chat" ? pick(VARIANTS.chat, visit) : LINES.gotIt);
     // An ache gets no advice from a cook, and nobody is sent to get it checked.
@@ -1206,11 +1210,11 @@ export function createApp(options: Options = {}) {
       return { say: ALLERGY.saw, mood: "worried" };
     }
     // Talk that wanders: the same way back is not used twice running, and by the third he just asks.
-    if (answer.model && answer.act === "chat" && !low) say = steer(say, visit);
+    if (answer.model && answer.act === "chat" && !low && say !== ALLERGY.ask) say = steer(say, visit);
     // And then back to food.
     if (sore && answer.model && answer.act === "chat" && !low && !/\b(eat|eating|ate|had|food|hungry|plate|snack|bite|fridge|icebox|dinner|lunch|breakfast)\b/i.test(say)) say = `${say} ${LINES.askFood}`;
     // Tired or low: softly. Dinner and its label warning, and the fixed lines, are left whole.
-    if (low && answer.act !== "dinner" && !Object.values(LINES).includes(say)) {
+    if (low && answer.act !== "dinner" && say !== ALLERGY.ask && !Object.values(LINES).includes(say)) {
       say = soften(say, null);
       mood = "soft";
     }

@@ -133,11 +133,13 @@ describe("the brain's words", () => {
       expect([s, say(s, "i had a sandwich")]).toEqual([s, null]);
     }
   });
-  test("it may repeat what they said they ate, and keeps its talk", () => {
-    expect(say("Pad thai, huh. Loud choice.", "i had pad thai")).toBe("Pad thai, huh. Loud choice.");
+  // FV: food talk is never his at an allergy table, repeated or not; only small talk is.
+  test("it repeats no food, and keeps small talk", () => {
+    expect(say("Pad thai, huh. Loud choice.", "i had pad thai")).toBeNull();
+    expect(say("Long day, huh.", "work was rough today")).toBe("Long day, huh.");
     expect(say("Pad thai again? Have more pad thai.", "i had pad thai")).toBeNull();
     expect(say("Pad thai, huh.", "can i have pad thai?")).toBeNull();
-    expect(say("Loud choice. Try the zorblat.", "i had toast")).toBe("Loud choice.");
+    expect(say("Loud choice. Try the zorblat.", "i had toast")).toBeNull();
     expect(say("Loud choice. Try the satay.", "i had toast")).toBeNull();
   });
   test("with no allergy nothing is touched", () => {
@@ -146,7 +148,7 @@ describe("the brain's words", () => {
 });
 
 test("the fixed lines never say a food is safe", () => {
-  expect(Object.keys(ALLERGY).sort()).toEqual(["changed", "saw", "vouch", "vouchOffer"]);
+  expect(Object.keys(ALLERGY).sort()).toEqual(["ask", "changed", "saw", "vouch", "vouchOffer"]);
   expect(ALLERGY.vouchOffer).toContain("PLATE");
   for (const line of Object.values(ALLERGY)) expect(line).not.toMatch(/\bsafe\b|\bfine\b|\bfree\b|\bwithout\b/i);
 });
@@ -162,7 +164,7 @@ describe("plain words can still be a dish", () => {
     expect(barred(judge("veggie burger", profile(["mustard"])))).toBe(true);
   });
   test("a dry cooking word says it is the two things on a plate", () => {
-    for (const d of ["grilled chicken and broccoli", "roast beef and broccoli", "grilled pepper steak"]) expect([d, barred(judge(d, p))]).toEqual([d, false]);
+    for (const d of ["grilled chicken and broccoli", "roast beef and broccoli", "grilled steak and pepper"]) expect([d, barred(judge(d, p))]).toEqual([d, false]);
   });
 });
 

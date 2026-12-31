@@ -424,4 +424,5 @@ export const ALLERGY = {
   vouchOffer: "I can't vouch for that one. I got PLATE for you instead.",
   saw: "Somethin' on your list may be in there. It's off the ticket.",
   changed: "The table changed while I was cookin'. Say it again.",
+  ask: "I don't make that call. Read the label, ask the cook.",
 };

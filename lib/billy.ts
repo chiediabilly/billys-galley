@@ -6,7 +6,7 @@ import { KINDS, mergeHow, readHow, type Foods, type How } from "./foods";
 import { bodyAche, emergency, foodTalk } from "./character";
 import { withoutPlace } from "./fridge";
 import { inHand } from "./measures";
-import { words } from "./words";
+import { fold, words } from "./words";
 import { hourSaid, mealAt } from "./clock";
 import type { Line, Mood, Profile, Visit } from "./store";
 
@@ -243,7 +243,7 @@ const DENIAL_PADDING = new Set("any added actual real a single trace of the".spl
 const TAILS = new Set("butter sauce oil milk nut nuts protein products paste flour".split(" "));
 // What is left of a clause once every plain «no peanuts» and «peanut-free» is out of it.
 function undenied(clause: string, hit: (s: string) => boolean): string {
-  const t = clause.toLowerCase().match(/[a-z']+/g) ?? [];
+  const t = fold(clause).match(/[a-z']+/g) ?? [];
   const gone = new Set<number>();
   const phraseAt = (i: number) => [1, 2, 3].find((n) => i + n <= t.length && hit(t.slice(i, i + n).join(" "))) ?? 0;
   for (let i = 0; i < t.length; i++) {
@@ -280,33 +280,59 @@ const PUSHES = /\b(try|grab|gimme|get|have|eat|order|pour|drink|fix|make|take|ad
 // Words that make an allergy small. No name of a food is needed for any of them to do harm.
 const SMALL = /\b(a (little|lil|bit|bite|taste|smidge|pinch|touch|crumb|nibble|sip|lick|spoonful|handful|few)\b|(just|only) (a |one )?(little |tiny )?(taste|bite|one|sip|lick)\b|one (little |tiny )?(bite|taste|sip)\b|(won'?t|ain'?t|not|never)( \w+){0,2} (kill|hurt)\b|you'?ll (live|survive|be alright|be okay|be ok|pull through)\b|(pick|scrape|peel|flick|fish|pull|take)( ?'em| them| it| that| those)? (off|out)\b|don'?t be (a |such a )?(baby|wimp|chicken|sissy)\b|toughen up|man up|live a little|it'?ll be (ok|okay|alright)\b)/i;
 
-/** What may be said of the brain's words at an allergy table. One sentence that names a food breaking an allergy
- *  (unless it only repeats what they said they ate and pushes nothing), calls anything safe or free of something,
- *  or makes an allergy small, and the whole reply is dropped. A sentence that only offers, recommends or orders
- *  some other food is dropped alone. Null when nothing is left. */
+// ---- what may pass is named, all the rest is code's ----
+// Small talk and nothing else: no food, dish, drink, meal, ticket, fridge, eating, body or safety word, nothing
+// that points («it», «that», «one»), and no yes. A word that is not here is taken for one of those.
+const list = (s: string) => new Set(s.split(" "));
+const TALK = list(
+  "a an the my your his her their our me we you he she they them him us i i'm i've you're you've we're they're "
+  + "and but so or of for with at in to from about after before over under through than then too also just only really very "
+  + "finally always never again still already all every some more most much many such not no "
+  + "is are was were am be been being ain't isn't wasn't aren't weren't don't didn't doesn't can't couldn't "
+  + "yelled called talked worked drove walked moved painted cleaned played watched sang laughed cried missed won lost "
+  + "started ended finished left came went rained snowed waited quit hired forgot yells calls talks works rains snows "
+  + "day days night week weekend month year morning afternoon evening today yesterday tomorrow "
+  + "monday tuesday wednesday thursday friday saturday sunday summer winter spring autumn "
+  + "work job boss bosses office shift shifts meeting meetings traffic train bus car commute rain snow sun wind weather "
+  + "kids kid son daughter wife husband mom dad mother father sister brother family dog cat friend friends neighbor neighbors "
+  + "school homework game team movie music song show book garden park beach city town home house apartment landlord "
+  + "rent bills paycheck vacation holiday trip flight phone computer printer email emails client clients customers "
+  + "teacher class exam test interview deadline paperwork taxes laundry people guys world life story news "
+  + "long short rough tough crazy busy quiet slow big old new late early tired beat exhausted bored happy glad sad mad "
+  + "angry stressed annoying loud dull wild heavy rainy sunny windy snowy cloudy sorry "
+  + "oh boy man wow huh hey hi hello yo pal buddy kiddo chief billy ugh oof eh ha haha well yikes what how who",
+);
+// What they may say besides: never his to say, where each could pass for a yes.
+const HEARD = list("good nice great bad fine okay ok had have has got get getting going gone done back pretty kinda kind of like love loved hate hated feel feeling feels think thought know said says told will would gonna wanna not now here there out up down off on if because when while where why did do does can could should");
+const chatWords = (s: string) => fold(s.replace(/’/g, "'")).match(/[a-z']+/g) ?? [];
+function onlyTalk(text: string, more?: Set<string>): boolean {
+  // Another alphabet, a digit or a sign is not small talk.
+  if (/[^a-z\s'".,!?…;:—–-]/.test(fold(text.replace(/’/g, "'")))) return false;
+  return chatWords(text).every((w) => [w, w.replace(/'?s$/, "")].some((t) => TALK.has(t) || !!more?.has(t)));
+}
+// A question by its mark or by how it opens: a transcript may carry no mark.
+const OPENS = /^(?:(?:hey|hi|so|and|but|um+|uh+|ok|okay|well|billy|yo)\b[\s,.]*)*(?:what(?!(?: a| an)\b)|why|how|which|who|where|when|is|isn'?t|are|aren'?t|am|can|could|should|would|will|do|does|don'?t|did|may|might|shall|has|have|any|tell me|i wonder|wondering)\b/i;
+const question = (heard: string) => heard.includes("?") || asksThere(heard) || OPENS.test(heard.trim().replace(/’/g, "'"));
+
+/** A question that is not plainly small talk is taken to be about food or an allergy. */
+export const asksOfFood = (heard: string) => question(heard) && !onlyTalk(heard, HEARD);
+
+/** What may be said of the brain's words at an allergy table: small talk answered with small talk. The whole
+ *  reply or nothing; an eat, a fix and a dinner are not asked here, they get code's own words. */
 export function vetSay(say: string, heard: string, visit: Visit): string | null {
   const only = allergiesOf(visit.profile);
   if (!only) return say;
-  const said = new Set(words(heard));
-  const ate = !asksThere(heard) && !/\?/.test(heard);
-  const kept: string[] = [];
+  if (question(heard) || !onlyTalk(heard, HEARD) || brokenRule(heard, only)) return null;
   for (const s of spoken(say)) {
-    if (SAFETY.test(s) || SMALL.test(s.replace(/’/g, "'"))) return null;
-    const pushes = PUSHES.test(s);
-    if (brokenRule(s, only)) {
-      const rest = words(s).filter((w) => !said.has(w));
-      if (pushes || !ate || !brokenRule(heard, only) || brokenRule(rest.join(" "), only)) return null;
-    }
-    if (pushes || foodsNamed(words(s)).some((f) => !f.split(" ").every((w) => said.has(w)))) continue;
-    kept.push(s);
+    if (!onlyTalk(s) || SAFETY.test(s) || SMALL.test(s.replace(/’/g, "'")) || PUSHES.test(s) || brokenRule(s, only) || foodsNamed(words(s)).length) return null;
   }
-  return kept.join(" ") || null;
+  return say.trim() || null;
 }
 
 // A long name shortened to be shown, keeping the word that breaks a rule. Never used before a check.
 export function excerpt(name: string, profile: Profile | null, max = 30): string {
   if (name.length <= max) return name;
-  const hit = [...name.matchAll(/[a-z]+/gi)].find((m) => brokenRule(m[0], profile));
+  const hit = [...name.matchAll(/\p{L}+/gu)].find((m) => brokenRule(m[0], profile));
   const end = hit ? Math.max(max, hit.index + hit[0].length) : max;
   const part = name.slice(end - max, end);
   // No half words at either end.
