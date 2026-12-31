@@ -93,12 +93,6 @@ export function placematsHTML(people, seat) {
   return tab("", "Everybody") + people.map((n) => tab(n, n)).join("");
 }
 
-/** The check he is already writing when a stranger walks in. Nobody's: it never reaches the server. */
-export const SAMPLE = {
-  rows: [{ id: "sample", at: "", who: "", what: "Cereal over the sink" }],
-  tally: { strokes: 1, word: "Somethin' in the tank" }, drawn: false, missing: null,
-};
-
 const day = (date) => {
   const d = new Date(`${date}T12:00:00Z`);
   return Number.isNaN(d.getTime()) ? String(date ?? "")

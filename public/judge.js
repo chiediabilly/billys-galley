@@ -37,7 +37,19 @@ export function createTour(app) {
   const el = { meet: $("gc-meet"), tour: $("gc-tour"), how: $("gc-how"), ready: $("gc-ready"), jump: $("gc-jump"), skip: $("gc-skipbeat"),
     picture: $("gc-picture"), body: $("gc-picture-body"), end: $("gc-end"), line: $("gc-end-line"), keep: $("gc-keepit"), again: $("gc-again") };
   const body = document.body;
-  let on = new URLSearchParams(location.search).has("judge");
+  // The address alone starts nothing: only a demo under way goes on, at the same beat, after a reload.
+  const AT = "gc-demo";
+  const under = (value) => {
+    try {
+      if (value === undefined) return sessionStorage.getItem(AT) === "1";
+      if (value) sessionStorage.setItem(AT, "1");
+      else sessionStorage.removeItem(AT);
+    } catch {}
+    return false;
+  };
+  const asked = new URLSearchParams(location.search).has("judge");
+  if (!asked) under(false);
+  let on = asked && under();
   let beat = 0;
   let waiting = 0; // the picture's and the last card's timers
   let carding = 0;
@@ -107,6 +119,7 @@ export function createTour(app) {
   /** The first tap answers on screen before the kitchen does. */
   function enter(what) {
     on = true;
+    under(true);
     body.classList.add("gc-touring");
     body.classList.remove("gc-new");
     el.meet.hidden = true;
@@ -125,16 +138,18 @@ export function createTour(app) {
     });
   }
 
-  el.meet.addEventListener("click", () => {
-    app.unlock();
+  /** From the welcome or from «Meet Billy»: the address says the demo is on, and it starts from the top. */
+  function start() {
     const url = new URL(location.href);
     url.searchParams.set("judge", "");
     history.replaceState(null, "", url);
-    enter("again");
-  });
+    return enter("again");
+  }
+  el.meet.addEventListener("click", () => { app.unlock(); start(); });
   el.again.addEventListener("click", () => { app.unlock(); enter("again"); });
   el.keep.addEventListener("click", () => {
     app.keep();
+    under(false);
     try { localStorage.setItem(MET_HIM, "1"); } catch {}
     const url = new URL(location.href);
     url.searchParams.delete("judge");
@@ -192,6 +207,7 @@ export function createTour(app) {
   if (on) { beat = 1; draw(); beat = 0; }
   return {
     get on() { return on; },
+    start,
     paint,
     busy(off) { for (const b of [el.jump, el.skip, el.meet, el.again, ...el.ready.children]) b.disabled = off; },
     /** A reload, or the address itself: the same beat as before. */

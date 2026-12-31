@@ -321,7 +321,7 @@ describe("the page", () => {
 
   test("while the tour is on, the sheet, My table and Wipe stay shut", async () => {
     const js = await Bun.file(new URL("../public/app.js", import.meta.url)).text();
-    for (const head of ["const wipe = () => {", "function openTable() {", "function askAllergies(then) {"]) {
+    for (const head of ["const wipe = () => {", "function openTable(then, first) {", "function askAllergies(then) {"]) {
       const at = js.indexOf(head);
       expect(at).toBeGreaterThan(0);
       const first = js.slice(at + head.length).split("\n").map((l) => l.trim()).find((l) => l && !l.startsWith("//"));

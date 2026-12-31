@@ -1,15 +1,15 @@
 // The counter: hold and talk, or type. Ties Billy (billy.js) and setup (setup.js) to the server.
 // Both of those may be missing; the counter works without them.
 import { quicken, PACE, DEEP } from "./voice.js";
-import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, clockLabel, lineSheetHTML, claimSheetHTML, recipeSheetHTML, placematsHTML, potModel, leftHTML, SAMPLE } from "./check.js";
+import { checkModel, checkHTML, dinnerHTML, chestHTML, copySheetHTML, clockLabel, lineSheetHTML, claimSheetHTML, recipeSheetHTML, placematsHTML, potModel, leftHTML } from "./check.js";
 import { showSign, forgetSign, tellAllergy } from "./sign.js";
 import { createTour } from "./judge.js";
 import { createLoud } from "./loud.js";
+import { showWelcome } from "./welcome.js";
 
 export const MAX_MS = 14500; // the server refuses more than 15 s
 const MIN_MS = 350;
 const SLIDE_PX = 80;
-const SAMPLE_MS = 3600;
 const AWAY_MS = 30000;
 const LATE_MS = 8000; // a voice this late gets a silent mouth instead
 const THINK_MS = 2100; // one round of his thinking move
@@ -91,9 +91,9 @@ export const PUSH_LINES = {
   on: "He messages this device when you forget to eat.",
 };
 
-/** Never been here: nobody at the table, nothing on the check, never saw him work. */
-// Somebody who is already ordering has no use for a sample laid over their check.
-export const firstVisit = (state, met, ordering) => !met && !ordering && !state?.profile && !state?.check?.lines?.length;
+/** A newcomer, for the welcome screen: nobody at the table, nothing on the check now or yesterday, never let in. */
+// Somebody who is already ordering has no use for a screen laid over their check.
+export const firstVisit = (state, met, ordering) => !met && !ordering && !state?.profile && !state?.check?.lines?.length && !state?.yesterday;
 /** A table with only the allergies known: what the one short sheet saves. */
 export function quickProfile(allergies, tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC") {
   return {
@@ -399,14 +399,15 @@ async function boot() {
     el.scroll.scrollTo({ top: top - 28, behavior: calm.matches ? "auto" : "smooth" });
   }
   document.addEventListener("pointerdown", () => { follow = null; });
-  const MET = "gc-met", SEAT = "gc-seat";
+  const SEAT = "gc-seat";
+  // In from the welcome; the demo's «Keep him» asks for the table next; a demo he was kept from.
+  const WELCOMED = "gc-welcomed", SET_NEXT = "gc-set-next", TOURED = "gc-toured";
   const keep = {
     get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
     set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
   };
   let seat = keep.get(SEAT); // whose placemat is up; null is everybody
   function apply(next, mood) {
-    stopSample();
     const prev = state;
     state = next;
     const names = peopleNow();
@@ -515,47 +516,21 @@ async function boot() {
     el.paper.innerHTML = checkHTML(checkModel(state, state, seat));
   });
 
-  /* ---------- first laugh: he is already at work, then slides you a blank one ---------- */
-  let sample = 0;
-  function stopSample() {
-    if (!sample) return false;
-    clearTimeout(sample);
-    sample = 0;
-    el.paper.classList.remove("gc-sample");
-    return true;
-  }
-  function startSample() {
-    el.paper.innerHTML = checkHTML(SAMPLE);
-    el.paper.classList.add("gc-sample");
-    show("Waterfront table. Very exclusive.");
-    billy.act("write");
-    sample = setTimeout(endSample, SAMPLE_MS);
-  }
-  function endSample() {
-    if (!sample) return;
-    // The sample leaves as a copy, so the real check is there for a finger straight away.
-    const gone = el.paper.cloneNode(true);
-    stopSample();
-    el.paper.innerHTML = checkHTML(checkModel(state, state, seat));
-    keep.set(MET, "1");
+  /* ---------- a newcomer: the welcome, and nothing else to read ---------- */
+  let welcome = null;
+  const leaveWelcome = () => { welcome?.close(); welcome = null; };
+  /** They are on the counter for good: the sign hangs there, and the welcome does not come back. */
+  function letIn() {
+    keep.set(WELCOMED, "1");
+    show(openerFor(state));
     showSign();
-    if (!calm.matches && el.paper.animate) {
-      gone.removeAttribute("id");
-      gone.classList.add("gc-gone");
-      gone.setAttribute("aria-hidden", "true");
-      gone.style.top = `${el.paper.offsetTop}px`;
-      el.scroll.append(gone);
-      gone.animate([{ transform: "none" }, { transform: "translateX(-115%) rotate(-7deg)" }],
-        { duration: 300, easing: "cubic-bezier(.77, 0, .175, 1)", fill: "forwards" }).onfinish = () => gone.remove();
-      move(el.paper, [{ transform: "translateX(110%) rotate(3deg)" }, { transform: "none" }], 340);
-    }
-    show("What're you having?");
-    play("tear", "point");
-    if (window.matchMedia("(pointer: fine)").matches) el.input.focus({ preventScroll: true });
   }
-  // Any touch or key means the customer is ready: no waiting for the show to end.
-  document.addEventListener("pointerdown", endSample, true);
-  document.addEventListener("keydown", endSample, true);
+  function openWelcome() {
+    welcome = showWelcome({
+      onSet: () => { unlock(); openTable(letIn, true); leaveWelcome(); el.host.querySelector(".su-ask")?.focus({ preventScroll: true }); },
+      onDemo: () => { unlock(); leaveWelcome(); tour.start(); },
+    });
+  }
 
   /* ---------- the chest ---------- */
   let opened = false;
@@ -1065,7 +1040,8 @@ async function boot() {
       el.rail.innerHTML = "";
       el.input.value = "";
       store.set("");
-      keep.set(MET, null);
+      keep.set(WELCOMED, null);
+      keep.set(TOURED, null);
       sit(null);
       forgetSign();
       await dropPush();
@@ -1073,13 +1049,12 @@ async function boot() {
       keep.set(TOLD, null);
       paintPush();
       apply(next);
-      play("tear");
-      startSample();
+      openWelcome(); // the next visit is a first visit, and it starts now
     });
   };
-  function openTable() {
+  /** then: after it is closed or sent. first: straight from the welcome, with nothing but the setup on it. */
+  function openTable(then, first) {
     if (!setup || tour?.on) return;
-    endSample();
     silence();
     dropOpen();
     el.host.replaceChildren();
@@ -1088,7 +1063,7 @@ async function boot() {
       profile: state?.profile ?? null,
       goal: state?.goal ?? null,
       speak: (text) => { unlock(); show(text); },
-      onClose: closeTable,
+      onClose: () => { closeTable(); then?.(); },
       onWipe: wipe,
       onDone: async (profile) => {
         unlock();
@@ -1098,10 +1073,11 @@ async function boot() {
           billy.act("wave");
           show("Got it. Now tell me what you're eating.");
         });
+        if (then) { keep.set(WELCOMED, "1"); showSign(); }
       },
     });
     addMessages();
-    addSkips();
+    if (!first) addSkips();
   }
   /** Somebody new has the way in where the skips were: the skips are kept here. */
   function addSkips() {
@@ -1145,7 +1121,7 @@ async function boot() {
       },
     });
   }
-  el.table.addEventListener("click", openTable);
+  el.table.addEventListener("click", () => openTable());
 
   /* ---------- he bugs you ---------- */
   const title = document.title;
@@ -1307,9 +1283,12 @@ async function boot() {
     clock: (hhmm) => { el.clock.textContent = clockLabel(hhmm); },
     // Another check is coming: nothing of the last one is compared with it.
     fresh: () => { state = null; painted = false; seat = null; atDoor = false; el.rail.innerHTML = ""; },
-    // They keep him: the normal page, with no sample laid over their own check.
-    keep: () => keep.set(MET, "1"),
+    // They keep him: the normal page, and their own table is what comes up on it.
+    keep: () => keep.set(SET_NEXT, "1"),
   });
+  // Probably new: the counter is not shown for a blink before the welcome covers it.
+  if (!tour.on && ![WELCOMED, TOURED, "gc-met", SET_NEXT].some(keep.get)) document.body.classList.add("gc-arriving");
+  const arrivedOnScreen = () => document.body.classList.remove("gc-arriving");
   async function start() {
     await Promise.all([billyReady, import("./setup.js").then((m) => { setup = m.openSetup; allergySheet = m.openAllergies; }).catch(() => {})]);
     try {
@@ -1317,6 +1296,7 @@ async function boot() {
       else apply(await api("/api/state", {}, true));
     } catch (err) {
       el.say.textContent = err.say;
+      arrivedOnScreen();
       arrived();
       return setTimeout(start, 4000);
     }
@@ -1325,9 +1305,13 @@ async function boot() {
     if (tour.on) return;
     fetchAhead();
     initPush();
-    if (firstVisit(state, keep.get(MET), busy)) startSample();
-    else if (busy) keep.set(MET, "1");
-    else show(openerFor(state));
+    const kept = keep.get(SET_NEXT);
+    keep.set(SET_NEXT, null);
+    if (kept && setup) openTable(letIn, true);
+    // Without setup.js there is nothing for the big button to open: the plain counter.
+    else if (setup && firstVisit(state, keep.get(WELCOMED) || keep.get(TOURED), busy)) openWelcome();
+    else if (!busy) show(openerFor(state));
+    arrivedOnScreen();
     await seen();
     if (state.profile || state.nudge) listenForBell();
   }
