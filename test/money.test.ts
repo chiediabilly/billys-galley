@@ -43,12 +43,13 @@ describe("size and length", () => {
 describe("reserve, then reconcile", () => {
   test("a reservation that would pass the month's credits is refused", () => {
     const caps = openCaps(openStore(":memory:"), 100);
-    expect(caps.reserve(200, NOON)).toBe(false);
-    expect(caps.reserve(80, NOON)).toBe(true);
-    expect(caps.reserve(80, NOON)).toBe(false);
-    caps.settle(80, 10, NOON);
-    expect(caps.reserve(80, NOON)).toBe(true);
-    expect(caps.reserve(80, Date.parse("2027-01-01T00:00:01Z"))).toBe(true); // the 1st
+    expect(caps.reserve(200, NOON)).toBeNull();
+    const slip = caps.reserve(80, NOON)!;
+    expect(slip).not.toBeNull();
+    expect(caps.reserve(80, NOON)).toBeNull();
+    caps.settle(slip, 10);
+    expect(caps.reserve(80, NOON)).not.toBeNull();
+    expect(caps.reserve(80, Date.parse("2027-01-01T00:00:01Z"))).not.toBeNull(); // the 1st
   });
   test("thinking costs no voice credits", async () => {
     const c = counted({ usage: { input_tokens: 100, output_tokens: 20 } });

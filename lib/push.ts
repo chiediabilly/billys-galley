@@ -1,4 +1,5 @@
 // He messages you with the page closed: real web push (RFC 8030, 8291, 8292), WebCrypto only, no package.
+import type { Database } from "bun:sqlite";
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, linkSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { labelled, unknownAllergies } from "./billy";
@@ -35,6 +36,33 @@ export async function readSub(input: unknown, origin: string): Promise<Sub | nul
   try { await crypto.subtle.importKey("raw", unb64u(p256dh), EC, false, []); } catch { return null; } // not a point on the curve
   return { endpoint, p256dh: b64u(unb64u(p256dh)), auth: b64u(unb64u(auth)), origin };
 }
+
+// ---- whose counter a phone's address is on ----
+// The database looks for the address; script never walks every phone.
+function holders(db: Database, endpoint: string): { id: string; data: string; sub: Sub }[] {
+  const rows = db.query(`SELECT push.visitor AS id, push.data AS data, s.value AS sub FROM push, json_each(push.data, '$.subs') AS s
+    WHERE instr(push.data, ?1) AND json_extract(s.value, '$.endpoint') = ?2`)
+    .all(JSON.stringify(endpoint).slice(1, -1), endpoint) as { id: string; data: string; sub: string }[];
+  return rows.map((r) => ({ id: r.id, data: r.data, sub: JSON.parse(r.sub) as Sub }));
+}
+const sameKeys = (a: Sub, b: Sub) => a.p256dh === b.p256dh && a.auth === b.auth;
+
+/** Whether `id` may register this phone. With both keys matching it is taken off any other counter; with one
+ * off, nothing is touched and the answer is no. Call it inside `store.locked`, then save the phone. */
+export function claimEndpoint(db: Database, id: string, sub: Sub): boolean {
+  const others = holders(db, sub.endpoint).filter((h) => h.id !== id);
+  if (!others.every((h) => sameKeys(h.sub, sub))) return false;
+  for (const other of others) {
+    const phone = JSON.parse(other.data) as Phone;
+    phone.subs = phone.subs.filter((s) => s.endpoint !== sub.endpoint);
+    db.run("UPDATE push SET data = ? WHERE visitor = ?", [JSON.stringify(phone), other.id]);
+  }
+  return true;
+}
+
+/** Still on this counter, with these keys: ask just before `deliver`. */
+export const registered = (db: Database, id: string, sub: Sub): boolean =>
+  holders(db, sub.endpoint).some((h) => h.id === id && sameKeys(h.sub, sub));
 
 // ---- RFC 8291: one aes128gcm record. `fixed` is for the test against the RFC's own example. ----
 export async function encrypt(plain: Uint8Array, to: { p256dh: string; auth: string }, fixed?: { salt: Uint8Array; keys: JsonWebKey }) {

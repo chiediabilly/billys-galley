@@ -1,5 +1,6 @@
 // The guard. Turns are counted per UTC day; ElevenLabs credits per calendar month.
 // Thinking costs next to nothing; the voice is what runs out, so only the voice has a budget.
+import type { Meter } from "./ai";
 import type { Store } from "./store";
 
 export const PER_VISITOR = 60;
@@ -25,13 +26,35 @@ export const VISITOR_CREDITS = 1500;
 export const CREDITS_PER_CHAR = 0.2;
 // Speech to text is 330 credits a minute, https://elevenlabs.io/pricing
 export const CREDITS_PER_SECOND = 330 / 60;
+// Our count ran under ElevenLabs' own: 6,484 against 7,177 in December. Every figure carries this on top.
+export const SAFETY = 1.12;
+// The longest recording let in, in whole seconds: what hearing is held at.
+export const HOLD_SECONDS = MAX_SECONDS + 1;
+/** What ElevenLabs says it billed, as the meter counts it. */
+export const billedCredits = (cost: number) => cost * SAFETY;
+/** Held before a line is spoken. */
+export const speechCredits = (chars: number) => billedCredits(voiceCredits(chars));
+/** Held before hearing with no figure; charged after it by the seconds reported, rounded up. */
+export const hearCredits = (seconds?: number) =>
+  billedCredits((Number.isFinite(seconds) && seconds! > 0 ? Math.ceil(seconds!) : HOLD_SECONDS) * CREDITS_PER_SECOND);
+// Haiku 5.5, dollars a million tokens: Anthropic's pricing page, read 31/12/2026.
+const DOLLARS_IN = 0.1;
+const DOLLARS_OUT = 0.5;
+// The brain's day. The credit left has to last until 07/01.
+export const BRAIN_DOLLARS_A_DAY = 10;
+// One reservation: what, when and whose. It can be settled once.
+export type Slip = { credits: number; month: string; day: string; payer: string | null; done?: boolean };
 const LONGEST_LINE = 200; // with its tags
 export const voiceCredits = (chars: number) => chars * CREDITS_PER_CHAR;
 // What one spoken turn can use at worst.
-const WORST_TURN = voiceCredits(LONGEST_LINE) + MAX_SECONDS * CREDITS_PER_SECOND;
+const WORST_TURN = speechCredits(LONGEST_LINE) + hearCredits();
 
-export function openCaps(store: Store, limit: number, each: number = VISITOR_CREDITS, daily: number = DAY_CREDITS) {
+export function openCaps(store: Store, limit: number, each: number = VISITOR_CREDITS, daily: number = DAY_CREDITS, dollars: number = BRAIN_DOLLARS_A_DAY) {
   const { db } = store;
+  // The brain's tokens, by day.
+  db.run("CREATE TABLE IF NOT EXISTS brain (day TEXT PRIMARY KEY, input REAL, output REAL)");
+  const budget = Number.isFinite(dollars) && dollars >= 0 ? dollars : BRAIN_DOLLARS_A_DAY;
+  const cost = (input: number, output: number) => (input * DOLLARS_IN + output * DOLLARS_OUT) / 1e6;
   const day = (now: number) => new Date(now).toISOString().slice(0, 10);
   const hour = (now: number) => new Date(now).toISOString().slice(0, 13);
   const month = (now: number) => new Date(now).toISOString().slice(0, 7);
@@ -47,6 +70,35 @@ export function openCaps(store: Store, limit: number, each: number = VISITOR_CRE
     db.run("INSERT INTO day_credits VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET used = used + excluded.used", [day(now), credits]);
     if (visitor) db.run("INSERT INTO visitor_credits VALUES (?, ?, ?) ON CONFLICT (day, visitor) DO UPDATE SET used = used + excluded.used", [day(now), visitor, credits]);
   };
+
+  // Updates only: a day since purged, or a payer since wiped, gets no row of its own back.
+  function settleSlip(slip: Slip, actual: number) {
+    if (slip.done || !(Number.isFinite(actual) && actual >= 0)) return;
+    slip.done = true;
+    const by = actual - slip.credits;
+    db.run("UPDATE credits SET used = used + ? WHERE month = ?", [by, slip.month]);
+    db.run("UPDATE day_credits SET used = used + ? WHERE day = ?", [by, slip.day]);
+    if (slip.payer) db.run("UPDATE visitor_credits SET used = used + ? WHERE day = ? AND visitor = ?", [by, slip.day, slip.payer]);
+  }
+
+  // What the gateway asks before every call to the brain, and tells after it.
+  function brainMeter(now: () => number): Meter {
+    return {
+      hold(input, output) {
+        const when = day(now());
+        const spent = db.query("SELECT input, output FROM brain WHERE day = ?").get(when) as { input: number; output: number } | null;
+        if (cost((spent?.input ?? 0) + input, (spent?.output ?? 0) + output) > budget) return null;
+        db.run("INSERT INTO brain VALUES (?, ?, ?) ON CONFLICT (day) DO UPDATE SET input = input + excluded.input, output = output + excluded.output", [when, input, output]);
+        return { day: when, input, output };
+      },
+      settle(slip, usage) {
+        const input = usage?.input_tokens, output = usage?.output_tokens;
+        if (slip.done || !Number.isFinite(input) || !Number.isFinite(output)) return;
+        slip.done = true;
+        db.run("UPDATE brain SET input = input + ?, output = output + ? WHERE day = ?", [input! - slip.input, output! - slip.output, slip.day]);
+      },
+    };
+  }
 
   // A turn counted this week, or a first turn on record: not a newcomer.
   const isKnown = (visitor: string) =>
@@ -89,14 +141,16 @@ export function openCaps(store: Store, limit: number, each: number = VISITOR_CRE
       return true;
     },
     // Held before every paid call, so a call that dies without reporting is still counted.
-    reserve(credits: number, now: number, visitor?: string): boolean {
-      if (!affords(credits, now, visitor)) return false;
+    reserve(credits: number, now: number, visitor?: string): Slip | null {
+      if (!affords(credits, now, visitor)) return null;
       add(credits, now, visitor);
-      return true;
+      return { credits, month: month(now), day: day(now), payer: visitor ?? null };
     },
-    // Swaps the reservation for what the call reported.
-    settle(reserved: number, actual: number, now: number, visitor?: string) {
-      add(actual - reserved, now, visitor);
+    // Swaps the reservation for what the call reported. The four-figure form goes when server.ts holds slips.
+    settle(slip: Slip | number, actual: number, now?: number, visitor?: string) {
+      if (typeof slip === "number") add(actual - slip, now!, visitor);
+      else settleSlip(slip, actual);
     },
+    brainMeter,
   };
 }
