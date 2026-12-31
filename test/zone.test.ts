@@ -29,7 +29,7 @@ describe("X-Zone", () => {
   test("junk is ignored", async () => {
     for (const bad of ["Mars/Olympus", "x".repeat(70), ""]) expect((await zoned().state(bad)).clock).toBe("12:00");
     const v = zoned();
-    await v.state(NY);
+    await v.say("a bagel", NY);
     expect((await v.state("Nowhere")).clock).toBe("07:00");
   });
 

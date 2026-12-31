@@ -13,7 +13,10 @@ fly sprites exec -o "$org" -s "$sprite" -- bash -c "
   set -eu
   mkdir -p ~/data ~/versions/$version
   tar xzf /tmp/app-$version.tgz -C ~/versions/$version
-  ln -sfn ~/versions/$version ~/live"
+  was=\$(readlink ~/live || true)
+  bun ~/versions/$version/bin/tick.ts --copy
+  ln -sfn ~/versions/$version ~/live
+  if [ -n \"\$was\" ]; then echo \"To go back: fly sprites exec -o $org -s $sprite -- ln -sfn \$was /home/sprite/live && fly sprites services restart -o $org $sprite http\"; fi"
 fly sprites services register -o "$org" "$sprite" http --port 8080 --protocol http --restart always -- bash /home/sprite/live/bin/start.sh
 fly sprites services restart -o "$org" "$sprite" http
 echo "$version is on $sprite"

@@ -59,7 +59,7 @@ describe("Wipe while a body is still being read", () => {
     test(path, async () => {
       const db = file();
       const { app } = kitchen({ db });
-      const cookie = (await visitor(app).send("/api/state")).set!.split(";")[0]!;
+      const cookie = (await visitor(app).post("/api/undo", {})).set!.split(";")[0]!;
       let control!: ReadableStreamDefaultController<Uint8Array>;
       const stream = new ReadableStream<Uint8Array>({ start: (c) => { control = c; } });
       const late = app.handle(new Request("http://billy.test" + path, { method: "POST", headers: { cookie }, body: stream }));
@@ -74,7 +74,7 @@ describe("Wipe while a body is still being read", () => {
 
 test("Wipe while a recording is being heard: «same as yesterday» is refused too", async () => {
   const s = setUp("/v1/speech-to-text");
-  const id = idOf((await s.v.send("/api/state")).set);
+  const id = idOf((await s.v.post("/api/undo", {})).set);
   s.arm();
   const late = s.v.record();
   await s.waiting;

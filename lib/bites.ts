@@ -184,10 +184,15 @@ export function dinnerServed(visit: Visit): boolean {
   if (visit.lines.some((l) => l.copyOf === `tonight:${plate}`)) return true;
   // «Chicken and rice» may stand there as a chicken and a rice, written in one go.
   const evening = visit.lines.filter((l) => minutesOf(l.at) >= from);
-  return evening.some((one) => {
-    const together = new Set(evening.filter((l) => l.at === one.at && l.who === one.who).flatMap((l) => words(l.what)));
-    return said(plate).every((w) => together.has(w));
-  });
+  // Gathered once: a long check is not read again for each of its lines.
+  const written = new Map<string, Set<string>>();
+  for (const l of evening) {
+    const key = `${l.at}\n${l.who}`;
+    const together = written.get(key) ?? written.set(key, new Set()).get(key)!;
+    for (const w of words(l.what)) together.add(w);
+  }
+  const wanted = said(plate);
+  return [...written.values()].some((together) => wanted.every((w) => together.has(w)));
 }
 
 /** Nothing more today: a full day, or fed with dinner eaten or closing time past. */

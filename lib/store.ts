@@ -1,4 +1,6 @@
 import { Database } from "bun:sqlite";
+import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, unlinkSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { How } from "./foods";
 
 export type Line = {
@@ -83,6 +85,53 @@ export const KEEP_DAYS = 7; // voice files and counters
 const KEEP_MS = KEEP_DAYS * 86400_000;
 export const VISITOR_DAYS = 30; // a visitor's row, counted from the last visit
 export const TIMINGS_KEPT = 300; // of everybody's turns: how long each took
+// A check has an end: past these nothing is added to a day.
+export const CHECK_LINES = 150;
+export const CHECK_CHARS = 12_000; // of line text
+export const LINE_CHARS = 1000;
+export const NEW_ROWS_AN_HOUR = 3000; // new counters, for everybody
+export const PURGE_BATCH = 500;
+export const BACKUP_DAYS = 3; // a safety copy is gone this long after it was made
+
+// As many of `more` as a check that holds `have` still takes.
+export function fitting(have: Line[], more: Line[]): Line[] {
+  let n = have.length, chars = have.reduce((sum, l) => sum + l.what.length, 0);
+  return more.filter((l) => {
+    if (n >= CHECK_LINES || l.what.length > LINE_CHARS || chars + l.what.length > CHECK_CHARS) return false;
+    n++;
+    chars += l.what.length;
+    return true;
+  });
+}
+
+// One copy a day beside the live file, and its own old ones go. `fresh` makes today's again.
+export function backup(path: string, now: number, fresh = false): string | null {
+  if (path === ":memory:" || !existsSync(path)) return null;
+  const dir = join(dirname(path), "backups");
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  // First, so that a copy that fails still forgets.
+  const last = day(now - BACKUP_DAYS * 86400_000);
+  for (const name of readdirSync(dir)) {
+    const made = name.match(/^billy-(\d{4}-\d{2}-\d{2})\.db$/)?.[1];
+    if (made && made <= last) unlinkSync(join(dir, name));
+  }
+  const copy = join(dir, `billy-${day(now)}.db`);
+  if (!fresh && existsSync(copy)) return copy;
+  const part = `${copy}.part`;
+  if (existsSync(part)) unlinkSync(part);
+  const db = new Database(path);
+  try {
+    db.run("PRAGMA busy_timeout = 5000");
+    db.run("VACUUM INTO ?", [part]);
+  } finally {
+    db.close();
+  }
+  chmodSync(part, 0o600);
+  renameSync(part, copy);
+  return copy;
+}
+
 export const blankVisit = (): Visit => ({
   profile: null, day: "", jump: null, mood: "opening", lines: [], nextId: 1, dinner: null, had: [], nahs: [], rang: {},
   past: [], first: "", visited: "", days: 0, chestOpened: false, turns: 0, said: [], low: "", tampa: 0, tampaDay: "", zone: "", fridge: false, off: 0, undo: null, moves: {},
@@ -123,8 +172,56 @@ export function openStore(path: string) {
   // How long a turn took, on the phone and here: only the newest few. No words, no food.
   db.run("CREATE TABLE IF NOT EXISTS timings (at INTEGER, visitor TEXT, kind TEXT, words_ms INTEGER, sound_ms INTEGER, server_ms INTEGER)");
 
+  // Whose seat on the guided path each seat row is. Filled once, from the rows already there.
+  if (!db.query("SELECT 1 FROM sqlite_master WHERE name = 'seats'").get()) {
+    db.transaction(() => {
+      db.run("CREATE TABLE IF NOT EXISTS seats (seat TEXT PRIMARY KEY, owner TEXT)");
+      db.run("INSERT OR IGNORE INTO seats SELECT id, json_extract(data, '$.judge.by') FROM visitors WHERE json_extract(data, '$.judge.by') IS NOT NULL");
+    }).immediate();
+  }
+  // New counters made, by hour.
+  db.run("CREATE TABLE IF NOT EXISTS newrows (hour TEXT PRIMARY KEY, n INTEGER)");
+  // Nothing an ordinary request asks may walk a table that grows with strangers.
+  for (const [name, on] of [["seats_owner", "seats(owner)"], ["seen_at", "seen(at)"], ["turns_visitor", "turns(visitor)"], ["thoughts_visitor", "thoughts(visitor)"],
+    ["credits_visitor", "visitor_credits(visitor)"], ["lies_at", "lies(at)"], ["lies_visitor", "lies(visitor)"], ["firsts_hour", "firsts(hour)"], ["voice_created", "voice(created)"]])
+    db.run(`CREATE INDEX IF NOT EXISTS ${name} ON ${on}`);
+  // A row from before `seen` counts from the day it was made; the purge finds them all there.
+  db.run("INSERT INTO seen SELECT id, created FROM visitors WHERE id NOT IN (SELECT visitor FROM seen)");
+
+  // Everything kept under one id, and under every seat of theirs.
+  function drop(id: string) {
+    for (const { seat } of db.query("SELECT seat FROM seats WHERE owner = ?").all(id) as { seat: string }[]) if (seat !== id) drop(seat);
+    db.run("DELETE FROM visitors WHERE id = ?", [id]);
+    for (const table of ["seen", "voice", "readings", "push", "timings"]) db.run(`DELETE FROM ${table} WHERE visitor = ?`, [id]);
+    db.run("DELETE FROM seats WHERE seat = ?", [id]);
+    db.run("DELETE FROM seats WHERE owner = ?", [id]);
+  }
+  const hourOf = (now: number) => new Date(now).toISOString().slice(0, 13);
+
   return {
     db,
+    drop: db.transaction(drop),
+    // Thirty days without a visit: gone, whether or not the purge has got to it.
+    stale(id: string, now: number): boolean {
+      const seen = db.query("SELECT at FROM seen WHERE visitor = ?").get(id) as { at: number } | null;
+      return !!seen && seen.at <= now - VISITOR_DAYS * 86400_000;
+    },
+    // A stool for one more counter this hour, if there is one.
+    admit(now: number, most: number): boolean {
+      const made = db.query("SELECT n FROM newrows WHERE hour = ?").get(hourOf(now)) as { n: number } | null;
+      if ((made?.n ?? 0) >= most) return false;
+      db.run("INSERT INTO newrows VALUES (?, 1) ON CONFLICT (hour) DO UPDATE SET n = n + 1", [hourOf(now)]);
+      return true;
+    },
+    unadmit(now: number) {
+      db.run("UPDATE newrows SET n = n - 1 WHERE hour = ? AND n > 0", [hourOf(now)]);
+    },
+    seat(seat: string, owner: string) {
+      db.run("INSERT OR REPLACE INTO seats VALUES (?, ?)", [seat, owner]);
+    },
+    seatOf(owner: string): string | null {
+      return (db.query("SELECT seat FROM seats WHERE owner = ? LIMIT 1").get(owner) as { seat: string } | null)?.seat ?? null;
+    },
     keepTiming(at: number, visitor: string, kind: string, words: number | null, sound: number | null, server: number | null) {
       db.run("INSERT INTO timings SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM visitors WHERE id = ?2)", [at, visitor, kind, words, sound, server]);
       db.run("DELETE FROM timings WHERE rowid NOT IN (SELECT rowid FROM timings ORDER BY rowid DESC LIMIT ?)", [TIMINGS_KEPT]);
@@ -143,25 +240,29 @@ export function openStore(path: string) {
     locked<T>(run: () => T): T {
       return db.transaction(run).immediate();
     },
-    purge(now: number) {
-      db.run("DELETE FROM visitors WHERE COALESCE((SELECT at FROM seen WHERE visitor = id), created) <= ?", [now - VISITOR_DAYS * 86400_000]);
-      db.run("DELETE FROM seen WHERE visitor NOT IN (SELECT id FROM visitors)");
-      db.run("DELETE FROM push WHERE visitor NOT IN (SELECT id FROM visitors)");
-      db.run("DELETE FROM timings WHERE visitor NOT IN (SELECT id FROM visitors)");
-      db.run("DELETE FROM voice WHERE created <= ? OR (visitor != '' AND visitor NOT IN (SELECT id FROM visitors))", [now - KEEP_MS]);
-      db.run("DELETE FROM turns WHERE day < ?", [new Date(now - KEEP_MS).toISOString().slice(0, 10)]);
-      db.run("DELETE FROM visitor_credits WHERE day < ?", [new Date(now - KEEP_MS).toISOString().slice(0, 10)]);
-      db.run("DELETE FROM lies WHERE at <= ?", [now - 2 * 86400_000]);
-      db.run("DELETE FROM readings WHERE visitor NOT IN (SELECT id FROM visitors)");
-      db.run("DELETE FROM thoughts WHERE day < ?", [new Date(now - KEEP_MS).toISOString().slice(0, 10)]);
-      db.run("DELETE FROM day_credits WHERE day < ?", [new Date(now - KEEP_MS).toISOString().slice(0, 10)]);
-      db.run("DELETE FROM firsts WHERE hour < ?", [new Date(now - KEEP_MS).toISOString().slice(0, 13)]);
+    // At most one batch of expired visitors, by id; the rest is by date, on an index. Says how many went.
+    purge(now: number): number {
+      return db.transaction(() => {
+        const old = db.query("SELECT visitor FROM seen WHERE at <= ? ORDER BY at LIMIT ?").all(now - VISITOR_DAYS * 86400_000, PURGE_BATCH) as { visitor: string }[];
+        for (const { visitor } of old) drop(visitor);
+        const day = new Date(now - KEEP_MS).toISOString().slice(0, 10);
+        db.run("DELETE FROM voice WHERE created <= ?", [now - KEEP_MS]);
+        db.run("DELETE FROM turns WHERE day < ?", [day]);
+        db.run("DELETE FROM visitor_credits WHERE day < ?", [day]);
+        db.run("DELETE FROM lies WHERE at <= ?", [now - 2 * 86400_000]);
+        db.run("DELETE FROM thoughts WHERE day < ?", [day]);
+        db.run("DELETE FROM day_credits WHERE day < ?", [day]);
+        db.run("DELETE FROM firsts WHERE hour < ?", [hourOf(now - KEEP_MS)]);
+        db.run("DELETE FROM newrows WHERE hour < ?", [hourOf(now - KEEP_MS)]);
+        return old.length;
+      }).immediate();
     },
     ids(): string[] {
       return (db.query("SELECT id FROM visitors").all() as { id: string }[]).map((r) => r.id);
     },
     create(now: number, id: string = crypto.randomUUID()): string {
       db.run("INSERT INTO visitors VALUES (?, ?, ?)", [id, now, JSON.stringify(blankVisit())]);
+      db.run("INSERT OR REPLACE INTO seen VALUES (?, ?)", [id, now]);
       return id;
     },
     touch(id: string, now: number) {
@@ -201,12 +302,7 @@ export function openStore(path: string) {
       db.run("UPDATE visitor_credits SET visitor = ? WHERE visitor = ?", [next, id]);
       db.run("UPDATE lies SET visitor = ? WHERE visitor = ?", [next, id]);
       db.run("UPDATE firsts SET visitor = ? WHERE visitor = ?", [`wiped ${crypto.randomUUID()}`, id]); // still counts as one newcomer that hour
-      db.run("DELETE FROM visitors WHERE id = ?", [id]);
-      db.run("DELETE FROM seen WHERE visitor = ?", [id]);
-      db.run("DELETE FROM voice WHERE visitor = ?", [id]);
-      db.run("DELETE FROM readings WHERE visitor = ?", [id]);
-      db.run("DELETE FROM push WHERE visitor = ?", [id]);
-      db.run("DELETE FROM timings WHERE visitor = ?", [id]);
+      drop(id);
       return next;
     }),
   };

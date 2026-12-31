@@ -31,8 +31,11 @@ const seat = (over: object = {}) => ({ profile: { name: "Sam", table: [{ name: "
 describe("the fridge line, fetched ahead", () => {
   test("the line, its mood and its voice; bought once for everybody, and no turn spent", async () => {
     const s = speaking();
+    const other = visitor(s.app);
+    await s.v.post("/api/undo", {});
+    await other.post("/api/undo", {});
     const a = (await s.v.send("/api/fridge")).body;
-    const b = (await visitor(s.app).send("/api/fridge")).body;
+    const b = (await other.send("/api/fridge")).body;
     expect(a).toEqual({ say: LINES.whatsInThere, mood: "taking", speech: expect.any(String) });
     expect(b.speech).toBe(a.speech);
     expect(s.spoken()).toBe(1);
@@ -186,7 +189,7 @@ describe("a timing we can read", () => {
 
   test("anything else is dropped, and a huge figure is capped", async () => {
     const s = speaking();
-    await s.v.state();
+    await s.v.post("/api/undo", {});
     for (const bad of ["ham,1,2", "type,-1,2", "type,abc,", "type,1,2,3", "type," + "9".repeat(50) + ",1"]) await took(s, bad);
     expect(rows(s)).toEqual([]);
     await took(s, "hold,9999999,9999999");
@@ -195,7 +198,7 @@ describe("a timing we can read", () => {
 
   test("the newest 300 are kept", async () => {
     const s = speaking();
-    await s.v.state();
+    await s.v.post("/api/undo", {});
     for (let i = 0; i < 305; i++) await took(s, `type,${i},1`);
     const kept = rows(s);
     expect(kept).toHaveLength(300);
@@ -204,10 +207,10 @@ describe("a timing we can read", () => {
 
   test("a wipe takes theirs, and only theirs", async () => {
     const s = speaking();
-    await s.v.state();
+    await s.v.post("/api/undo", {});
     await took(s, "type,1,1");
     const other = visitor(s.app);
-    await other.state();
+    await other.post("/api/undo", {});
     await other.send("/api/state", { headers: { "x-took": "hold,2,2" } });
     await s.v.post("/api/reset", {});
     expect(rows(s).map((r) => r.kind)).toEqual(["hold"]);

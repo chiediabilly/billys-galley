@@ -1,6 +1,6 @@
 // The sign: its words, and its small print held to what the code does.
 import { describe, expect, test } from "bun:test";
-import { KEEP_DAYS, TIMINGS_KEPT, VISITOR_DAYS, openStore } from "../lib/store";
+import { BACKUP_DAYS, KEEP_DAYS, TIMINGS_KEPT, VISITOR_DAYS, openStore } from "../lib/store";
 import { ALLERGY_LINE, INTRO, LUNCH, NOTICE, SERIOUS, SMALL_PRINT } from "../public/sign.js";
 
 const read = (path: string) => Bun.file(new URL(`../${path}`, import.meta.url)).text();
@@ -13,8 +13,9 @@ describe("the small print is true to the code", () => {
     expect(print).toContain(`newest ${TIMINGS_KEPT} of everybody`);
     expect(print).toContain(`${VISITOR_DAYS} days after it was last used`);
     expect(print).toContain(`for up to ${KEEP_DAYS + 1} days`);
+    expect(print).toContain(`within ${BACKUP_DAYS} days after a Wipe`);
     // and there is no other number in it
-    expect(print.match(/\d+/g)!.map(Number).sort((a, b) => a - b)).toEqual([KEEP_DAYS, KEEP_DAYS + 1, VISITOR_DAYS, VISITOR_DAYS, TIMINGS_KEPT].sort((a, b) => a - b));
+    expect(print.match(/\d+/g)!.map(Number).sort((a, b) => a - b)).toEqual([KEEP_DAYS, KEEP_DAYS + 1, VISITOR_DAYS, VISITOR_DAYS, TIMINGS_KEPT, BACKUP_DAYS].sort((a, b) => a - b));
   });
 
   test("the timing record is named, and is what the code keeps", () => {

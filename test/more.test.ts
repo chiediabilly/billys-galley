@@ -174,8 +174,7 @@ describe("the days kept", () => {
   test("rows go 30 days after the last visit, and the cookie lasts as long", async () => {
     const { app, clock } = kitchen();
     const v = visitor(app);
-    expect((await v.send("/api/state")).set).toContain("Max-Age=2592000");
-    await v.post("/api/profile", { profile: { name: "Sam" } });
+    expect((await v.post("/api/profile", { profile: { name: "Sam" } })).set).toContain("Max-Age=2592000");
     clock.ms = NOON + 29 * DAY;
     expect((await v.state()).profile.name).toBe("Sam");
     expect((await v.send("/api/state")).set).toContain("Max-Age=2592000");

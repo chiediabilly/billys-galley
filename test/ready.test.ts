@@ -76,7 +76,7 @@ describe("readings are one's own", () => {
     const slow = (async (url: any, init: any) => { if (String(url).endsWith("/v1/messages")) await held; return g.fake(url, init); }) as typeof fetch;
     const db = file();
     const w = visitor(createApp({ env: g.env, db, now: () => NOON, fetch: slow }));
-    await w.state();
+    await w.post("/api/undo", {});
     const pending = w.say(stew);
     await Bun.sleep(5);
     await w.post("/api/reset", {});
@@ -237,7 +237,7 @@ describe("one recording at a time, and liars counted by head", () => {
     const slow = (async (url: any, init: any) => { if (String(url).includes("speech-to-text")) await held; return g.fake(url, init); }) as typeof fetch;
     const app = createApp({ env: g.env, db: ":memory:", now: () => NOON, fetch: slow });
     const v = visitor(app);
-    await v.state();
+    await v.post("/api/undo", {});
     const one = v.record();
     await Bun.sleep(5);
     const two = await v.record();
@@ -292,6 +292,6 @@ describe("a line typed the moment the door opens", () => {
   });
 
   test("a submit before the script is up does not reload the page", async () => {
-    expect(await Bun.file(new URL("../public/index.html", import.meta.url)).text()).toContain('id="gc-form" autocomplete="off" onsubmit="return false"');
+    expect(await Bun.file(new URL("../public/index.html", import.meta.url)).text()).toContain('class="gc-send" id="gc-send" disabled>');
   });
 });

@@ -159,7 +159,7 @@ describe("a reply still on its way when Wipe is pressed", () => {
   ] as const) {
     test(name, async () => {
       const h = held(path);
-      const id = idOf((await h.v.send("/api/state")).set);
+      const id = idOf((await h.v.post("/api/undo", {})).set);
       const late = send(h.v);
       await h.waiting;
       await h.v.send("/api/reset", reset);
@@ -176,7 +176,7 @@ describe("a reply still on its way when Wipe is pressed", () => {
   test("a profile still being read", async () => {
     const db = file();
     const { app } = kitchen({ db });
-    const set = (await visitor(app).send("/api/state")).set!.split(";")[0]!;
+    const set = (await visitor(app).post("/api/undo", {})).set!.split(";")[0]!;
     let body!: ReadableStreamDefaultController<Uint8Array>;
     const stream = new ReadableStream<Uint8Array>({ start: (c) => { body = c; } });
     const headers = { cookie: set, "content-type": "application/json" };

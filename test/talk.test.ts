@@ -10,15 +10,16 @@ describe("the check", () => {
   test("a new visitor gets an empty state and a private cookie", async () => {
     const v = visitor(kitchen().app);
     const r = await v.send("/api/state");
-    expect(r.set).toContain("HttpOnly");
+    expect(r.set).toBeNull(); // only looking: no counter yet
     expect(r.body).toEqual({
       profile: null, clock: "12:00", mood: "opening",
-      check: { lines: [], totals: { kcal: 0, protein: 0, carbs: 0, fat: 0 } },
+      check: { lines: [] }, // no row, so nothing kept for the helper to total
       tally: { strokes: 0, word: "Runnin' on fumes" }, missing: null,
       progress: { part: 0, word: "nothin' yet", left: expect.any(Array) },
       dinner: null, canTalk: true,
       days: 1, yesterday: null, chest: null, fridge: false, canUndo: false,
     });
+    expect((await v.post("/api/undo", {})).set).toContain("HttpOnly");
   });
 
   test("saying a food writes a rounded line and totals", async () => {

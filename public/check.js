@@ -147,7 +147,7 @@ export function claimSheetHTML(dinner, people = []) {
 export function chestHTML(chest) {
   const days = chest?.days ?? [];
   if (!days.length) return "";
-  const card = (d, i) => `<li class="gc-old" style="--i:${Math.min(i, 6)}"><h3>${esc(day(d.date))}</h3><ul>${(d.lines ?? [])
+  const card = (d) => `<li class="gc-old"><h3>${esc(day(d.date))}</h3><ul>${(d.lines ?? [])
     .map((l) => `<li><span>${esc(l.what)}</span></li>`).join("")}</ul></li>`;
   return `<div class="gc-trunk" aria-hidden="true"><i></i><b></b></div>
 <h2 id="gc-chest-title">He kept them.</h2><p>Every check you ever had.</p>

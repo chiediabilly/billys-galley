@@ -586,8 +586,19 @@ async function boot() {
   // same counter and the late answer cannot paint over it.
   let arrived;
   const firstAnswer = new Promise((done) => (arrived = done));
+  // Until the kitchen has given a counter, one POST at a time: two firsts together would make two.
+  let seated = false, queue = Promise.resolve();
+  function oneAtATime(run) {
+    if (seated) return run();
+    const turn = queue.then(run);
+    queue = turn.then(() => { seated = true; }, () => {});
+    return turn;
+  }
   async function api(path, options, first) {
     if (!first) await firstAnswer;
+    return options?.method === "POST" ? oneAtATime(() => send(path, options)) : send(path, options);
+  }
+  async function send(path, options) {
     let res, data;
     try {
       res = await fetch(path, zoned(options));
@@ -632,6 +643,7 @@ async function boot() {
     // His voice is asked for apart, so the words do not wait for it. The tour keeps the old way.
     const out = await api("/api/talk", tour.on ? options : { ...options, headers: { ...options.headers, "x-voice": "apart" } });
     atDoor = false; // the kitchen knows now
+    if (ahead && !ahead.speech) fetchAhead(); // somebody new has a counter now, so his voice can be bought
     apply(out.state, out.mood);
     wordsUp();
     show(out.say, out.speech, out.heard, out.voice);
@@ -753,6 +765,7 @@ async function boot() {
     const ok = await tell(text);
     if (ok) { el.input.value = ""; store.set(""); }
   });
+  el.send.disabled = false; // off until here, so an early Enter cannot reload the page
 
   /* ---------- the keyboard: his head and what he says, in what is left of the screen ---------- */
   const view = window.visualViewport;
@@ -820,7 +833,7 @@ async function boot() {
     unlock();
     const said = "I'm at the fridge";
     const fed = !tour.on && state?.fridgeLine && (!seat || seat === state.profile?.name);
-    if (!fed && (tour.on || !ahead || ahead.line || slows())) return tell(said, "fridge-asked");
+    if (!fed && (tour.on || !ahead || (!ahead.speech && state?.canTalk) || ahead.line || slows())) return tell(said, "fridge-asked");
     if (busy) return;
     dropOpen();
     closeSheet();
@@ -1255,6 +1268,7 @@ async function boot() {
     document.title = BUG_TITLE;
   }
   document.addEventListener("pointerdown", quiet);
+  document.addEventListener("touchstart", () => {}, { passive: true }); // an iPhone shows :active only with one
   document.addEventListener("keydown", quiet);
 
   /* ---------- left alone ---------- */

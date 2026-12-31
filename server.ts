@@ -27,7 +27,7 @@ import {
   GOALS, LEAN_NOTE, MEAL_SIZE, alreadyAte, asksSeconds, asksTotal, chosenGoal, eitherWay, goalOf, goalSaid, isKid, picking, selfName, setGoal, slowing, wantsToSkip,
 } from "./lib/goals";
 import { HHMM, MOST_DEVICES, blankPhone, deliver, dueMessage, openVapid, readSub, unfilled, words as messageWords, type Phone } from "./lib/push";
-import { VISITOR_DAYS, blankVisit, openStore, type Goal, type Line, type Mood, type Person, type Profile, type Visit, type Dinner } from "./lib/store";
+import { LINE_CHARS, CHECK_CHARS, NEW_ROWS_AN_HOUR, PURGE_BATCH, VISITOR_DAYS, blankVisit, fitting, openStore, type Goal, type Line, type Mood, type Person, type Profile, type Visit, type Dinner } from "./lib/store";
 
 type Options = {
   env?: Record<string, string | undefined>;
@@ -80,6 +80,30 @@ const TOO_LONG = MAX_SECONDS + 1;
 // Lines in the code with nothing to fill in: the only voice lines visitors may share.
 const FIXED = new Set([...Object.values(LINES), ...Object.values(VARIANTS).flat()].filter((s) => !/NAME|PLATE|PULL|WHAT|KCAL/.test(s)));
 
+const FULL_HOUSE = "Full house, pal. Every stool's taken. Come back in a bit.";
+const CHECK_FULL = "Check's full for today, pal. Eat what you want, I'm just outta paper.";
+const BROKE = "Somethin' broke in the back.";
+const SWEEP_MS = 600_000; // how often a request clears out what is old
+// The only routes a POST can make a counter for.
+const POSTS = new Set(["judge", "talk", "copy", "undo", "claim", "line", "chest/seen", "bell", "nudge", "push", "reset", "profile"].map((r) => `/api/${r}`));
+// Our own files and nothing else; nobody frames him.
+const HEADERS = {
+  "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  "x-frame-options": "DENY",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "permissions-policy": "microphone=(self), camera=(), geolocation=(), payment=(), usb=()",
+};
+
+// Another site's page asking in the visitor's name. A bare script sends neither header and is let through.
+function otherSite(req: Request, url: URL): boolean {
+  const site = req.headers.get("sec-fetch-site");
+  if (site) return site === "cross-site" || site === "same-site";
+  const origin = req.headers.get("origin");
+  if (origin === null) return false;
+  try { return new URL(origin).host !== url.host; } catch { return true; } // behind Fly the scheme may differ
+}
+
 class Refusal extends Error {
   constructor(public status: number, public code: string, public say: string) { super(code); }
 }
@@ -108,9 +132,17 @@ export function createApp(options: Options = {}) {
   const path = options.db ?? env.BILLY_DB ?? join(import.meta.dir, "billy.db");
   const store = openStore(path);
   // The tour's seat has no table of its own: what it is read with is not saved on it either.
-  const keepRow = store.save;
+  const keepRow = store.save, loadRow = store.load;
   const borrowed = new WeakSet<Profile>();
-  store.save = (id, visit) => keepRow(id, visit.profile && borrowed.has(visit.profile) ? { ...visit, profile: null } : visit);
+  // Somebody only looking has a visit in memory for the length of the request: no row, nothing kept.
+  const blanks = new Map<string, Visit>();
+  store.load = (id) => { const blank = blanks.get(id); return blank ? structuredClone(blank) : loadRow(id); };
+  store.save = (id, visit) => {
+    const kept = visit.profile && borrowed.has(visit.profile) ? { ...visit, profile: null } : visit;
+    if (blanks.has(id)) blanks.set(id, structuredClone(kept));
+    else keepRow(id, kept);
+  };
+  const newRows = Number(env.BILLY_NEW_ROWS ?? NEW_ROWS_AN_HOUR);
   const vapid = openVapid(path);
   const limits = openCaps(store, Number(env.BILLY_VOICE_CREDITS ?? MONTH_CREDITS), Number(env.BILLY_VISITOR_CREDITS ?? VISITOR_CREDITS), Number(env.BILLY_DAY_CREDITS ?? DAY_CREDITS));
   // The guided path's seat spends out of its visitor's own day.
@@ -157,7 +189,7 @@ export function createApp(options: Options = {}) {
   function putAway(visit: Visit) {
     if (!visit.day || !visit.lines.length) return;
     const same = visit.past.find((d) => d.date === visit.day);
-    if (same) same.lines.push(...visit.lines);
+    if (same) same.lines.push(...fitting(same.lines, visit.lines));
     else visit.past = [...visit.past, { date: visit.day, lines: visit.lines }]
       .sort((a, b) => a.date.localeCompare(b.date)).slice(-KEPT_DAYS);
   }
@@ -342,6 +374,28 @@ export function createApp(options: Options = {}) {
     if (!store.load(id)) throw new Refusal(409, "wiped", "Wiped. That one never happened.");
   }
 
+  // What was put on since `old` and does not fit comes off again, and is handed back. A correction may
+  // run a little over, so a full check can still be put right.
+  function spill(visit: Visit, old: Line[]): Line[] {
+    const was = new Map(old.map((l) => [l.id, l]));
+    const spilled: Line[] = [];
+    let chars = visit.lines.reduce((n, l) => n + (was.has(l.id) ? l.what.length : 0), 0);
+    const stayed = visit.lines.filter((l) => was.has(l.id)).map((l) => {
+      const before = was.get(l.id)!;
+      const grew = l.what.length - before.what.length;
+      if (grew <= 0 || (l.what.length <= LINE_CHARS && chars <= CHECK_CHARS + LINE_CHARS)) return l;
+      spilled.push(l);
+      chars -= grew;
+      return before;
+    });
+    const added = visit.lines.filter((l) => !was.has(l.id));
+    const taken = new Set(fitting(stayed, added));
+    spilled.push(...added.filter((l) => !taken.has(l)));
+    let next = 0;
+    visit.lines = visit.lines.flatMap((l) => (was.has(l.id) ? [stayed[next++]!] : taken.has(l) ? [l] : []));
+    return spilled;
+  }
+
   // ---- messages to the phone ----
   const phoneOf = (id: string): Phone => ({ ...blankPhone(), ...JSON.parse(store.phone(id) ?? "{}") });
   // Only a visitor who asked for messages has a row to change.
@@ -419,7 +473,7 @@ export function createApp(options: Options = {}) {
     for (const id of store.phones()) {
       try {
         const job = store.locked(() => {
-          if (!store.load(id)) return null;
+          if (!store.load(id) || store.stale(id, now())) return null;
           const visit = load(id, false);
           vet(visit);
           const phone = phoneOf(id);
@@ -462,6 +516,7 @@ export function createApp(options: Options = {}) {
     const key = `${gateway.voice}\n${spoken}`;
     const kept = store.voice(owner, key);
     if (kept) return kept;
+    if (payer && blanks.has(payer)) return null; // nothing is bought for somebody only looking
     const flight = `${owner}\n${key}`;
     const going = buying.get(flight);
     if (going) return going;
@@ -1243,7 +1298,9 @@ export function createApp(options: Options = {}) {
     for (const { table: _, wasWhat: __, rev: ___, ...l } of fresh) {
       visit.lines.push({ ...l, id: visit.nextId++, at: clockOf(visit), was: null, copyOf: `${date}:${l.id}` });
     }
+    spill(visit, visit.undo!);
     const added = visit.lines.filter((l) => !had.has(l.id));
+    if (!added.length) return reply(id, visit, CHECK_FULL, "taking");
     const front = lead(visit);
     const note = onYourList(added, visit.profile);
     const say = orderNext(visit, added, LINES.copied, visit.turns, "", front, note);
@@ -1290,7 +1347,7 @@ export function createApp(options: Options = {}) {
       if (line.kcal === null) return reply(id, visit, LINES.stillNoNumber, "suspicious");
       keepUndo(visit);
       scale(line, f);
-      return reply(id, visit, LINES.fixed, "taking");
+      return reply(id, visit, spill(visit, visit.undo!).length ? CHECK_FULL : LINES.fixed, "taking");
     }
     if (!text) throw bad();
     if (urgent(text, foods, visit.profile)) return alarm(id);
@@ -1311,7 +1368,8 @@ export function createApp(options: Options = {}) {
     keepUndo(visit);
     rewrite(line, what);
     Object.assign(line, number, { was: line.kcal });
-    const say = noting(onYourList([line], visit.profile), number.kcal === null ? LINES.stillNoNumber : LINES.fixed, visit);
+    const full = spill(visit, visit.undo!).length > 0;
+    const say = noting(onYourList([line], visit.profile), full ? CHECK_FULL : number.kcal === null ? LINES.stillNoNumber : LINES.fixed, visit);
     const { shown, spoken } = voiceLine(say, "taking");
     const out = reply(id, visit, shown, "taking");
     const mp3 = paid ? await speech(spoken, FIXED.has(shown) ? "" : id, id) : null;
@@ -1380,7 +1438,9 @@ export function createApp(options: Options = {}) {
       if (visit.lines.some((l) => l.copyOf === tag && l.who === name)) continue;
       visit.lines.push({ id: visit.nextId++, at: clockOf(visit), who: name, what: plate, was: null, copyOf: tag, tapped: true, ...portion });
     }
+    spill(visit, visit.undo!);
     const added = visit.lines.filter((l) => !had.has(l.id));
+    if (!added.length) return reply(id, visit, CHECK_FULL, "taking");
     const front = lead(visit);
     const ordered = orderNext(visit, added, LINES.claimed, visit.turns, "", front);
     const say = ordered ?? labelled(LINES.claimed, visit.profile);
@@ -1429,9 +1489,11 @@ export function createApp(options: Options = {}) {
     }
     for (const line of others) visit.lines.push({ id: visit.nextId++, at, was: null, ...roundFood({ ...line, who }) });
     visit.turns++;
+    spill(visit, visit.undo!);
     const added = visit.lines.filter((l) => !before.has(l.id));
-    const front = lead(visit, who);
     const note = onYourList(others, visit.profile);
+    if (!added.length) return reply(id, visit, noting(note, CHECK_FULL, visit), "taking");
+    const front = lead(visit, who);
     const ordered = orderNext(visit, added, LINES.claimed, visit.turns, "", front, note);
     const say = ordered ?? labelled(noting(note, LINES.claimed, visit), visit.profile);
     const { shown, spoken } = voiceLine(say, "taking");
@@ -1712,6 +1774,7 @@ export function createApp(options: Options = {}) {
       result = fixedHere ? { say: off, mood: low ? "soft" : "taking" } : { ...result, say: `${off} ${result.say}` };
     } else if (unsure && !fixedHere) result = { ...result, say: `${LINES.whichBit} ${result.say}` };
     if (cold?.line) visit.lines.push({ id: visit.nextId++, at: clockOf(visit), was: null, who: seat ?? (visit.profile?.name || "you"), ...cold.line });
+    const spilled = spill(visit, JSON.parse(had));
     visit.fridge = own ? own.fridge ?? visit.fridge : cold?.waiting ?? (asksHere || (!!there && answer?.say === LINES.notFromHere));
     if (own?.bite) offer(visit, own.bite, visit.turns + 1, own.refused);
     // Nobody else sits on the guided path's seat: whatever goes on it, they ate it.
@@ -1728,15 +1791,16 @@ export function createApp(options: Options = {}) {
     const brains = result.say; // before anything of code's is put in front of it
     // A goal said along with food: acknowledged first.
     if (spoke && !own) result = { ...result, say: `${isKid(visit, who) ? LINES.kidGoal : goalAck[spoke.goal]} ${result.say}` };
+    if (spilled.length) result = { say: CHECK_FULL, mood: "taking" };
     // What they ate that is on the allergy list is written, and said at once.
     const wrote = visit.lines.filter((l) => !before.has(l.id) || ((answer?.act === "fix" || !!answer?.book) && l.rev !== earlier.lines.find((o) => o.id === l.id)?.rev));
     // The book's name may be shorter than theirs: what his own call read is checked against the list too.
-    const note = trouble || cold ? null : onYourList(answer?.book && wrote.length ? [...wrote, ...read] : wrote, visit.profile);
-    const moved = slow && !note && !cut && !unsure && !cold?.line && (answer?.act === "eat" || answer?.act === "chat" || !!cold)
+    const note = trouble || cold ? null : onYourList(spilled.length ? [...wrote, ...spilled] : answer?.book && wrote.length ? [...wrote, ...read] : wrote, visit.profile);
+    const moved = slow && !spilled.length && !note && !cut && !unsure && !cold?.line && (answer?.act === "eat" || answer?.act === "chat" || !!cold)
       ? move(visit, heard, who, visit.lines.filter((l) => !before.has(l.id)), !!cold?.waiting && !cold.fed, result.say) : null;
     if (moved) result = { ...result, say: moved };
     // Something of theirs went on: the next thing to eat is the answer. Not to somebody tired or low.
-    const logged = !low && !own && !cold && !cut && !unsure && !moved && answer?.act === "eat";
+    const logged = !spilled.length && !low && !own && !cold && !cut && !unsure && !moved && answer?.act === "eat";
     const added = logged ? visit.lines.filter((l) => !before.has(l.id)) : [];
     const front = low || bodyAche(heard) ? null : lead(visit, who); // nobody is told the time while it hurts
     const ordered = added.length ? orderNext(visit, added, answer!.model ? brains : "", visit.turns + 1, heard, front, note) : null;
@@ -1750,7 +1814,7 @@ export function createApp(options: Options = {}) {
     if (fixed) result = { ...result, say: labelled(fixed, visit.profile) };
     let stamped = !!own?.stamped || timed(ordered, front);
     // A plate refused for an allergy is said by itself.
-    if (!trouble && !fixed && !stamped && front && !(answer?.act === "dinner" && result.mood === "worried")) {
+    if (!spilled.length && !trouble && !fixed && !stamped && front && !(answer?.act === "dinner" && result.mood === "worried")) {
       const say = led(visit, front, result.say, answer?.act === "chat" && !own && !cold && !cut);
       if (say) [result, stamped] = [{ ...result, say }, true];
     }
@@ -1769,7 +1833,7 @@ export function createApp(options: Options = {}) {
     if (low) visit.low = visit.day;
     let line = voiceLine(result.say, result.mood);
     // A turn that carried a fact carries no story.
-    if (answer && !stamped && !fixed && !own && !moved && !ordered && !cold && !cut && !unsure && !fact && !bodyAche(heard)) line = voiceLine(tampa(visit, line.shown, result.mood, answer.act), result.mood);
+    if (!spilled.length && answer && !stamped && !fixed && !own && !moved && !ordered && !cold && !cut && !unsure && !fact && !bodyAche(heard)) line = voiceLine(tampa(visit, line.shown, result.mood, answer.act), result.mood);
     // The trouble line is said whole: it is fixed, and the part about trusting somebody must not be cut.
     const shown = trouble ? LINES.starving : line.shown;
     remember(visit, shown, stamped && !fixed);
@@ -1952,7 +2016,7 @@ export function createApp(options: Options = {}) {
 
   // What the Sprite's clock runs: dinner is picked before anyone asks. Nothing is bought.
   function tick() {
-    store.purge(now());
+    while (store.purge(now()) >= PURGE_BATCH);
     let dinner = 0;
     for (const id of store.ids()) {
       try {
@@ -2038,6 +2102,7 @@ export function createApp(options: Options = {}) {
     if (route === "GET /api/push") return phoneState(id);
     if (route === "POST /api/push") return push(req, id);
     if (route === "GET /api/bell") {
+      if (blanks.has(id)) return null; // nothing is owed to somebody who never said a thing
       const visit = load(id);
       const due = dueNow(visit);
       return due ? call(id, visit, due.kind, due.again) : null;
@@ -2045,14 +2110,11 @@ export function createApp(options: Options = {}) {
     if (route === "POST /api/reset") {
       const blank = { ...blankVisit(), zone: store.load(id)?.zone ?? "" };
       const { day } = local(blank);
+      // Their seat on the guided path is theirs too: the store takes it with them.
+      const seat = store.seatOf(id);
+      if (seat) past.delete(seat);
       ticket.next = store.wipe(id);
       past.delete(id);
-      // Their seat on the guided path is theirs too.
-      const seat = cookieOf(req, SEAT);
-      if (seat && store.load(seat)?.judge?.by === id) {
-        store.wipe(seat);
-        past.delete(seat);
-      }
       return stateOf(ticket.next, { ...blank, day, visited: day, first: day, days: 1 });
     }
     if (route === "POST /api/profile") {
@@ -2088,12 +2150,15 @@ export function createApp(options: Options = {}) {
     throw new Refusal(404, "no such route", LINES.notHere);
   }
 
+  // Any path that is not one of our files is not found, however odd it is.
   async function file(path: string): Promise<Response> {
-    let name: string;
-    try { name = decodeURIComponent(path); } catch { name = "/"; }
-    const full = resolve(PUBLIC, "." + (name === "/" ? "/index.html" : name));
-    const found = full.startsWith(PUBLIC + sep) && (await Bun.file(full).exists());
-    return found ? new Response(Bun.file(full)) : new Response("Not found", { status: 404 });
+    try {
+      const name = decodeURIComponent(path);
+      const full = resolve(PUBLIC, "." + (name === "/" ? "/index.html" : name));
+      const found = !name.includes("\0") && full.startsWith(PUBLIC + sep) && (await Bun.file(full).exists());
+      if (found) return new Response(Bun.file(full));
+    } catch {}
+    return new Response("Not found", { status: 404 });
   }
 
   const cookieOf = (req: Request, name: string) =>
@@ -2101,29 +2166,83 @@ export function createApp(options: Options = {}) {
 
   const spent = new Map<string, number>(); // the last turn's time here, until the phone reports on it
 
-  async function handle(req: Request): Promise<Response> {
+  let swept = -Infinity;
+  function sweep() {
+    if (now() - swept < SWEEP_MS) return;
+    swept = now();
+    store.purge(now()); // one batch
+  }
+
+  // The emergency line answers a full house too. Typed words only: hearing is paid for.
+  async function cries(req: Request, path: string) {
+    if (path !== "/api/talk" || !req.headers.get("content-type")?.includes("json") || Number(req.headers.get("content-length") ?? 0) > MAX_BYTES) return false;
+    const body = (await req.clone().json().catch(() => null)) as { text?: unknown } | null;
+    return typeof body?.text === "string" && body.text.length <= HEARD && !!urgent(body.text.trim(), foods, null);
+  }
+
+  async function route(req: Request): Promise<Response> {
     const url = new URL(req.url);
     if (!url.pathname.startsWith("/api/")) return file(url.pathname);
     // Before any row is made or touched.
+    const no = (status: number, error: string, say: string) => Response.json({ error, say }, { status });
+    if (otherSite(req, url)) return no(403, "other site", LINES.notHere);
     if (req.headers.get("x-seat") === "judge" && SHUT_ON_TOUR.includes(`${req.method} ${url.pathname}`))
-      return Response.json({ error: "on tour", say: "Tour's on. Your own table waits till we're done." }, { status: 409 });
+      return no(409, "on tour", "Tour's on. Your own table waits till we're done.");
+    const post = req.method === "POST";
+    if (post && !POSTS.has(url.pathname)) return no(404, "no such route", LINES.notHere);
+    sweep();
+    const looking: string[] = []; // blank visits, gone with the request
+    const made: string[] = []; // rows made for it, gone if it is refused
+    const blank = (over: Partial<Visit> = {}) => {
+      const id = crypto.randomUUID();
+      blanks.set(id, { ...blankVisit(), ...over });
+      looking.push(id);
+      return id;
+    };
+    try {
+      return await counterFor(req, url, post, blank, made);
+    } finally {
+      for (const id of looking) blanks.delete(id);
+    }
+  }
 
-    store.purge(now());
+  async function counterFor(req: Request, url: URL, post: boolean, blank: (over?: Partial<Visit>) => string, made: string[]): Promise<Response> {
+    const door = (id: string) => { if (store.stale(id, now())) store.drop(id); };
     const sent = cookieOf(req, COOKIE);
-    // After a Wipe the new id has turns counted and no row yet.
-    const known = sent && (store.load(sent) || store.counted(sent)) ? sent : null;
-    const own = known ?? store.create(now());
-    if (known && !store.load(known)) store.create(now(), known);
-    store.touch(own, now());
+    if (sent) door(sent);
+    // After a Wipe the new id has turns counted and no row yet. A seat's id is nobody's counter.
+    const row = sent ? store.load(sent) : null;
+    const known = sent && !row?.judge && (row || store.counted(sent)) ? sent : null;
+    let own: string;
+    if (known) {
+      own = known;
+      if (!row) store.create(now(), known);
+    } else if (post && store.admit(now(), newRows)) {
+      own = store.create(now());
+      made.push(own);
+    } else if (post && !(await cries(req, url.pathname))) {
+      return Response.json({ error: "full house", say: FULL_HOUSE }, { status: 429 });
+    } else own = blank();
+    if (!blanks.has(own)) store.touch(own, now());
     // On the guided path every call is about the seat; the visitor's own row only pays.
     const onSeat = req.headers.get("x-seat") === "judge" && !NOT_FOR_THE_SEAT.includes(url.pathname);
     let id = own;
     if (onSeat) {
       const seat = cookieOf(req, SEAT);
-      id = seat && store.load(seat)?.judge?.by === own ? seat : store.create(now());
-      const visit = store.load(id)!;
-      if (!visit.judge) store.save(id, { ...visit, judge: { beat: 0, by: own } });
-      store.touch(id, now());
+      if (seat) door(seat);
+      const had = seat && store.load(seat)?.judge?.by === own ? seat : blanks.has(own) ? null : store.seatOf(own);
+      const kept = had ? store.load(had) : null;
+      if (kept) {
+        id = had!;
+        if (!kept.judge) store.save(id, { ...kept, judge: { beat: 0, by: own } });
+        store.seat(id, own);
+        store.touch(id, now());
+      } else if (post && !blanks.has(own)) {
+        id = store.create(now());
+        made.push(id);
+        store.save(id, { ...blankVisit(), judge: { beat: 0, by: own } });
+        store.seat(id, own);
+      } else id = blank({ judge: { beat: 0, by: own } });
     }
     const zone = knownZone(req.headers.get("x-zone"));
     if (zone) rezone(id, zone);
@@ -2145,7 +2264,13 @@ export function createApp(options: Options = {}) {
       const r = error instanceof Refusal ? error : new Refusal(502, "kitchen failed", LINES.broken);
       response = Response.json({ error: r.code, say: r.say }, { status: r.status });
     }
-    if (!onSeat && req.method === "POST" && url.pathname === "/api/talk") {
+    // A refused first action leaves nothing.
+    if (!response.ok && made.length) {
+      for (const one of made) store.drop(one);
+      if (made.includes(own)) store.unadmit(now());
+    }
+    const has = (one: string) => !blanks.has(one) && !!store.load(one);
+    if (!onSeat && post && url.pathname === "/api/talk" && has(own)) {
       if (spent.size >= MOST_TICKETS) spent.clear();
       spent.set(own, Math.round(performance.now() - began));
     }
@@ -2154,10 +2279,26 @@ export function createApp(options: Options = {}) {
     // A reply that lands after a Wipe must not hand the old id back.
     const bake = (name: string, value: string) =>
       response.headers.append("set-cookie", `${name}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${VISITOR_DAYS * 86400}${secure ? "; Secure" : ""}`);
-    const keep = ticket.next ?? (store.load(own) ? own : null);
+    const keep = ticket.next ?? (has(own) ? own : null);
     if (keep) bake(COOKIE, keep);
-    if (onSeat && store.load(id)) bake(SEAT, id);
+    if (onSeat && has(id)) bake(SEAT, id);
     response.headers.set("cache-control", "no-store");
+    return response;
+  }
+
+  // Every answer goes out through here: no server page, ever, and the same headers on all of them.
+  async function handle(req: Request): Promise<Response> {
+    let response: Response;
+    try {
+      response = await route(req);
+    } catch (error) {
+      console.error(error);
+      response = new Response(BROKE, { status: 500 });
+    }
+    for (const [name, value] of Object.entries(HEADERS)) response.headers.set(name, value);
+    let secure = false;
+    try { secure = req.url.startsWith("https:") || req.headers.get("x-forwarded-proto") === "https"; } catch {}
+    if (secure) response.headers.set("strict-transport-security", "max-age=31536000");
     return response;
   }
 
@@ -2173,6 +2314,11 @@ if (import.meta.main) {
     // Bun hangs up after some 12 quiet seconds unless told: the next tap, or an answer he thinks about for longer, died there.
     idleTimeout: 255,
     fetch: app.handle,
+    development: false,
+    error(error) {
+      console.error(error);
+      return new Response(BROKE, { status: 500 });
+    },
   });
   console.log(`Billy's Galley on http://localhost:${server.port}`);
 }

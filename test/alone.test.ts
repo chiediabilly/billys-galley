@@ -73,7 +73,7 @@ describe("the tour and their allergies", () => {
       return res.json() as Promise<any>;
     };
     if (allergies) await call(false, "/api/profile", { profile: { allergies } });
-    else await call(false, "/api/state");
+    else await call(false, "/api/undo", {});
     const row = () => JSON.stringify(app.peek(jar.get("billy")!) ?? [...jar.values()].map((id) => app.peek(id)).find((v) => !v!.judge));
     const before = row();
     await call(true, "/api/judge", { do: "open" });

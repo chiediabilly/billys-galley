@@ -25,7 +25,7 @@ export const SMALL_PRINT = [
   "Your checks and your table are kept until 30 days after your last visit, then erased. So are his notes: what you turned down for dinner, his last few lines, your time zone, the day you sounded low, and how he read a phrase of yours.",
   "He also times himself: how long an answer took (when, what kind of turn, milliseconds), under that random number, never what you said or ate. Only the newest 300 of everybody's are kept, and Wipe erases yours.",
   "His spoken lines are saved for 7 days, so he need not record one twice. Anything he says that is about you is saved for you alone.",
-  "Wipe everything, under My table, erases your checks, your table, what he remembers and your saved lines, at once. Bare counts of your turns and the voice you used stay under a new random number for up to 8 days, so the daily limits hold. Wipe cannot call back what already went to the AI services.",
+  "Wipe everything, under My table, erases your checks, your table, what he remembers and your saved lines, at once. Bare counts of your turns and the voice you used stay under a new random number for up to 8 days, so the daily limits hold. Safety copies are made daily and go within 3 days after a Wipe. Wipe cannot call back what already went to the AI services.",
   "Your own phone keeps a few notes too: a line you typed and have not sent, a table you have not finished setting, and which cards and buttons you have used.",
   "Billy is made for grown-ups.",
 ];
