@@ -35,40 +35,40 @@ const NOT_MEAT = "bean burger, veggie burger, vegetable burger, hot dog bun, dog
 
 const FAMILIES: Record<string, Family> = {
   gluten: { has: "arancino, samosa, lumpia, pierogi, moussaka, poutine, bulgogi, fish and chips, fried fish, schnitzel, chicken nugget, fried chicken, chicken fried steak, chicken tenders, chicken parm, meatloaf, salisbury steak, onion rings, mozzarella stick, panettone, colomba, pandoro, cantucci, sfogliatella, cannoncino, chiacchiere, zuppa inglese, trifle, cannolo, cheesecake, pie, tart, churro, scone, danish, pop tart, cupcake, kit kat, oreo, twix, gravy, erbazzone, pringles",
-    say: "gluten, gluton, glutin, glutine, wheat, weat, grano, frumento, farina, celiac, coeliac, celliac, ceoliac, celiac disease, coeliac disease, celiachia, celiaco, celiaca, flour, barley, orzo, rye, segale, spelt, farro, kamut, semolina, bulgur, malt, oat, avena",
+    say: "gluten, gluton, glutin, glutine, wheat, weat, grano, frumento, farina, celiac, coeliac, celliac, ceoliac, celiac disease, coeliac disease, celiachia, celiaco, celiaca, flour, barley, orzo, rye, segale, spelt, farro, kamut, semolina, bulgur, malt, oat, avena, glutten, gluteen, trigo, blé, weizen",
     in: `${WHEAT}, wheat, gluten, barley, rye, oat, oatmeal, spelt, farro, semolina, bulgur, malt, orzo, rigatoni, tagliatelle, cappelletti, birra, tigelle, gnocco fritto, cotoletta, pbj`,
     not: NO_WHEAT, kind: "pasta, bread, sandwich", skip: "rice cake, arepa, taco", // maize: a flour one is caught by its tortilla
   },
   dairy: { has: "lobster roll, caesar salad, greek salad, caprese, coleslaw, mashed potatoes, tzatziki, arancino, biryani, nachos, pierogi, tikka, dal, moussaka, parmigiana, poutine, chicken fried steak, chicken parm, amatriciana, kebab, mcdouble, big mac, quarter pounder, cuban sandwich, fish sandwich, breakfast burrito, calzone, corn dog, naan, french toast, garlic bread, biscuit and gravy, panettone, colomba, pandoro, sfogliatella, cannoncino, chiacchiere, zuppa inglese, trifle, cannolo, pie, tart, scone, danish, cinnamon roll, banana bread, cupcake, carrot cake, caramel, kit kat, oreo, twix, m and ms, salad dressing, cafe con leche, doritos, erbazzone, doughnut, donut, protein shake, protein drink",
-    say: "dairy, dairey, diary, milk, lactose, lactos, lactose intolerant, latte, latticini, lattosio, formaggio, cheese, casein, whey",
+    say: "dairy, dairey, diary, milk, lactose, lactos, lactose intolerant, latte, latticini, lattosio, formaggio, cheese, casein, whey, dairi, leche, lait, milch, lactosa, laktose, lácteos",
     in: `${DAIRY}, ${DAIRY_NAMES}`, not: NO_DAIRY, kind: "cheese",
   },
   egg: { has: "lobster roll, shakshuka, caesar salad, chicken salad, coleslaw, tuna salad, insalata russa, arancino, fried rice, lumpia, pierogi, bibimbap, moussaka, schnitzel, chicken nugget, fried chicken, chicken fried steak, chicken tenders, chicken parm, meatloaf, salisbury steak, onion rings, mozzarella stick, lasagna, ravioli, tortellini, gelato, ice cream, big mac, whopper, club sandwich, blt, banh mi, breakfast burrito, fish sandwich, corn dog, veggie burger, empanada, naan, french toast, pad thai, panettone, colomba, torrone, cantucci, sfogliatella, cannoncino, chiacchiere, amaretti, zuppa inglese, trifle, cheesecake, pudding, pie, tart, churro, scone, danish, cinnamon roll, banana bread, cupcake, salad dressing, erbazzone",
-    say: "egg, egss, uovo, uova, albumen",
+    say: "egg, egss, uovo, uova, albumen, egs, huevo, oeuf, œuf, ei, eier",
     in: "egg, zabaione, zabaglione, eggnog, mayo, mayonnaise, pancake, waffle, gnocchi, ramen, noodle, pasta, spaghetti, bun, omelet, omelette, frittata, carbonara, quiche, meatball, aioli, cake, cookie, muffin, brownie, donut, doughnut, croissant, brioche, crepe, tiramisu, meringue, custard, tagliatelle, tortelli, maionese, pandoro",
     not: "rice noodle, rice cake, risotto alla milanese, pizza pie, fior di latte mozzarella", kind: "egg dish",
   },
   fish: { has: "pho, banh mi, pad thai, miso soup, salad dressing",
-    say: "fish, fis, pesce, salmon, tuna",
+    say: "fish, fis, pesce, salmon, tuna, pescado, poisson, fisch",
     in: "fish, seafood, salmon, tuna, cod, sardine, anchovy, sushi, curry sauce, caesar, worcestershire, branzino, orata, salmone, tonno, sashimi, poke",
     kind: "fish", skip: "shrimp, calamari, crab, lobster, mussels, clams, oysters, octopus",
   },
   crustacean: { has: "pad thai",
-    say: "crustacean, crustacea, crustaceo, crostacei, crostaceo, shrimp, prawn, praun, gamberi, gambero, gamberetti, scampi, crab, lobster, crayfish",
+    say: "crustacean, crustacea, crustaceo, crostacei, crostaceo, shrimp, prawn, praun, gamberi, gambero, gamberetti, scampi, crab, lobster, crayfish, crustacés, crustáceos, krebstiere",
     in: "shrimp, prawn, scampi, crab, lobster, crayfish, seafood, sushi, paella, curry sauce, crustacean, granchio, aragosta, astice",
   },
   mollusc: {
-    say: "mollusc, mollusk, mollusco, molluschi, mussel, cozze, clam, vongole, oyster, scallop, squid, calamari, octopus, snail",
+    say: "mollusc, mollusk, mollusco, molluschi, mussel, cozze, clam, vongole, oyster, scallop, squid, calamari, octopus, snail, moluscos, mollusques, weichtiere",
     in: "mussel, clam, oyster, scallop, squid, calamari, octopus, snail, seafood, sushi, paella, mollusc, mollusk, polpo",
   },
-  shellfish: { say: "shellfish, shell fish, shelfish, shellfis, frutti di mare", in: "shellfish", also: ["crustacean", "mollusc"] },
+  shellfish: { say: "shellfish, shell fish, shelfish, shellfis, frutti di mare, mariscos, marisco, fruits de mer, meeresfrüchte", in: "shellfish", also: ["crustacean", "mollusc"] },
   seafood: { say: "seafood, sea food", also: ["fish", "shellfish"] },
   peanut: { has: "chocolate bar, snickers, m and ms",
-    say: "peanut, peenut, penut, pea nut, peanut butter, groundnut, arachide, arachidi",
+    say: "peanut, peenut, penut, pea nut, peanut butter, groundnut, arachide, arachidi, peanutz, erdnuss, erdnüsse, erdnuesse, cacahuete, cacahuète, cacahuate, maní, frutos secos",
     in: `peanut, groundnut, nut, satay, thai, ${NUT_MIXES}, pbj, amaretti, frutta secca`,
   },
   nut: { has: "chocolate bar, snickers, toblerone, confetti, torrone, cantucci, colomba, kinder bueno, carrot cake",
-    say: "nut, tree nut, frutta a guscio, frutta secca, noce, noci, mandorle, mandorla, nocciole, nocciola, pistacchio, pistacchi, anacardi, almond, almon, cashew, walnut, pistachio, hazelnut, pecan, macadamia, pine nut, brazil nut",
+    say: "nut, tree nut, frutta a guscio, frutta secca, noce, noci, mandorle, mandorla, nocciole, nocciola, pistacchio, pistacchi, anacardi, almond, almon, cashew, walnut, pistachio, hazelnut, pecan, macadamia, pine nut, brazil nut, noix, nueces, nuez, nuss, nüsse, nuesse, schalenfrüchte, fruits à coque, frutos secos, frutos de cáscara",
     in: `nut, peanut, almond, cashew, walnut, pistachio, hazelnut, pecan, macadamia, pesto, satay, thai, ${NUT_MIXES}, marzipan, nutella, praline, pbj, amaretti, frutta secca`,
   },
   soy: { has: "fried rice, bibimbap, bulgogi, pad thai, satay, chow mein, dumpling, poke, kit kat, oreo, twix, m and ms, veggie burger, protein shake, protein drink, beef jerky",
@@ -76,17 +76,17 @@ const FAMILIES: Record<string, Family> = {
     in: "soy, soya, soybean, soy sauce, tofu, edamame, miso, tempeh, teriyaki, ramen, stir, sushi, chocolate",
   },
   sesame: { has: "falafel, bibimbap, bulgogi, poke, big mac, whopper, quarter pounder, mcdouble, kebab, bagel",
-    say: "sesame, seasame, sesami, sesamo, tahini", in: "sesame, hummus, tahini, bun, sushi" },
-  mustard: { say: "mustard, musterd, senape", in: `mustard, mayonnaise, mayo, ${LINKS}, dressing` },
-  celery: { say: "celery, celeriac, sedano", in: `celery, celeriac, broth, stock, ${LINKS}, soup, minestrone`,
+    say: "sesame, seasame, sesami, sesamo, tahini, sesam, ajonjolí", in: "sesame, hummus, tahini, bun, sushi" },
+  mustard: { say: "mustard, musterd, senape, mostaza, moutarde, senf", in: `mustard, mayonnaise, mayo, ${LINKS}, dressing` },
+  celery: { say: "celery, celeriac, sedano, celary, apio, céleri, sellerie", in: `celery, celeriac, broth, stock, ${LINKS}, soup, minestrone`,
     skip: "ragu, pasta with ragu" }, // their other names are our two meat sauce recipes, made without it
   sulphite: {
-    say: "sulphite, sulfite, sulphur dioxide, sulfur dioxide, solfiti, solfito, anidride solforosa",
+    say: "sulphite, sulfite, sulphur dioxide, sulfur dioxide, solfiti, solfito, anidride solforosa, sulfitos",
     primary: "wine, vinegar, dried apricot, dried fruit",
     skip: "olive oil", // «oil» on its own is no olive
     in: `wine, vinegar, dried apricot, dried fruit, date, trail mix, ${LINKS}, bacon, ham, salami, salame, broth, ketchup, mustard, jam, syrup, pickle, olive, shrimp, prawn`,
   },
-  lupin: { say: "lupin, lupine, lupini, lupino", in: "lupin, lupine, lupini" },
+  lupin: { say: "lupin, lupine, lupini, lupino, altramuces, lupinen", in: "lupin, lupine, lupini" },
 
   pork: {
     say: "pork, maiale, suino",
@@ -239,7 +239,7 @@ const LONGEST = Math.max(...[...TERMS.keys()].map((t) => t.split(" ").length));
 
 // The talk around the word, never a food.
 const FILLER = new Set(words(
-  "a an the to of and or no not free food foods tree i im m am is are have has got my me we he she allergy allergies allergic intolerant intolerance disease condition diet severe serious very really all any every kind type product products eat cant can t don dont please anything with sensitivity sensitive strict also particular",
+  "a an the to of and or no not pls plz thank thanks allergico allergica allergia alergia alergico alergica allergie allergique intollerante free food foods tree i im m am is are have has got my me we he she allergy allergies allergic intolerant intolerance disease condition diet severe serious very really all any every kind type product products eat cant can t don dont please anything with sensitivity sensitive strict also particular",
 ));
 // Said by people, and too loose to look for in a food's name.
 const TOO_WIDE = new Set(phrases("tree nut, red meat, pea nut, shell fish, sea food, soy bean, soya bean, chick pea, plant based, veggie, pulse, frutta a guscio"));
@@ -267,7 +267,7 @@ for (const name of ALLERGENS) {
 
 // The box answered with «none»: nothing to look for. Only plain punctuation and spaces may stand around it.
 const AROUND = `[\\s.,;:!?'"()«»“”‘’…–—-]*`;
-const NOTHING = new RegExp(`^${AROUND}(?:none|no|n\\s*/?\\s*a|nothing|no (?:known )?allerg(?:y|ies)|nessun[ao]?|niente)${AROUND}$`, "i");
+const NOTHING = new RegExp(`^${AROUND}(?:none|no|n\\s*/?\\s*a|nothing|nada|ningun[ao]|keine|aucune?|no (?:known )?allerg(?:y|ies)|nessun[ao]?(?: allergia)?|niente)${AROUND}$`, "i");
 // Another alphabet, a picture: `words` drops it, so it is a word he does not know.
 const UNREADABLE = /[^\s\x20-\x7E\u00A1\u00AB\u00B7\u00BB\u00BF\u00C0-\u024F\u0300-\u036F\u2013\u2014\u2018\u2019\u201C\u201D\u2026]/;
 const LONGEST_MEANS = Math.max(...[...MEANS.keys()].map((t) => t.split(" ").length));

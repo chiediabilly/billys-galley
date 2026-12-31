@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { plainOnly, realAllergy, unreadable } from "./allergens";
 import { balance, type Nutrient } from "./balance";
-import { brokenRule, words, type Rule } from "./billy";
+import { brokenRule, unknownAllergies, words, type Rule } from "./billy";
 import { openFoods, type Foods } from "./foods";
 import type { Dinner, Profile, Visit } from "./store";
 
@@ -63,7 +63,8 @@ export function recipeRule(recipe: Recipe, profile: Profile | null): Rule | null
 
 // ---- the one gate: whether a plate may appear at this table, anywhere ----
 // «within» is the ingredient that breaks the rule. «unsure»: there is an allergy at the table and nobody can say
-// what is in this plate, for it has no recipe of ours and is not plain food. Either one keeps it off.
+// what is in this plate, for it has no recipe of ours and is not plain food, or an allergy word is not one he
+// knows. Either one keeps it off.
 export type Verdict = { rule: Rule | null; within: string | null; unsure?: true };
 export const barred = (v: Verdict) => !!v.rule || !!v.unsure;
 const inIt = (recipe: Recipe, profile: Profile) => {
@@ -76,7 +77,9 @@ function judgeRecipes(plate: string, list: Recipe[], profile: Profile | null): V
   const named = brokenRule(plate, profile);
   const broken = list.length && list.every((r) => recipeRule(r, profile)) ? list[0]! : null;
   const rule = named ?? (broken ? recipeRule(broken, profile) : null);
-  const unsure = !rule && (unreadable(plate) || (!list.length && !plainOnly(plate))) && profile.allergies.some(realAllergy);
+  // A word he does not know may be in anything: every plate is unsure, recipes and plain ones too.
+  const unsure = unknownAllergies(profile).length > 0
+    || (!rule && (unreadable(plate) || (!list.length && !plainOnly(plate))) && profile.allergies.some(realAllergy));
   return { rule, within: broken ? inIt(broken, profile) : null, ...(unsure ? { unsure: true as const } : {}) };
 }
 

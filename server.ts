@@ -210,6 +210,8 @@ export function createApp(options: Options = {}) {
   }
   // The ticket just dropped for being one nobody can vouch for.
   const unvouched = (had: Dinner | null | undefined, visit: Visit) => !!had && !visit.dinner && !!judgeDinner(had, visit.profile).unsure;
+  // What he says of a plate he cannot vouch for: with a word he does not know, he asks about that word.
+  const noVouch = (visit: Visit) => stumped(visit.profile) ?? ALLERGY.vouch;
   // His own words name the allergen. With a recipe of ours, a plain «no peanuts» does not count; else any mention does.
   function sawIn(brain: string, plate: string, profile: Profile | null): boolean {
     if (!brain || !profile || !allergic(profile)) return false;
@@ -315,7 +317,7 @@ export function createApp(options: Options = {}) {
     const asked = recipeQuestion(heard);
     const had = asked ? store.load(id)?.dinner : null;
     const visit = asked ? load(id) : null;
-    if (visit && unvouched(had, visit)) return { heard, ...reply(id, visit, ALLERGY.vouch, "worried") };
+    if (visit && unvouched(had, visit)) return { heard, ...reply(id, visit, noVouch(visit), "worried") };
     if (!visit?.dinner) return null;
     const verdict = judgeDinner(visit.dinner, visit.profile);
     if (verdict.unsure && !verdict.rule) return null;
@@ -1183,6 +1185,7 @@ export function createApp(options: Options = {}) {
         const theirs = words(plate).every((w) => words(heard).includes(w));
         if (verdict.rule) say = verdict.rule.kind === "allergy" && answer.model && !theirs ? ALLERGY.saw : refusal(plate, verdict, visit);
         else if (saw) say = ALLERGY.saw;
+        else if (stumped(visit.profile)) say = stumped(visit.profile)!;
         else {
           const offers = platesFor(visit);
           const offer = visit.dinner?.plate ?? offers[0];
@@ -1484,7 +1487,7 @@ export function createApp(options: Options = {}) {
     still(id);
     const had = store.load(id)?.dinner;
     let visit = load(id);
-    if (unvouched(had, visit)) return reply(id, visit, ALLERGY.vouch, "worried");
+    if (unvouched(had, visit)) return reply(id, visit, noVouch(visit), "worried");
     const table = people(visit.profile);
     const self = visit.profile?.name || "you";
     const who = table.length < 2 ? [self] : [...new Set(Array.isArray(body?.who) ? body.who : [])] as string[];
@@ -1495,7 +1498,7 @@ export function createApp(options: Options = {}) {
       const plate = visit.dinner?.plate;
       if (!plate) return reply(id, visit, LINES.noDinner, "suspicious");
       const verdict = judgeDinner(visit.dinner!, visit.profile);
-      if (barred(verdict)) return reply(id, visit, verdict.rule ? refusal(plate, verdict, visit) : ALLERGY.vouch, "worried");
+      if (barred(verdict)) return reply(id, visit, verdict.rule ? refusal(plate, verdict, visit) : noVouch(visit), "worried");
       if (!who.length) return reply(id, visit, LINES.nobodyEating, "suspicious");
       const on = new Set(visit.lines.filter((l) => l.copyOf === `tonight:${plate}`).map((l) => l.who));
       return who.every((name) => on.has(name)) ? reply(id, visit, LINES.alreadyOn, "suspicious") : null;
