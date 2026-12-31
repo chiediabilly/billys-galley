@@ -1,5 +1,7 @@
 // Refrigerator dining: where they are standing, and one cold plate out of what they see.
+import { contentKnown, realAllergy } from "./allergens";
 import { brokenRule, words } from "./billy";
+import { barred, hasRecipe, judge } from "./recipes";
 import type { Line, Profile } from "./store";
 
 const PLACES: [string, RegExp][] = [
@@ -81,8 +83,11 @@ export function thingsSeen(said: string, known: (food: string) => boolean = () =
 }
 
 // Allergies and nevers are filtered here, never left to the model. Four things make a plate.
+// At an allergy table a thing nobody can know the inside of is left off with the others.
 export function coldPlate(things: string[], profile: Profile | null) {
-  const out = things.filter((t) => brokenRule(t, profile));
+  const strict = !!profile?.allergies.some(realAllergy);
+  const known = (t: string) => contentKnown(t) || (hasRecipe(t) && !barred(judge(t, profile)));
+  const out = things.filter((t) => brokenRule(t, profile) || (strict && !known(t)));
   return { on: things.filter((t) => !out.includes(t)).slice(0, 4), out };
 }
 

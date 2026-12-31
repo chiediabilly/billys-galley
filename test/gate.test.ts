@@ -92,7 +92,7 @@ describe("every allergen against every recipe on every path", () => {
 describe("broken is not the same as no recipe", () => {
   const egg = profile({ allergies: ["eggs"] });
   test("the verdict says what is in it", () => {
-    expect(judge("Mystery supper", egg)).toEqual({ rule: null, within: null });
+    expect(judge("Mystery supper", egg)).toEqual({ rule: null, within: null, unsure: true });
     expect(judge("Turkey burgers", profile({ nevers: ["mayonnaise"] })).within).toBe("mayonnaise");
     expect(judge("Burgers", egg).rule?.word).toBe("eggs");
   });

@@ -20,7 +20,7 @@ type Family = {
 const LINKS = "sausage, hot dog";
 // Mixed things, which may hold any nut.
 const NUT_MIXES = "trail mix, granola, cereal, muesli, protein bar, energy bar";
-const WHEAT = `bread, breadcrumb, crumb, flour, pasta, spaghetti, noodle, ramen, gnocchi, couscous, pita, tortilla, bun, roll, pancake, waffle, soy sauce, broth, stock, ${LINKS}, meatball, curry sauce, soup, minestrone, cracker, granola, cereal, muesli, protein bar, energy bar, toast, sandwich, wrap, quesadilla, burrito, pizza, burger, hamburger, cheeseburger, lasagna, dumpling, carbonara, mac, grilled, bagel, croissant, cornetto, brioche, muffin, donut, doughnut, brownie, pastry, biscuit, pretzel, breadstick, grissini, focaccia, baguette, ciabatta, piadina, panino, panini, calzone, crepe, penne, macaroni, ravioli, tortellini, tiramisu, cookie, cake, seitan, stir, teriyaki, soy, beer`;
+const WHEAT = `bread, breadcrumb, crumb, flour, pasta, spaghetti, noodle, ramen, gnocchi, couscous, pita, tortilla, bun, roll, pancake, waffle, soy sauce, broth, stock, ${LINKS}, meatball, curry sauce, soup, minestrone, cracker, granola, cereal, muesli, protein bar, energy bar, toast, sandwich, wrap, quesadilla, burrito, pizza, burger, hamburger, cheeseburger, lasagna, dumpling, carbonara, mac, grilled cheese, grilled ham, grilled american, grilled swiss, grilled cheddar, bagel, croissant, cornetto, brioche, muffin, donut, doughnut, brownie, pastry, biscuit, pretzel, breadstick, grissini, focaccia, baguette, ciabatta, piadina, panino, panini, calzone, crepe, penne, macaroni, ravioli, tortellini, tiramisu, cookie, cake, seitan, stir, teriyaki, soy, beer`;
 const DAIRY = `milk, butter, caciotta, tomino, stracciatella, robiola, caprino, gruyere, camembert, halloumi, casatella, raviggiolo, primo sale, bufala, manchego, havarti, munster, muenster, monterey jack, pepper jack, colby, provola, scamorza, ricotta salata, cotija, queso, queso fresco, raclette, limburger, roquefort, stilton, raita, tzatziki, zabaione, zabaglione, buttered, mcmuffin, cheese, cheeseburger, cream, yogurt, yoghurt, parmesan, parmigiano, mozzarella, cheddar, feta, ricotta, pesto, kefir, whey, casein, ghee, pancake, waffle, bun, crusty bread, sandwich bread, breadcrumb, crumb, ${LINKS}, granola, cereal, protein bar, energy bar, chocolate, mac, pizza, lasagna, alfredo, quesadilla, risotto, carbonara, smoothie, curry sauce, cappuccino, macchiato, mocha, flat white, milkshake, gelato, tiramisu, cheesecake, pudding, bechamel, besciamella, croissant, cornetto, brioche, muffin, brownie, ravioli, tortellini`;
 const NO_DAIRY = "peanut butter, coconut milk, almond milk, soy milk, soya milk, oat milk, rice milk, butter bean, latte di mandorla, latte d avena, latte di soia, cream soda";
 // Cheeses and coffees asked for by their own names.
@@ -29,7 +29,7 @@ const DAIRY_NAMES = "burrata, stracchino, crescenza, squacquerone, gorgonzola, p
 const NO_WHEAT = [
   "corn tortilla, tortilla corn, rice noodle, rice cake",
   ...`${WHEAT}, gluten, wheat, pasta, penne, tagliatelle, bread, pizza, beer, oat, oatmeal`.split(",").flatMap((w) => [`gluten free ${w.trim()}`, `${w.trim()} senza glutine`]),
-  "gluten free, senza glutine, root beer, ginger ale, risotto alla milanese",
+  "gluten free, senza glutine, root beer, ginger ale, risotto alla milanese, galette di riso",
 ].join(", ");
 const NOT_MEAT = "bean burger, veggie burger, vegetable burger, hot dog bun, dog bun";
 
@@ -151,6 +151,25 @@ const FAMILIES: Record<string, Family> = {
   },
 };
 
+// Dishes whose usual recipe holds it though the name does not say, cuisine by cuisine: plates only, like «has».
+const PEANUT_DISHES = "pb, kung pao, gado gado, massaman, panang, penang curry, dan dan, papaya salad, som tam, summer roll, pecel, rojak, ketoprak, bumbu kacang, mafe, maafe, groundnut stew, groundnut soup, domoda, kare kare, mole, suya, chikki, bun bo nam bo, hotteok, reese, nutter butter, butterfinger, baby ruth, payday, cracker jack, buckeye, rocky road, sundae";
+const NUT_DISHES = "baklava, macaron, waldorf, romesco, korma, pasanda, kheer, barfi, burfi, ladoo, laddu, halwa, katli, badam, mole, frangipane, financier, nougat, gianduja, gianduiotti, ferrero, rocher, turron, mazapan, polvoron, pignoli, panforte, ricciarelli, baci, muhammara, tarator, ajo blanco, fesenjan, satsivi, orgeat, dukkah, linzer, stollen, dacquoise, friand, bakewell, castagnaccio, salame di cioccolato, biscotti, rocky road, sundae, hotteok";
+const MORE: Record<string, string> = {
+  peanut: PEANUT_DISHES,
+  nut: `${PEANUT_DISHES}, ${NUT_DISHES}`,
+  sesame: "halva, halvah, za atar, zaatar, baba ganoush, baba ghanoush, baba ganouj, moutabal, dan dan, tantanmen, tan tan noodle, goma, gomashio, furikake, kimbap, gimbap, japchae, benne, dukkah, simit, shawarma, mole, hoisin, galbi, kalbi, namul, mooncake, jian dui, sesame chicken",
+  gluten: "tabbouleh, tabouleh, tabouli, tabbouli, udon, soba, gyoza, wonton, potsticker, pot sticker, bao, baozi, mantou, spring roll, egg roll, tempura, katsu, tonkatsu, katsudon, karaage, okonomiyaki, takoyaki, yakisoba, lo mein, chow mein, hoisin, naan, roti, chapati, paratha, puri, bhatura, kulcha, gulab jamun, shawarma, gyro, kebab, souvlaki, fattoush, kibbeh, manakish, knafeh, kunafa, baklava, spanakopita, tiropita, phyllo, filo, pastitsio, galaktoboureko, quiche, crouton, gumbo, jambalaya, etouffee, bouillabaisse, roux, eclair, profiterole, beignet, madeleine, mille feuille, millefeuille, galette, french onion soup, bruschetta, crostini, crostata, cannelloni, milanese, saltimbocca, puttanesca, croquette, croqueta, torta, cemita, mole, hoagie, sub, hero, slider, sloppy joe, pot pie, stuffing, dumpling, cobbler, crumble, apple crisp, hush puppy, funnel cake, fritter, mandazi, chin chin, strudel, babka, challah, wafer, ladyfinger, supplì, suppli, panzerotto, croque, worcestershire",
+  dairy: "korma, butter chicken, paneer, lassi, kheer, gulab jamun, rasgulla, barfi, burfi, ladoo, laddu, halwa, rabri, makhani, saag, palak, malai, kulfi, french onion soup, gratin, dauphinoise, quiche, bearnaise, hollandaise, beurre, veloute, souffle, eclair, profiterole, mousse, creme brulee, creme caramel, creme fraiche, ganache, frosting, buttercream, fudge, toffee, sundae, affogato, semifreddo, gianduja, flan, custard, tres leches, dulce de leche, cajeta, enchilada, chile relleno, elote, spanakopita, tiropita, saganaki, pastitsio, galaktoboureko, knafeh, kunafa, labneh, labaneh, ayran, cacik, cacio, cacio e pepe, alla sorrentina, ossobuco, milanese, supplì, suppli, cannelloni, panzerotto, croquette, croqueta, croque, aligot, fondue, tartiflette, ranch, blue cheese, chowder, bisque, cornbread, corn bread, smores, rocky road, pot pie, stroganoff, bingsu, ca phe sua, vietnamese coffee, thai iced tea",
+  egg: "hollandaise, bearnaise, benedict, florentine, tartar sauce, tartare, ranch, thousand island, souffle, eclair, profiterole, mousse, creme brulee, creme caramel, flan, lemon curd, macaron, macaroon, financier, madeleine, tempura, tonkatsu, katsu, katsudon, okonomiyaki, takoyaki, tamago, oyakodon, omurice, nasi goreng, gado gado, pad see ew, japchae, kimbap, gimbap, pajeon, jeon, chile relleno, tres leches, pastel, affogato, semifreddo, milanese, cotoletta, croquette, croqueta, crab cake, hush puppy, cornbread, corn bread, stuffing, spaetzle, kedgeree, devilled, deviled, tonnato, nicoise, galaktoboureko, mayonnaise",
+  fish: "puttanesca, tonnato, paella, bouillabaisse, cioppino, nicoise, bagna cauda, tapenade, green goddess, colatura, kedgeree, ceviche, gravlax, lox, nigiri, maki, chirashi, onigiri, kimbap, gimbap, takoyaki, okonomiyaki, udon, dashi, furikake, nuoc mam, nuoc cham, som tam, papaya salad, pad see ew, tom yum, tom kha, green curry, red curry, panang, massaman, larb, laab, bun cha, banh xeo, kimchi, jjigae, brandade, baccala, stockfish, stoccafisso, surimi, california roll, filet o fish",
+  crustacean: "gumbo, jambalaya, tom yum, bouillabaisse, cioppino, etouffee, gambas, har gow, shumai, siu mai, wonton, tempura, laksa, kimchi, xo sauce, paella, surimi, california roll, summer roll, po boy, bisque, surf and turf, chirashi, maki, nigiri",
+  mollusc: "paella, bouillabaisse, cioppino, chowder, xo sauce, takoyaki, nigiri, maki, chirashi, gumbo, escargot, scoglio, fritto misto",
+  soy: "hoisin, natto, yuba, kecap, shoyu, tamari, ponzu, gyoza, potsticker, pot sticker, wonton, udon, soba, yakisoba, yakitori, tonkatsu, katsu, sukiyaki, okonomiyaki, kung pao, mapo, general tso, sweet and sour, lo mein, chow fun, dan dan, bao, baozi, char siu, galbi, kalbi, japchae, kimbap, gimbap, jjigae, gochujang, doenjang, ssamjang, pad see ew, drunken noodle, pad kra pao, pad krapow, nasi goreng, mie goreng",
+  mustard: "vinaigrette, deli, potato salad, coleslaw, deviled, devilled, remoulade, thousand island, vindaloo, piccalilli, dijonnaise, big mac, cuban sandwich, reuben, ranch, caesar, mostarda, bbq, barbecue, pulled pork",
+  celery: "waldorf, bouillabaisse, gumbo, jambalaya, etouffee, mirepoix, stuffing, pot pie, stew, bloody mary, ossobuco, chowder, potato salad, tuna salad, chicken salad, caponata, remoulade",
+  sulphite: "sangria, spritz, mostarda, sauerkraut, relish, balsamic, vinaigrette, champagne, prosecco, marsala, coq au vin, bourguignon, raisin, sultana, prune",
+};
+
 const phrases = (list = "") => list.split(",").map((s) => words(s).join(" ")).filter(Boolean);
 const TERMS = new Map<string, string[]>(); // a word or phrase people type, and its families
 for (const [name, f] of Object.entries(FAMILIES)) {
@@ -258,7 +277,7 @@ function familyBlock(name: string): Block {
   let done = MADE.get(name);
   if (done) return done;
   const f = FAMILIES[name]!;
-  const own = [...phrases(f.say), ...phrases(f.in), ...phrases(f.has)].filter((p) => !TOO_WIDE.has(p));
+  const own = [...phrases(f.say), ...phrases(f.in), ...phrases(f.has), ...phrases(MORE[name])].filter((p) => !TOO_WIDE.has(p));
   const not = phrases(f.not);
   const kinds = f.kind?.split(", ") ?? [];
   const skip = f.skip?.split(", ") ?? [];
@@ -294,4 +313,56 @@ export function holds(plate: string[], { find, not }: Block): boolean {
   const denied = (before: string) => / (?:not|non|no|never|without|senza|[a-z]+n t|isnt|aint|wasnt)(?: |$)/.test(before) || / ice$/.test(before);
   for (const p of not) text = text.replaceAll(` ${p} `, (hit, at: number) => (denied(text.slice(0, at)) ? hit : " | "));
   return find.some((p) => text.includes(` ${p} `));
+}
+
+// ---- what can be vouched for ----
+/** An allergy that is one: not the box answered with «none». */
+export const realAllergy = (rule: string) => !NOTHING.test(rule);
+/** Letters `words` cannot read: another alphabet, an accent, a picture. Nothing with them is vouched for. */
+export const unreadable = (name: string) => UNREADABLE.test(name) || /[\u00C0-\u024F\u0300-\u036F]/.test(name);
+
+// One ingredient each, by name. A plain food still goes through the families like any other.
+const PLAIN = new Set(phrases(
+  "chicken, chicken breast, chicken thigh, chicken leg, turkey, turkey breast, beef, ground beef, ground turkey, ground pork, steak, ribeye, sirloin, pork, pork chop, lamb, lamb chop, duck, veal, venison, rabbit, "
+  + "fish, salmon, tuna, cod, trout, sea bass, sea bream, branzino, orata, sardine, mackerel, halibut, haddock, tilapia, swordfish, sole, anchovy, shrimp, prawn, lobster, mussel, clam, "
+  + "egg, rice, brown rice, white rice, quinoa, potato, sweet potato, "
+  + "bean, green bean, black bean, white bean, kidney bean, pinto bean, lentil, chickpea, pea, "
+  + "vegetable, veggie, green, tomato, lettuce, carrot, broccoli, spinach, zucchini, eggplant, pepper, bell pepper, onion, garlic, mushroom, cucumber, avocado, corn, cabbage, cauliflower, kale, asparagus, squash, pumpkin, beet, brussels sprout, leek, celery, "
+  + "fruit, apple, banana, orange, pear, peach, grape, melon, watermelon, strawberry, blueberry, raspberry, berry, mango, pineapple, kiwi, cherry, plum, apricot, lemon, lime, clementine, "
+  + "oil, olive oil, salt, olive",
+));
+// Words that add nothing to what is on the plate.
+const COOKED = new Set(words("grilled roasted roast baked boiled steamed with and a an the some of plain fresh fillet chop on plate side"));
+/** Made only of plain foods: one unknown word and it is not. Baked beans out of a tin are a sauce. */
+export function plainOnly(name: string): boolean {
+  if (unreadable(name)) return false;
+  const said = words(name);
+  if (` ${said.join(" ")} `.includes(" baked bean ")) return false;
+  let found = false;
+  for (let i = 0; i < said.length; ) {
+    let n = Math.min(3, said.length - i);
+    while (n > 0 && !PLAIN.has(said.slice(i, i + n).join(" "))) n--;
+    if (n) found = true;
+    else if (!COOKED.has(said[i]!)) return false;
+    i += n || 1;
+  }
+  return found;
+}
+
+// Foods of ours whose usual content the families know: what may come out of the fridge at an allergy table.
+const KNOWN = new Set(phrases(
+  "cheese, cheddar, parmesan, parmigiano, mozzarella, ricotta, feta, yogurt, milk, butter, cream, cream cheese, bread, toast, sandwich bread, tortilla, pita, bagel, pasta, spaghetti, "
+  + "ham, bacon, salami, prosciutto, tofu, hummus, peanut butter, jam, honey, pickle, mayonnaise, ketchup, mustard, nut, almond, walnut, peanut",
+));
+export const contentKnown = (name: string) => !unreadable(name) && (KNOWN.has(words(name).join(" ")) || plainOnly(name));
+
+// Every food we can name, to hear one being pushed.
+let named: Set<string> | null = null;
+export function foodsNamed(said: string[]): string[] {
+  if (!named) {
+    named = new Set([...ourFoods().flatMap((h) => [h.name, ...(h.also ?? [])]).map((n) => words(n).join(" ")), ...PLAIN, ...KNOWN]);
+    for (const not of phrases("monster, date, water, green, side, plate")) named.delete(not);
+  }
+  const text = ` ${said.join(" ")} `;
+  return [...named].filter((n) => n && text.includes(` ${n} `));
 }

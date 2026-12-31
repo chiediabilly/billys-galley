@@ -417,3 +417,11 @@ export function jokeOf(say: string, own: Set<string>, foreign: Set<string>): str
     && !PATTED.test(s) && !ORDERED.test(s) && !PRAISE.test(s) && !ACKNOWLEDGED.test(s)
     && !words(s).some((w) => foreign.has(w) && !theirs.has(w)));
 }
+
+// ---- an allergy at the table: what he says when a plate does not go on. None of them calls a food safe. ----
+export const ALLERGY = {
+  vouch: "I can't vouch for that one. Name me a dish I know.",
+  vouchOffer: "I can't vouch for that one. I got PLATE for you instead.",
+  saw: "Somethin' on your list may be in there. It's off the ticket.",
+  changed: "The table changed while I was cookin'. Say it again.",
+};

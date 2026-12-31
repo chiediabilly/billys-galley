@@ -29,7 +29,8 @@ describe("at the limits", () => {
     expect(seated.out.status).toBe(200);
     expect(seated.ms).toBeLessThan(50);
     await v.say("I'm at the fridge");
-    const things = [...Array.from({ length: 11 }, (_, i) => `${"long old jar of ".repeat(4)}beans ${"abcdefghijk"[i]}`), "shrimp"].join(", ");
+    // Plain foods said the long way: at an allergy table anything else is left off.
+    const things = [...["rice", "beans", "eggs", "corn", "peas", "kale", "leeks", "beets", "apples", "pears", "plums"].map((t) => `${"grilled roasted ".repeat(4)}${t}`), "shrimp"].join(", ");
     const cold = await timed(() => v.say(things));
     expect(cold.out.status).toBe(200);
     expect(cold.ms).toBeLessThan(50);

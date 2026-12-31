@@ -1,5 +1,6 @@
 // Who Billy is: what he is told, what comes back, and what he says without a model.
-import { blocks, holds, listed, understood, type Block } from "./allergens";
+import { blocks, foodsNamed, holds, listed, realAllergy, understood, type Block } from "./allergens";
+import { asksThere } from "./fridge";
 import { SHEET } from "./character";
 import { KINDS, mergeHow, readHow, type Foods, type How } from "./foods";
 import { bodyAche, emergency, foodTalk } from "./character";
@@ -223,6 +224,74 @@ export function brokenRule(plate: string, profile: Profile | null): Rule | null 
   const { rules, looks } = compile(profile);
   const said = plate.split(/[;|+&\n]/).map((part) => words(part));
   return rules[looks.findIndex((l) => l.some((b) => said.some((part) => holds(part, b))))] ?? null;
+}
+
+// ---- his brain's words, at an allergy table ----
+const ONLY = new WeakMap<Profile, Profile>();
+// The table's allergies and nothing else; null when there is none.
+function allergiesOf(profile: Profile | null): Profile | null {
+  if (!profile?.allergies.some(realAllergy)) return null;
+  let only = ONLY.get(profile);
+  if (!only) ONLY.set(profile, (only = { ...profile, allergies: profile.allergies.filter(realAllergy), nevers: [], table: [] }));
+  return only;
+}
+const spoken = (say: string) => say.replace(/’/g, "'").split(/(?<=[.!?…])\s+|\n+/).filter((s) => s.trim());
+
+const DOUBT = /\?|\b(might|may|maybe|could|probably|possibly|perhaps|sometimes|usually|often|traces?|not sure|unsure|can'?t (say|promise|tell|swear|guarantee)|cannot|don'?t know|no idea|doubt|check|careful|watch|unless|if|wouldn'?t|think again|why not|never (say|know)|who knows|not (only|just)|no (shortage|kidding|joke|question|mistake|wait|wonder))\b|\bnot\b.*\bfree\b/i;
+const NEGATES = /^(?:no|without|zero|free (?:of|from)|(?:doesn't|does not|don't|do not) (?:have|contain|use)|not any|isn't any|ain't no) /;
+const DENIAL_PADDING = new Set("any added actual real a single trace of the".split(" "));
+const TAILS = new Set("butter sauce oil milk nut nuts protein products paste flour".split(" "));
+// What is left of a clause once every plain «no peanuts» and «peanut-free» is out of it.
+function undenied(clause: string, hit: (s: string) => boolean): string {
+  const t = clause.toLowerCase().match(/[a-z']+/g) ?? [];
+  const gone = new Set<number>();
+  const phraseAt = (i: number) => [1, 2, 3].find((n) => i + n <= t.length && hit(t.slice(i, i + n).join(" "))) ?? 0;
+  for (let i = 0; i < t.length; i++) {
+    const no = `${t.slice(i).join(" ")} `.match(NEGATES)?.[0];
+    if (no) {
+      let j = i + no.trim().split(" ").length;
+      while (DENIAL_PADDING.has(t[j]!)) j++;
+      let n = phraseAt(j);
+      while (n) {
+        let end = j + n;
+        while (TAILS.has(t[end]!)) end++;
+        for (let k = i; k < end; k++) gone.add(k);
+        if (t[end] !== "or" && t[end] !== "nor") break;
+        j = end + 1;
+        n = phraseAt(j);
+      }
+    }
+    if (t[i] === "free") for (let k = i - 1; k >= Math.max(0, i - 2) && hit(t.slice(k, i).join(" ")); k--) for (let m = k; m <= i; m++) gone.add(m);
+  }
+  return t.filter((_, i) => !gone.has(i)).join(" ");
+}
+
+/** The sentence says a listed allergen is, or may be, in the food. A plain «no peanuts» does not; a doubtful one does. */
+export function namesAllergen(say: string, profile: Profile | null): boolean {
+  const only = allergiesOf(profile);
+  if (!only) return false;
+  const hit = (s: string) => !!brokenRule(s, only);
+  return spoken(say).some((s) => hit(s) && (DOUBT.test(s) || s.split(/[,;:()—–]|\bbut\b/i).some((c) => hit(undenied(c, hit)))));
+}
+
+const SAFETY = /\b(safe\w*|harmless|fine|free|without|allerg\w*|anaphyl\w*|won'?t (hurt|bother|touch)|you'?re (good|golden|ok|okay)|(ok|okay|good) (for|to)|clean of|nothin\S* in (it|there|that)|no (worries|problem)|don'?t worry|trust me|none of (that|those|it))\b/i;
+const PUSHES = /\b(try|grab|gimme|get|have|eat|order|pour|drink|fix|make|take|add|top|put|throw|enjoy) (in )?(a|an|some|the|yourself|your|more|another|one|two|half)\b|^\W*((now|then|and|so|just) )?(try|eat|grab|have|drink|get|order|pour|take|make|fix)\b|\b(how about|what about|you (should|oughta|want|wanna|need|gotta)|you'd|let'?s|i'll|i'm (makin|cookin|fryin)\w*|i (got|will|can)|order up|comin\S* up|next up|tonight|for (dinner|lunch|breakfast|supper|you)|on the (menu|house)|special|recommend\w*|want (some|a))\b/i;
+
+/** What may be said of the brain's words: at an allergy table no sentence that names a food breaking an allergy
+ *  (unless it only repeats what they said they ate and pushes nothing), calls anything safe or free of something,
+ *  or offers, recommends or orders a food. Null when nothing is left. */
+export function vetSay(say: string, heard: string, visit: Visit): string | null {
+  const only = allergiesOf(visit.profile);
+  if (!only) return say;
+  const said = new Set(words(heard));
+  const ate = !asksThere(heard) && !/\?/.test(heard);
+  const kept = spoken(say).filter((s) => {
+    if (SAFETY.test(s) || PUSHES.test(s)) return false;
+    const rest = words(s).filter((w) => !said.has(w));
+    if (foodsNamed(words(s)).some((f) => !f.split(" ").every((w) => said.has(w)))) return false;
+    return !brokenRule(s, only) || (ate && !!brokenRule(heard, only) && !brokenRule(rest.join(" "), only));
+  });
+  return kept.join(" ") || null;
 }
 
 // A long name shortened to be shown, keeping the word that breaks a rule. Never used before a check.

@@ -59,8 +59,8 @@ describe("what's in there", () => {
     const v = visitor(kitchen().app);
     await v.post("/api/profile", seat({ allergies: ["dairy"], nevers: ["pickle"] }));
     await v.say("I'm at the fridge");
-    const out = (await v.say("meatballs, pickles, cheese")).body;
-    expect(out.state.check.lines.map((l: any) => l.what)).toEqual(["meatballs"]);
+    const out = (await v.say("rice, pickles, cheese")).body;
+    expect(out.state.check.lines.map((l: any) => l.what)).toEqual(["rice"]);
     expect(out.say).toContain("Left off: pickles, cheese.");
     expect(out.say).not.toMatch(/safe|fine/i);
   });
