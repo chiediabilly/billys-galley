@@ -1067,13 +1067,16 @@ async function boot() {
       onWipe: wipe,
       onDone: async (profile) => {
         unlock();
-        closeTable();
-        await order(async () => {
-          apply(await post("/api/profile", { profile }));
+        let next;
+        const saved = await order(async () => { next = await post("/api/profile", { profile }); });
+        if (!saved) return false; // setup stays up with all they typed
+        return () => {
+          closeTable();
+          apply(next);
           billy.act("wave");
           show("Got it. Now tell me what you're eating.");
-        });
-        if (then) { keep.set(WELCOMED, "1"); showSign(); }
+          if (then) { keep.set(WELCOMED, "1"); showSign(); }
+        };
       },
     });
     addMessages();

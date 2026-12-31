@@ -40,11 +40,11 @@ const FAMILIES: Record<string, Family> = {
     not: NO_WHEAT, kind: "pasta, bread, sandwich", skip: "rice cake, arepa, taco", // maize: a flour one is caught by its tortilla
   },
   dairy: { has: "lobster roll, caesar salad, greek salad, caprese, coleslaw, mashed potatoes, tzatziki, arancino, biryani, nachos, pierogi, tikka, dal, moussaka, parmigiana, poutine, chicken fried steak, chicken parm, amatriciana, kebab, mcdouble, big mac, quarter pounder, cuban sandwich, fish sandwich, breakfast burrito, calzone, corn dog, naan, french toast, garlic bread, biscuit and gravy, panettone, colomba, pandoro, sfogliatella, cannoncino, chiacchiere, zuppa inglese, trifle, cannolo, pie, tart, scone, danish, cinnamon roll, banana bread, cupcake, carrot cake, caramel, kit kat, oreo, twix, m and ms, salad dressing, cafe con leche, doritos, erbazzone, doughnut, donut, protein shake, protein drink",
-    say: "dairy, dairey, diary, milk, lactose, lactos, lactose intolerant, latte, latticini, lattosio, formaggio, cheese, casein, whey, dairi, leche, lait, milch, lactosa, laktose, lácteos",
+    say: "dairy, dairey, diary, milk, cow's milk, cows milk, cow milk, lactose, lactos, lactose intolerant, latte, latticini, lattosio, formaggio, cheese, casein, whey, dairi, leche, lait, milch, lactosa, laktose, lácteos",
     in: `${DAIRY}, ${DAIRY_NAMES}`, not: NO_DAIRY, kind: "cheese",
   },
   egg: { has: "lobster roll, shakshuka, caesar salad, chicken salad, coleslaw, tuna salad, insalata russa, arancino, fried rice, lumpia, pierogi, bibimbap, moussaka, schnitzel, chicken nugget, fried chicken, chicken fried steak, chicken tenders, chicken parm, meatloaf, salisbury steak, onion rings, mozzarella stick, lasagna, ravioli, tortellini, gelato, ice cream, big mac, whopper, club sandwich, blt, banh mi, breakfast burrito, fish sandwich, corn dog, veggie burger, empanada, naan, french toast, pad thai, panettone, colomba, torrone, cantucci, sfogliatella, cannoncino, chiacchiere, amaretti, zuppa inglese, trifle, cheesecake, pudding, pie, tart, churro, scone, danish, cinnamon roll, banana bread, cupcake, salad dressing, erbazzone",
-    say: "egg, egss, uovo, uova, albumen, egs, huevo, oeuf, œuf, ei, eier",
+    say: "egg, egg white, egss, uovo, uova, albumen, egs, huevo, oeuf, œuf, ei, eier",
     in: "egg, zabaione, zabaglione, eggnog, mayo, mayonnaise, pancake, waffle, gnocchi, ramen, noodle, pasta, spaghetti, bun, omelet, omelette, frittata, carbonara, quiche, meatball, aioli, cake, cookie, muffin, brownie, donut, doughnut, croissant, brioche, crepe, tiramisu, meringue, custard, tagliatelle, tortelli, maionese, pandoro",
     not: "rice noodle, rice cake, risotto alla milanese, pizza pie, fior di latte mozzarella", kind: "egg dish",
   },
@@ -76,7 +76,7 @@ const FAMILIES: Record<string, Family> = {
     in: "soy, soya, soybean, soy sauce, tofu, edamame, miso, tempeh, teriyaki, ramen, stir, sushi, chocolate",
   },
   sesame: { has: "falafel, bibimbap, bulgogi, poke, big mac, whopper, quarter pounder, mcdouble, kebab, bagel",
-    say: "sesame, seasame, sesami, sesamo, tahini, sesam, ajonjolí", in: "sesame, hummus, tahini, bun, sushi" },
+    say: "sesame, sesame seed, seasame, sesami, sesamo, tahini, sesam, ajonjolí", in: "sesame, hummus, tahini, bun, sushi" },
   mustard: { say: "mustard, musterd, senape, mostaza, moutarde, senf", in: `mustard, mayonnaise, mayo, ${LINKS}, dressing` },
   celery: { say: "celery, celeriac, sedano, celary, apio, céleri, sellerie", in: `celery, celeriac, broth, stock, ${LINKS}, soup, minestrone`,
     skip: "ragu, pasta with ragu" }, // their other names are our two meat sauce recipes, made without it
@@ -239,7 +239,7 @@ const LONGEST = Math.max(...[...TERMS.keys()].map((t) => t.split(" ").length));
 
 // The talk around the word, never a food.
 const FILLER = new Set(words(
-  "a an the to of and or no not pls plz thank thanks allergico allergica allergia alergia alergico alergica allergie allergique intollerante free food foods tree i im m am is are have has got my me we he she allergy allergies allergic intolerant intolerance disease condition diet severe serious very really all any every kind type product products eat cant can t don dont please anything with sensitivity sensitive strict also particular",
+  "a an the to of and or no not sono pls plz thank thanks allergico allergica allergia alergia alergico alergica allergie allergique intollerante free food foods tree i im m am is are have has got my me we he she allergy allergies allergic intolerant intolerance disease condition diet severe serious very really all any every kind type product products eat cant can t don dont please anything with sensitivity sensitive strict also particular",
 ));
 // Said by people, and too loose to look for in a food's name.
 const TOO_WIDE = new Set(phrases("tree nut, red meat, pea nut, shell fish, sea food, soy bean, soya bean, chick pea, plant based, veggie, pulse, frutta a guscio"));
@@ -267,7 +267,7 @@ for (const name of ALLERGENS) {
 
 // The box answered with «none»: nothing to look for. Only plain punctuation and spaces may stand around it.
 const AROUND = `[\\s.,;:!?'"()«»“”‘’…–—-]*`;
-const NOTHING = new RegExp(`^${AROUND}(?:none|no|n\\s*/?\\s*a|nothing|nada|ningun[ao]|keine|aucune?|no (?:known )?allerg(?:y|ies)|nessun[ao]?(?: allergia)?|niente)${AROUND}$`, "i");
+const NOTHING = new RegExp(`^${AROUND}(?:none|no|nope|n\\.?k\\.?a|non ho allergi[ae]|n\\s*/?\\s*a|nothing|nada|ningun[ao]|keine|aucune?|no (?:known )?allerg(?:y|ies)|nessun[ao]?(?: allergia)?|niente)${AROUND}$|^\\s*[-–—]+\\s*$`, "i");
 // Another alphabet, a picture: `words` drops it, so it is a word he does not know.
 const UNREADABLE = /[^\s\x20-\x7E\u00A1\u00AB\u00B7\u00BB\u00BF\u00C0-\u024F\u0300-\u036F\u2013\u2014\u2018\u2019\u201C\u201D\u2026]/;
 const LONGEST_MEANS = Math.max(...[...MEANS.keys()].map((t) => t.split(" ").length));
@@ -296,7 +296,8 @@ function work(rule: string, allergy: boolean): Meaning {
     let n = Math.min(LONGEST, said.length - i);
     while (n > 0 && !TERMS.has(said.slice(i, i + n).join(" "))) n--;
     if (n) families.push(...TERMS.get(said.slice(i, i + n).join(" "))!);
-    else if (!FILLER.has(said[i]!)) rest.push(said[i]!);
+    // «latte e uova»: the Italian «and», only between two words he knows. An «e» anywhere else is unknown.
+    else if (!FILLER.has(said[i]!) && !(said[i] === "e" && TERMS.has(said[i - 1] ?? "") && TERMS.has(said[i + 1] ?? ""))) rest.push(said[i]!);
     i += n || 1;
   }
   const meant = new Set<string>(); // the words of the rest that brought a family with them
