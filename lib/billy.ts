@@ -3,7 +3,7 @@ import { blocks, foodsNamed, holds, listed, realAllergy, understood, type Block 
 import { asksThere } from "./fridge";
 import { SHEET } from "./character";
 import { KINDS, mergeHow, readHow, type Foods, type How } from "./foods";
-import { bodyAche, emergency, foodTalk } from "./character";
+import { ORDINARY, bodyAche, emergency, foodTalk, namedFood, plainFood } from "./character";
 import { withoutPlace } from "./fridge";
 import { inHand } from "./measures";
 import { fold, words } from "./words";
@@ -280,55 +280,99 @@ const PUSHES = /\b(try|grab|gimme|get|have|eat|order|pour|drink|fix|make|take|ad
 // Words that make an allergy small. No name of a food is needed for any of them to do harm.
 const SMALL = /\b(a (little|lil|bit|bite|taste|smidge|pinch|touch|crumb|nibble|sip|lick|spoonful|handful|few)\b|(just|only) (a |one )?(little |tiny )?(taste|bite|one|sip|lick)\b|one (little |tiny )?(bite|taste|sip)\b|(won'?t|ain'?t|not|never)( \w+){0,2} (kill|hurt)\b|you'?ll (live|survive|be alright|be okay|be ok|pull through)\b|(pick|scrape|peel|flick|fish|pull|take)( ?'em| them| it| that| those)? (off|out)\b|don'?t be (a |such a )?(baby|wimp|chicken|sissy)\b|toughen up|man up|live a little|it'?ll be (ok|okay|alright)\b)/i;
 
-// ---- what may pass is named, all the rest is code's ----
-// Small talk and nothing else: no food, dish, drink, meal, ticket, fridge, eating, body or safety word, nothing
-// that points («it», «that», «one»), and no yes. A word that is not here is taken for one of those.
-const list = (s: string) => new Set(s.split(" "));
-const TALK = list(
-  "a an the my your his her their our me we you he she they them him us i i'm i've you're you've we're they're "
-  + "and but so or of for with at in to from about after before over under through than then too also just only "
-  + "finally never again still already such not no "
-  + "is are was were am be been being ain't isn't wasn't aren't weren't don't didn't doesn't can't couldn't "
-  + "yelled called talked worked drove walked moved painted cleaned played watched sang laughed cried missed won lost "
-  + "started ended finished left came went rained snowed waited quit hired forgot yells calls talks works rains snows "
-  + "day days night week weekend month year morning afternoon evening today yesterday tomorrow "
-  + "monday tuesday wednesday thursday friday saturday sunday summer winter spring autumn "
-  + "work job boss bosses office shift shifts meeting meetings traffic train bus car commute rain snow sun wind weather "
-  + "kids kid son daughter wife husband mom dad mother father sister brother family dog cat friend friends neighbor neighbors "
-  + "school homework game team movie music song show book garden park beach city town home house apartment landlord "
-  + "rent bills paycheck vacation holiday trip flight phone computer printer email emails client clients customers "
-  + "teacher class exam test interview deadline paperwork taxes laundry people guys world life story news "
-  + "long short rough tough crazy busy quiet slow big old new late early tired beat exhausted bored happy glad sad mad "
-  + "angry stressed annoying loud dull wild heavy rainy sunny windy snowy cloudy sorry "
-  + "oh boy man wow huh hey hi hello yo pal buddy kiddo chief billy ugh oof eh ha haha well yikes what how who",
-);
-// What they may say besides: never his to say, where each could pass for a yes.
-const HEARD = list("nice great bad had has got going gone done back pretty kinda kind of loved hated feel feeling feels think thought know said says told not now here there out up down off on if because when while where why did do does");
-const chatWords = (s: string) => fold(s.replace(/’/g, "'")).match(/[a-z']+/g) ?? [];
-function onlyTalk(text: string, more?: Set<string>): boolean {
-  // Another alphabet, a digit or a sign is not small talk.
-  if (/[^a-z\s'".,!?…;:—–-]/.test(fold(text.replace(/’/g, "'")))) return false;
-  return chatWords(text).every((w) => [w, w.replace(/'?s$/, "")].some((t) => TALK.has(t) || !!more?.has(t)));
+// ---- what is dropped is named, the rest is his ----
+// First, what they said: was it about food or an allergy? Then his words are code's, as before.
+const ABOUT = new RegExp([
+  "\\b(safe\\w*|allerg\\w*|anaphyl\\w*|intoleran\\w*|c(o)?eliac|ingredients?|label|epi ?pen|fridge|icebox|recipes?)\\b",
+  // Leave to eat, asked or claimed: «can I have the zorblat», «so I can have some», «you said I can».
+  "\\b(can|could|should|may|might|would|will|shall|gonna|wanna|want(ed)? to|going to|got to|get to|(allowed|supposed|ok|okay) to|let me)( (i|we))?( (just|still|also|maybe|really))? (have|eat|try|drink|order|taste|get(?! (some )?(sleep|rest|air))|take (a bite|some))\\b",
+  "\\b(i|we) (can|could|should|may)[.!?]*$|\\b(can|may|should) (i|we)[.!?]*$",
+  // Something on a plate, pointed at.
+  "\\bwhat('?s| is| was)? (in|inside) ", "\\b(what|how) about (this|that|these|those|it|them)\\b", "\\b(this|that) one\\b",
+  "\\b(have|had|eat|ate|try|tried|taste|want) ((just|only|also) )?(some|it|that|this|them|those|one|more)\\b(?! of (those|these) (day|night|week)s)",
+  "\\b(is|are) (this|that|it|these|those|they)\\b.{0,30}\\b(ok|okay|fine|good|safe|alright|bad)\\b",
+  "\\b(i'?m|i am|am i) (ok|okay|fine|good|alright)\\b(?=\\s*([.!?,]|$| to\\b| for\\b| with\\b))",
+  "\\b(is|are) (?!you\\b).{1,30}\\b(ok|okay|fine|good|safe|alright|bad) (for me|to eat)\\b",
+  // Something pointed at together with a word for all right: «so it's fine then?», «so we're good?».
+  "\\b(it|that|this|one)('s)?\\b[^.!?]{0,30}\\b(fine|ok|okay|good|safe|alright)\\b",
+  "\\b(fine|ok|okay|good|safe|alright)\\b[^.!?]{0,15}\\b(it|that|this|one)\\b",
+  "\\b(so|then) (we'?re|we are|i'?m|i am) (all )?(fine|ok|okay|good|safe|alright)\\b",
+  // A bare word that waits for a yes.
+  "^((so|then|and|good|ok|okay|great|alright|please|pretty please|come on|c'?mon)\\b[\\s,.]*)+[.!?]*$",
+].join("|"), "i");
+
+// Words of talk that are also a candy bar («Take 5», «100 Grand», «PayDay»): in talk, alone, they are words.
+const talkOnly = (s: string) => s.replace(/\btake\b(?!\s*(5|five\b))|(?<!100 )\bgrand\b|\bpay ?day\b/gi, " ");
+
+export function aboutFood(heard: string, profile: Profile | null = null): boolean {
+  const said = heard.replace(/’/g, "'").trim();
+  // Another alphabet cannot be read, so it is taken to be about food.
+  if (/(?![a-z])\p{L}/u.test(fold(said))) return true;
+  const had = plainFood(said) ?? namedFood(said);
+  return ABOUT.test(said) || (!!had && !/\b(story|joke)\b/i.test(had)) || foodsNamed(words(said)).length > 0 || !!brokenRule(talkOnly(said), profile);
 }
+
 // A question by its mark or by how it opens: a transcript may carry no mark.
 const OPENS = /^(?:(?:hey|hi|so|and|but|um+|uh+|ok|okay|well|billy|yo)\b[\s,.]*)*(?:what(?!(?: a| an)\b)|why|how|which|who|where|when|is|isn'?t|are|aren'?t|am|can|could|should|would|will|do|does|don'?t|did|may|might|shall|has|have|any|tell me|i wonder|wondering)\b/i;
 // «So I can have some»: leave asked for without asking.
 const LEAVE = /\b(?:can|could|should|may|might|would|will|want|wanna|gonna|get|let me|allowed|supposed)\b/i;
 const question = (heard: string) => LEAVE.test(heard) || heard.includes("?") || asksThere(heard) || OPENS.test(heard.trim().replace(/’/g, "'"));
 
-/** A question that is not plainly small talk is taken to be about food or an allergy. */
-export const asksOfFood = (heard: string) => question(heard) && !onlyTalk(heard, HEARD);
+/** A question about food or an allergy. */
+export const asksOfFood = (heard: string, profile: Profile | null = null) => question(heard) && aboutFood(heard, profile);
 
-/** What may be said of the brain's words at an allergy table: small talk answered with small talk. The whole
- *  reply or nothing; an eat, a fix and a dinner are not asked here, they get code's own words. */
+// A push counts only with a thing to eat, or a pointer to one, behind it: «Get somethin' in your hands» is talk.
+const OFFERS = /\b(try|grab|gimme|get|have|eat|order|pour|drink|fix|make|take|add|top|put|throw|enjoy|cook|swallow|scoop|how about|what about|recommend|want)\b/gi;
+const ALWAYS = /\b(dig in|chow down|ladle|spoon (it|some|that)|spoons? of|help yourself|bite into|treat yourself|wash it down|start small|go for it|do it, do it|you know you want|knock yourself out|eats? (it|that)|extra sauce|your mouth|(that|this) dish|brown paste|crunchy (stuff|kind)|jar kind)\b/i;
+const list = (s: string) => new Set(s.split(" "));
+const BETWEEN = list("a an the some your yourself more another one two half in on me us you my him her them of little nice big hot cold good great new just up down out into back over and");
+const NO_DISH = list("to story seat chair stool break breath breather rest minute second sec moment nap sleep load look listen day night evening morning week weekend time shift joke laugh hand feet head easy yet today tonight lately last first now later anymore already again here there counter apron word chance comfortable been eaten eat with like when before after at anything bow lawyer");
+function pushed(sentence: string): boolean {
+  if (ALWAYS.test(sentence)) return true;
+  const s = fold(sentence).replace(/\bhave a (good|great|nice|better) one\b|\btake it easy\b/g, "");
+  return [...s.matchAll(OFFERS)].some((m) => {
+    const verb = m[1]!;
+    const tail = s.slice(m.index + m[0].length).split(/[.!?,;:]/)[0]!.match(/[a-z']+/g) ?? [];
+    const at = tail.findIndex((w) => !BETWEEN.has(w));
+    // «Have some.», «Get one in.»
+    if (at < 0) return tail.some((w) => /^(some|one|more|another|two|half)$/.test(w));
+    const thing = tail[at]!;
+    // «Get», «take» and «make» are everyday talk («get a kick outta it»): they offer only «some», «another», «yourself a».
+    if (/^(get|take|make|put|add|top|throw|want)$/.test(verb) && !/^(bite|taste|sip|plate|bowl|spoonful)$/.test(thing)
+      && !tail.slice(0, at).some((w) => /^(some|yourself|more|another|one|half|two)$/.test(w))) return false;
+    if (/^somethin|^something/.test(thing)) return !/^(get|put|take|make)$/.test(verb);
+    return !NO_DISH.has(thing) && !NO_DISH.has(thing.replace(/s$/, ""));
+  });
+}
+// A yes, or an allergy made small, with no food named.
+const YES_CLEAR = /\b((it'?s|that'?s|that one'?s|that stuff is|you'?re|you are|brands are) (all )?(alright|okay|ok|clean|gentle|covered|set|good to go|all set)|all clear|nothing sketchy|nothing to sweat|no sweat|looks alright|smells right|green light|zero drama|what'?s inside|leave it out|bad bits|won'?t count|outgrown|swelled|swell up|nobody dropped|bothers? (you|anybody)|can handle it|the good kind|money on (it|that)|in your shoes|blink at (it|that))\b/i;
+
+/** What may be said of the brain's words at an allergy table. After talk of food or an allergy: none of them.
+ *  After ordinary talk: all of them, but a sentence that names or pushes a food goes, and one that names an
+ *  allergen, calls something safe or makes an allergy small takes the whole reply. Null when nothing is left.
+ *  An eat, a fix and a dinner are not asked here, they get code's own words. */
 export function vetSay(say: string, heard: string, visit: Visit): string | null {
   const only = allergiesOf(visit.profile);
   if (!only) return say;
-  if (question(heard) || !onlyTalk(heard, HEARD) || brokenRule(heard, only)) return null;
+  if (aboutFood(heard, visit.profile)) return null;
+  const kept: string[] = [];
   for (const s of spoken(say)) {
-    if (!onlyTalk(s) || SAFETY.test(s) || SMALL.test(s.replace(/’/g, "'")) || PUSHES.test(s) || brokenRule(s, only) || foodsNamed(words(s)).length) return null;
+    if (SAFETY.test(s) || YES_CLEAR.test(s.replace(/’/g, "'")) || SMALL.test(s.replace(/’/g, "'")) || brokenRule(talkOnly(s), only)) return null;
+    if (!pushed(s) && !foodsNamed(words(s)).length) kept.push(s);
   }
-  return say.trim() || null;
+  return kept.join(" ").trim() || null;
+}
+
+// The line that fits ordinary talk when none of his words are left.
+export function ordinaryLine(heard: string, visit: Visit): string {
+  const said = heard.replace(/’/g, "'");
+  const fits = /\b(tired|beat|exhausted|long day|rough|sleep|stressed|sad|hurts?)\b/i.test(said) ? ORDINARY.tired
+    : /\b(thanks|thank you|thx)\b/i.test(said) ? ORDINARY.thanks
+    : /\b(who are you|your name)\b/i.test(said) ? ORDINARY.who
+    : /\b(story|joke)\b/i.test(said) ? ORDINARY.story
+    : /^\W*(hi|hey|hello|yo|good (morning|evening|afternoon))\b/i.test(said) ? ORDINARY.hello
+    : ORDINARY.other;
+  return pick(fits, visit);
 }
 
 // A long name shortened to be shown, keeping the word that breaks a rule. Never used before a check.

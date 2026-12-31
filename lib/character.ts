@@ -419,6 +419,16 @@ export function jokeOf(say: string, own: Set<string>, foreign: Set<string>): str
 }
 
 // ---- an allergy at the table: what he says when a plate does not go on. None of them calls a food safe. ----
+// At an allergy table, for ordinary talk when none of his own words are left. No food in any of them.
+export const ORDINARY = {
+  tired: ["Rough one, huh. Park it a minute, I ain't goin' nowhere.", "You look beat, kid. Sit. I'll do the yellin'."],
+  thanks: ["Yeah, yeah. Don't get mushy on me."],
+  who: ["I'm Billy. I run this diner, loud."],
+  hello: ["Hey! Look what the cat dragged in."],
+  story: ["Stories? I got a million. My lawyer says zero."],
+  other: ["That so? Keep talkin', I'm wipin' the counter.", "Huh. New York's heard worse, but not much."],
+};
+
 export const ALLERGY = {
   vouch: "I can't vouch for that one. Name me a dish I know.",
   vouchOffer: "I can't vouch for that one. I got PLATE for you instead.",

@@ -14,7 +14,7 @@ import { amountOf, helping, listed } from "./lib/measures";
 import { asksLeft, biteNow, owed, progress, standing } from "./lib/progress";
 import { isEating, ownLines, portioned, tally } from "./lib/tally";
 import {
-  LINES, VARIANTS, ateTonight, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, onYourList, stumped, onlyPortion, parseAnswer, pick, plainPlate, saidAlone, prompt, quantity, roundFood, tokens, urgent, dinnerTalk, vague, voiceLine, words, eatenAgain, offAPlate, namesAllergen, vetSay, asksOfFood,
+  LINES, VARIANTS, ateTonight, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, onYourList, stumped, onlyPortion, parseAnswer, pick, plainPlate, saidAlone, prompt, quantity, roundFood, tokens, urgent, dinnerTalk, vague, voiceLine, words, eatenAgain, offAPlate, namesAllergen, vetSay, asksOfFood, aboutFood, ordinaryLine,
   type Answer, type Rule,
 } from "./lib/billy";
 import { ALLERGY, SPOKEN_ROOM, TAMPA, asksAboutChest, bodyAche, dropBanned, dropCheckup, dropQuiz, factFor, isLow, leaks, namedFood, noNumbers, plainFood, soften, ORDERS, QUIPS, jokeOf, quipKind } from "./lib/character";
@@ -1111,7 +1111,8 @@ export function createApp(options: Options = {}) {
     // An eat, a fix and a dinner get code's own words there, whatever he wrote.
     if (answer.model && careful) {
       const kept = answer.act === "chat" ? vetSay(say, heard, visit) : null;
-      say = kept ?? (answer.act !== "dinner" && asksOfFood(heard) ? ALLERGY.ask : answer.act === "chat" ? pick(VARIANTS.chat, visit) : LINES.gotIt);
+      say = kept ?? (answer.act !== "dinner" && asksOfFood(heard, visit.profile) ? ALLERGY.ask : answer.act !== "chat" ? LINES.gotIt
+        : aboutFood(heard, visit.profile) ? pick(VARIANTS.chat, visit) : ordinaryLine(heard, visit));
     }
     // A chat that was nothing but an order wrote nothing: it must not claim it did.
     say = dropBanned(noNumbers(say)) || (answer.act === "chat" ? pick(VARIANTS.chat, visit) : LINES.gotIt);
@@ -1208,7 +1209,8 @@ export function createApp(options: Options = {}) {
       }
     }
     // Asked about the plate on the rail, and he named the allergen: it comes off.
-    if (answer.act === "chat" && visit.dinner && !dinnerServed(visit) && sawIn(brain, visit.dinner.plate, visit.profile)) {
+    const onRail = aboutFood(heard, visit.profile) || /\b(dinner|supper|ticket|rail|plate|cooking|eating|menu)\b/i.test(heard);
+    if (answer.act === "chat" && onRail && visit.dinner && !dinnerServed(visit) && sawIn(brain, visit.dinner.plate, visit.profile)) {
       visit.dinner = null;
       return { say: ALLERGY.saw, mood: "worried" };
     }
