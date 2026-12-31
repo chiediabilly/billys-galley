@@ -2,6 +2,7 @@
 // what the day is short of, and the recipe as it is shown. No figure here is ever said or shown.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { plainOnly, realAllergy, unreadable } from "./allergens";
 import { balance, type Nutrient } from "./balance";
 import { brokenRule, words, type Rule } from "./billy";
 import { openFoods, type Foods } from "./foods";
@@ -61,8 +62,10 @@ export function recipeRule(recipe: Recipe, profile: Profile | null): Rule | null
 }
 
 // ---- the one gate: whether a plate may appear at this table, anywhere ----
-// «within» is the ingredient that breaks the rule. No recipe at all is not a broken rule.
-export type Verdict = { rule: Rule | null; within: string | null };
+// «within» is the ingredient that breaks the rule. «unsure»: there is an allergy at the table and nobody can say
+// what is in this plate, for it has no recipe of ours and is not plain food. Either one keeps it off.
+export type Verdict = { rule: Rule | null; within: string | null; unsure?: true };
+export const barred = (v: Verdict) => !!v.rule || !!v.unsure;
 const inIt = (recipe: Recipe, profile: Profile) => {
   const bad = recipe.ingredients.find((i) => textRule(carried(i), profile));
   return bad ? plain(bad) : null;
@@ -72,10 +75,9 @@ function judgeRecipes(plate: string, list: Recipe[], profile: Profile | null): V
   if (!profile) return { rule: null, within: null };
   const named = brokenRule(plate, profile);
   const broken = list.length && list.every((r) => recipeRule(r, profile)) ? list[0]! : null;
-  return {
-    rule: named ?? (broken ? recipeRule(broken, profile) : null),
-    within: broken ? inIt(broken, profile) : null,
-  };
+  const rule = named ?? (broken ? recipeRule(broken, profile) : null);
+  const unsure = !rule && (unreadable(plate) || (!list.length && !plainOnly(plate))) && profile.allergies.some(realAllergy);
+  return { rule, within: broken ? inIt(broken, profile) : null, ...(unsure ? { unsure: true as const } : {}) };
 }
 
 export const judge = (plate: string, profile: Profile | null) => judgeRecipes(plate, BY_NAME.get(key(plate)) ?? [], profile);
@@ -84,7 +86,7 @@ export const judge = (plate: string, profile: Profile | null) => judgeRecipes(pl
 export function judgeDinner(dinner: Dinner, profile: Profile | null): Verdict {
   const own = dinner.recipe ? recipeNamed(dinner.recipe) : null;
   const named = judge(dinner.plate, profile);
-  return named.rule || !own ? named : judgeRecipes(dinner.plate, [own], profile);
+  return barred(named) || !own ? named : judgeRecipes(dinner.plate, [own], profile);
 }
 
 // ---- figures per plate, from the table ----

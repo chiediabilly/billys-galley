@@ -98,8 +98,8 @@ describe("at the fridge", () => {
   test("four things and things left off: no amount is cut off the end", async () => {
     const t = table("14:10", { allergies: ["dairy"] });
     await t.sit();
-    const out = await box(t, "leftover chicken, roast potatoes, cherry tomatoes, whole wheat crackers, cheddar cheese, strawberry yogurt");
-    for (const f of ["chicken", "potatoes", "tomatoes", "crackers"]) expect(out.say).toMatch(new RegExp(`(\\d+|fist|palm)[^,.]*${f.slice(0, 6)}`, "i"));
+    const out = await box(t, "grilled chicken, roast potatoes, cherry tomatoes, green beans, cheddar cheese, strawberry yogurt");
+    for (const f of ["chicken", "potatoes", "tomatoes", "beans"]) expect(out.say).toMatch(new RegExp(`(\\d+|fist|palm)[^,.]*${f.slice(0, 6)}`, "i"));
     expect(out.say).toContain("Left off");
     expect(out.say.slice(out.say.indexOf(".", out.say.indexOf("Left off")))).not.toMatch(/cheddar|yogurt/);
   });

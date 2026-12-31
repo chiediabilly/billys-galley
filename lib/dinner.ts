@@ -3,7 +3,7 @@ import { VARIANTS, byNameOnly, isSafe, labelled, onlyPortion, pick, quantity, st
 import type { Foods } from "./foods";
 import { looksFood } from "./fridge";
 import { hadLunch } from "./nudge";
-import { balance, figures, greenPlate, hasRecipe, judge, judgeDinner, matchRecipe, RECIPES, score, whyFor, type Recipe } from "./recipes";
+import { balance, barred, figures, greenPlate, hasRecipe, judge, judgeDinner, matchRecipe, RECIPES, score, whyFor, type Recipe } from "./recipes";
 import { plateful } from "./measures";
 import { LEAN_NOTE, TONIGHT, goalOf, selfName, slowing } from "./goals";
 import { covered, dinnerServed, easing } from "./bites";
@@ -93,12 +93,13 @@ export function platesFor(visit: Visit): string[] {
   return fine.length ? fine : STAND_INS.filter((p) => fits(p, visit));
 }
 
-// A plate he may name on his own: fine by its name, and by every ingredient when there is a recipe for it.
-const fits = (plate: string, visit: Visit) => !judge(plate, visit.profile).rule;
+// A plate he may name on his own: fine by its name, by every ingredient when there is a recipe for it, and at an
+// allergy table only one he can vouch for.
+const fits = (plate: string, visit: Visit) => !barred(judge(plate, visit.profile));
 
 // A ticket picked before a rule changed comes off the rail.
 export function vet(visit: Visit) {
-  if (visit.dinner && (unknownAllergies(visit.profile).length || judgeDinner(visit.dinner, visit.profile).rule)) visit.dinner = null;
+  if (visit.dinner && (unknownAllergies(visit.profile).length || barred(judgeDinner(visit.dinner, visit.profile)))) visit.dinner = null;
 }
 
 // What they like, else every recipe, else the stand-ins.
