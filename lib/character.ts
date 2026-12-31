@@ -435,4 +435,5 @@ export const ALLERGY = {
   saw: "Somethin' on your list may be in there. It's off the ticket.",
   changed: "The table changed while I was cookin'. Say it again.",
   ask: "I don't make that call. Read the label, ask the cook.",
+  listed: "Not goin' on the ticket. Name me another.",
 };

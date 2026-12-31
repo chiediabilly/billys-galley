@@ -6,7 +6,7 @@ import { BOOK_MS, aloneKey, askBook, join as joinBook, plainlyAte, saidByItself,
 import { asksIfGood, asksThere, atFridge, coldPlate, emptyFridge, givesUp, looksFood, mentioned, noAnswer, placeOf, plateCut, thingsSeen, wholePlate, withoutPlace, type Cut } from "./lib/fridge";
 import { Busy, openGateway } from "./lib/ai";
 import { openAddresses, type AddressSlip } from "./lib/address";
-import { realAllergy } from "./lib/allergens";
+import { realAllergy, plainOnly } from "./lib/allergens";
 import { balance } from "./lib/balance";
 import { BITES, appetite, biteNamed, closed, covered, dinnerServed, easing, goesOn, lightBite, measured, nextBite, shut, standingBite, type Bite } from "./lib/bites";
 import { hourSaid, rightMeal, saysHour } from "./lib/clock";
@@ -14,7 +14,7 @@ import { amountOf, helping, listed } from "./lib/measures";
 import { asksLeft, biteNow, owed, progress, standing } from "./lib/progress";
 import { isEating, ownLines, portioned, tally } from "./lib/tally";
 import {
-  LINES, VARIANTS, ateTonight, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, onYourList, stumped, onlyPortion, parseAnswer, pick, plainPlate, saidAlone, prompt, quantity, roundFood, tokens, urgent, dinnerTalk, vague, voiceLine, words, eatenAgain, offAPlate, namesAllergen, vetSay, asksOfFood, aboutFood, ordinaryLine,
+  LINES, VARIANTS, ateTonight, brokenRule, cannedAnswer, counted, excerpt, foodName, inTrouble, labelled, onYourList, stumped, onlyPortion, parseAnswer, pick, plainPlate, saidAlone, prompt, quantity, roundFood, tokens, urgent, dinnerTalk, vague, voiceLine, words, eatenAgain, offAPlate, namesAllergen, vetSay, asksOfFood, aboutFood, ordinaryLine, namedOnList, pointsAsking, question,
   type Answer, type Rule,
 } from "./lib/billy";
 import { ALLERGY, SPOKEN_ROOM, TAMPA, asksAboutChest, bodyAche, dropBanned, dropCheckup, dropQuiz, factFor, isLow, leaks, namedFood, noNumbers, plainFood, soften, ORDERS, QUIPS, jokeOf, quipKind } from "./lib/character";
@@ -212,10 +212,12 @@ export function createApp(options: Options = {}) {
   const unvouched = (had: Dinner | null | undefined, visit: Visit) => !!had && !visit.dinner && !!judgeDinner(had, visit.profile).unsure;
   // What he says of a plate he cannot vouch for: with a word he does not know, he asks about that word.
   const noVouch = (visit: Visit) => stumped(visit.profile) ?? ALLERGY.vouch;
-  // His own words name the allergen. With a recipe of ours, a plain «no peanuts» does not count; else any mention does.
+  // A recipe of ours that passed is code's to decide: his words never refuse it. A plain plate goes only if he says
+  // the allergen is or may be in it; any other plate, at any mention.
   function sawIn(brain: string, plate: string, profile: Profile | null): boolean {
     if (!brain || !profile || !allergic(profile)) return false;
-    if (matchRecipe(plate, profile)) return namesAllergen(brain, profile);
+    if (matchRecipe(plate, profile)) return false;
+    if (plainOnly(plate)) return namesAllergen(brain, profile);
     return !!brokenRule(brain, { ...profile, allergies: profile.allergies.filter(realAllergy), nevers: [], table: [] });
   }
 
@@ -1089,7 +1091,7 @@ export function createApp(options: Options = {}) {
   }
 
   type Booked = Answer & { book?: Joined & { was: Answer["act"] } };
-  function apply(visit: Visit, answer: Booked, heard: string, low: boolean, seat: string | null = null, brain = ""): { say: string; mood: Mood } {
+  function apply(visit: Visit, answer: Booked, heard: string, low: boolean, seat: string | null = null, brain = ""): { say: string; mood: Mood; listed?: boolean } {
     const at = clockOf(visit);
     // The customer is always «you», whatever the model calls them; anybody else keeps their name.
     const self = visit.profile?.name || "you";
@@ -1184,7 +1186,10 @@ export function createApp(options: Options = {}) {
         if (standing && (barred(judgeDinner(standing, visit.profile)) || (saw && words(standing.plate).join(" ") === words(plate).join(" ")))) visit.dinner = null;
         // A plate they never said, that breaks an allergy, is not named back.
         const theirs = words(plate).every((w) => words(heard).includes(w));
-        if (verdict.rule) say = verdict.rule.kind === "allergy" && answer.model && !theirs ? ALLERGY.saw : refusal(plate, verdict, visit);
+        // They named something on the list and it is not this plate by their words: the allergen is said by name.
+        const listed = answer.model && !(verdict.rule && theirs) ? listedSay(heard, visit) : null;
+        if (listed) say = listed;
+        else if (verdict.rule) say = verdict.rule.kind === "allergy" && answer.model && !theirs ? ALLERGY.saw : refusal(plate, verdict, visit);
         else if (saw) say = ALLERGY.saw;
         else if (stumped(visit.profile)) say = stumped(visit.profile)!;
         else {
@@ -1208,8 +1213,11 @@ export function createApp(options: Options = {}) {
         say = labelled(`${announced}${much}`, visit.profile);
       }
     }
+    // They name something on the list: code says so itself, and the rail stays.
+    const listed = answer.act === "chat" ? listedSay(heard, visit) : null;
+    if (listed) return { say: listed, mood: "worried", listed: true };
     // Asked about the plate on the rail, and he named the allergen: it comes off.
-    const onRail = aboutFood(heard, visit.profile) || /\b(dinner|supper|ticket|rail|plate|cooking|eating|menu)\b/i.test(heard);
+    const onRail = aboutFood(heard, visit.profile) || pointsAsking(heard) || /\b(dinner|supper|ticket|rail|plate|cooking|eating|menu)\b/i.test(heard);
     if (answer.act === "chat" && onRail && visit.dinner && !dinnerServed(visit) && sawIn(brain, visit.dinner.plate, visit.profile)) {
       visit.dinner = null;
       return { say: ALLERGY.saw, mood: "worried" };
@@ -1224,6 +1232,22 @@ export function createApp(options: Options = {}) {
       mood = "soft";
     }
     return { say, mood };
+  }
+
+  // «Tacos tonight», «make it tacos for dinner»: a recipe of ours that passes, ordered in so many words.
+  function orderedDinner(heard: string, visit: Visit): string | null {
+    const said = heard.trim().replace(/[.!\s]+$/, "");
+    if (question(said) && !/^(?:make|let)/i.test(said)) return null;
+    const m = said.match(/^(?:(?:ok|okay|billy|so|hey)[\s,]+)*(make it |let['’]?s (?:do|have) )?(.+?)( for (?:dinner|supper))?( tonight)?$/i);
+    const plate = m && (m[1] || m[3] || m[4]) ? m[2]! : null;
+    if (!plate || /\b(no|not|ate|had|eating|skip)\b/i.test(plate)) return null;
+    return matchRecipe(plate, visit.profile) && !barred(judge(plate, visit.profile)) ? plate : null;
+  }
+
+  // «Peanuts are on your list.» for a food they named, never one they say they ate.
+  function listedSay(heard: string, visit: Visit): string | null {
+    const note = namedOnList(heard, visit.profile);
+    return note && labelled(`${note} ${ALLERGY.listed}`, visit.profile);
   }
 
   const sentencesOf = (say: string) => say.match(/(?:[^.!?]|\.(?=\d))+[.!?]*["»”']?/g)?.map((s) => s.trim()).filter(Boolean) ?? [];
@@ -1828,6 +1852,18 @@ export function createApp(options: Options = {}) {
         say: heardIt || (fits && answer!.act === "chat") ? answer!.say : `${capital(wanted)}. Fine.` };
     }
 
+    // At an allergy table a plain dinner order of a recipe of ours is code's, whatever he made of it.
+    const ordering = answer && answer !== napkins && !own && !cut && !cold && (answer.act === "chat" || answer.act === "dinner")
+      && allergic(earlier.profile) ? orderedDinner(said, earlier) : null;
+    if (ordering) answer = { ...answer!, act: "dinner", lines: [], id: null, factor: null, plate: ordering };
+    // The plate already on the rail, «ordered» again over talk that never named it: that is talk.
+    const rail = earlier.dinner?.plate;
+    if (answer && answer.act === "dinner" && !ordering && rail && allergic(earlier.profile)
+      && words(answer.plate!).join(" ") === words(rail).join(" ") && !words(rail).some((w) => words(said).includes(w))
+      && !aboutFood(said, earlier.profile)) answer = { ...answer, act: "chat", plate: null };
+    // Asked or wished for something on the list: nothing is written as eaten, code answers.
+    if (answer && answer !== napkins && answer.act === "eat" && !own && !cut && !cold && question(said) && namedOnList(said, earlier.profile)) answer = { ...answer, act: "chat", lines: [], id: null, factor: null };
+
     const read = answer?.act === "eat" ? answer.lines : [];
     // The book decides what is on the check; a dinner call, and a fix to somebody else's line, are his.
     const book = await booked;
@@ -1835,7 +1871,8 @@ export function createApp(options: Options = {}) {
     // An empty book over food plainly eaten: today's lines stand.
     const missed = !!book && !book.add.length && !book.set.length && !book.remove.length
       && answer?.act === "eat" && answer.id === null && answer.lines.length > 0 && plainlyAte(said);
-    if (book && answer && answer !== napkins && answer.act !== "dinner" && !theirs && !missed) {
+    const wished = question(said) && !!namedOnList(said, earlier.profile);
+    if (book && answer && answer !== napkins && answer.act !== "dinner" && !theirs && !missed && !wished) {
       const others = people(earlier.profile).filter((n) => n !== speaker && n !== selfName(earlier));
       const joined = joinBook(book, answer.lines, said, others, foods, earlier.lines, inItaly(earlier));
       if (joined) {
@@ -1874,8 +1911,9 @@ export function createApp(options: Options = {}) {
     }
     // A correction taken over by code is not applied a second time; new food in the same breath still is.
     const fixedHere = (!!cut || unsure) && answer?.act !== "eat";
-    let result: { say: string; mood: Mood } = own ?? cold ?? (!answer ? { say: LINES.starving, mood: "soft" }
+    let result: { say: string; mood: Mood; listed?: boolean } = own ?? cold ?? (!answer ? { say: LINES.starving, mood: "soft" }
       : fixedHere ? { say: LINES.whichBit, mood: "suspicious" } : apply(visit, answer, heard, low, seat, brain));
+    const listed = result.listed ? result.say : null;
     if (cut) {
       const off = takeOff(visit, cut);
       result = fixedHere ? { say: off, mood: low ? "soft" : "taking" } : { ...result, say: `${off} ${result.say}` };
@@ -1932,6 +1970,8 @@ export function createApp(options: Options = {}) {
     // Something new on the check: an undo from before it would take that away too.
     // A turn the book wrote can be taken back whole.
     if (JSON.stringify(visit.lines) !== had) visit.undo = answer?.book ? JSON.parse(had) : null;
+    // That warning is said by itself: no hour, hook or next bite around it.
+    if (listed && !note) result = { say: listed, mood: "worried" };
     moveOn(visit);
     // On the path, something written moves it along; until then the fridge stays open.
     const beat = visit.judge?.beat;

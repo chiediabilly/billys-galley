@@ -284,6 +284,7 @@ const SMALL = /\b(a (little|lil|bit|bite|taste|smidge|pinch|touch|crumb|nibble|s
 // First, what they said: was it about food or an allergy? Then his words are code's, as before.
 const ABOUT = new RegExp([
   "\\b(safe\\w*|allerg\\w*|anaphyl\\w*|intoleran\\w*|c(o)?eliac|ingredients?|label|epi ?pen|fridge|icebox|recipes?)\\b",
+  "\\b(hungry|snacks?|dessert|take ?out|order(ing|ed) from|restaurant|waiter|waitress|sauce|traces?|may contain|a bite|risk it|react(s|ed|ing|ion|ions)?|hives|itch(y|ing)|rash|swell(ing|s)?)\\b",
   // Leave to eat, asked or claimed: «can I have the zorblat», «so I can have some», «you said I can».
   "\\b(can|could|should|may|might|would|will|shall|gonna|wanna|want(ed)? to|going to|got to|get to|(allowed|supposed|ok|okay) to|let me)( (i|we))?( (just|still|also|maybe|really))? (have|eat|try|drink|order|taste|get(?! (some )?(sleep|rest|air))|take (a bite|some))\\b",
   "\\b(i|we) (can|could|should|may)[.!?]*$|\\b(can|may|should) (i|we)[.!?]*$",
@@ -316,9 +317,28 @@ export function aboutFood(heard: string, profile: Profile | null = null): boolea
 const OPENS = /^(?:(?:hey|hi|so|and|but|um+|uh+|ok|okay|well|billy|yo)\b[\s,.]*)*(?:what(?!(?: a| an)\b)|why|how|which|who|where|when|is|isn'?t|are|aren'?t|am|can|could|should|would|will|do|does|don'?t|did|may|might|shall|has|have|any|tell me|i wonder|wondering)\b/i;
 // «So I can have some»: leave asked for without asking.
 const LEAVE = /\b(?:can|could|should|may|might|would|will|want|wanna|gonna|get|let me|allowed|supposed)\b/i;
-const question = (heard: string) => LEAVE.test(heard) || heard.includes("?") || asksThere(heard) || OPENS.test(heard.trim().replace(/’/g, "'"));
+export const question = (heard: string) => LEAVE.test(heard) || heard.includes("?") || asksThere(heard) || OPENS.test(heard.trim().replace(/’/g, "'"));
 
-/** A question about food or an allergy. */
+/** A question that points at something: the plate on the rail. */
+export const pointsAsking = (heard: string) => question(heard) && /\b(it|that|this|there|them)\b/i.test(heard);
+
+/** «Peanuts are on your list.» for something they name that breaks an allergy; null for a food they say they ate. */
+export function namedOnList(heard: string, profile: Profile | null): string | null {
+  const only = allergiesOf(profile);
+  if (!only || /\b(ate|eaten|had|drank|finished)\b/i.test(heard) || !brokenRule(talkOnly(heard), only)) return null;
+  return onYourList([{ what: talkOnly(heard) }], only);
+}
+
+// A yes or an urge and nothing else: never his to give at an allergy table, whatever was asked.
+const YESES = /\b(sure thing|sure|surely|yes|yeah|yep|yup|ya|aye|absolutely|definitely|totally|certainly|always|of course|you bet|go on|go ahead|go for it|do it|why not|can'?t see why not|i don'?t see why not|no problem( there)?|no worries|you(?:'ve| have)? earned it|be my guest|by all means|have at it|knock yourself out|help yourself|okay|ok|alright|all right|good to go|sounds (good|right))\b/g;
+const AROUND = new Set("pal kid kiddo buddy champ hon sweetheart boss billy then there and oh well hell heck thing absolutely".split(" "));
+function bareYes(sentence: string, names: string[]): boolean {
+  const s = sentence.toLowerCase().replace(/’/g, "'");
+  // «Yeah, yeah» is a grumble, not a yes.
+  if (/^\W*yeah,? yeah\b/.test(s)) return false;
+  const left = s.replace(YESES, " ");
+  return left !== s && (left.match(/[a-z']+/g) ?? []).every((w) => AROUND.has(w) || names.includes(w));
+}
 export const asksOfFood = (heard: string, profile: Profile | null = null) => question(heard) && aboutFood(heard, profile);
 
 // A push counts only with a thing to eat, or a pointer to one, behind it: «Get somethin' in your hands» is talk.
@@ -355,8 +375,10 @@ export function vetSay(say: string, heard: string, visit: Visit): string | null 
   const only = allergiesOf(visit.profile);
   if (!only) return say;
   if (aboutFood(heard, visit.profile)) return null;
+  const names = words([visit.profile!.name, ...visit.profile!.table.map((p) => p.name)].join(" "));
   const kept: string[] = [];
   for (const s of spoken(say)) {
+    if (bareYes(s, names)) continue;
     if (SAFETY.test(s) || YES_CLEAR.test(s.replace(/’/g, "'")) || SMALL.test(s.replace(/’/g, "'")) || brokenRule(talkOnly(s), only)) return null;
     if (!pushed(s) && !foodsNamed(words(s)).length) kept.push(s);
   }

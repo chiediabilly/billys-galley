@@ -111,3 +111,62 @@ test("talk that asks nothing about the plate leaves the ticket on the rail", asy
   await v.say("what's in it?");
   expect(k.app.peek(v.id())!.dinner).toBeNull();
 });
+
+// The repair: a recipe plate is code's to decide, a listed food is named, a bare yes is never his.
+async function table(...says: [string, string, string?][]) {
+  const g = gateway({ chat: says.map(([act, say, plate]) => JSON.stringify({ act, lines: [], mood: "taking", say, ...(plate ? { plate } : {}) })) });
+  const k = kitchen({ env: g.env, fetch: g.fake });
+  const v = visitor(k.app);
+  await v.post("/api/profile", { profile: { ...profile(["peanuts"]), tz: undefined } });
+  return { talk: async (heard: string) => (await v.say(heard)).body.say as string, plate: () => k.app.peek(v.id())!.dinner?.plate };
+}
+
+test("his words about peanuts never refuse the tacos", async () => {
+  for (const say of ["Fine. Peanuts, you tell me now.", "Peanuts stay off the plate."]) {
+    const t = await table(["dinner", say, "tacos"], ["dinner", say, "tacos"]);
+    await t.talk("tacos tonight");
+    expect(t.plate()?.toLowerCase()).toBe("tacos");
+  }
+});
+
+test("kung pao and snickers are refused with peanuts named, and the tacos stay", async () => {
+  for (const heard of ["Is kung pao safe for me?", "Can I have a snickers?", "I want kung pao chicken", "Kung pao chicken for dinner tonight"]) {
+    for (const say of ["Kung pao's got peanuts in it, and you're allergic, so that's off.", "Fascinatin'. Does it come with fries?"]) {
+      const t = await table(["dinner", "Done.", "tacos"], ["chat", say]);
+      await t.talk("make it tacos for dinner");
+      const out = await t.talk(heard);
+      expect([heard, /peanut/i.test(out), out.includes(ALLERGY.saw), t.plate()?.toLowerCase()]).toEqual([heard, true, false, "tacos"]);
+    }
+  }
+});
+
+test("a bare yes or urge is dropped, the rest stays", () => {
+  for (const yes of ["Sure thing, pal.", "Always.", "Go on, you earned it.", "Yeah, absolutely.", "Do it.", "Of course.", "Can't see why not.", "No problem there."]) {
+    expect([yes, vetSay(`Rough one, Jo. ${yes}`, "I am so tired today", visit)]).toEqual([yes, "Rough one, Jo."]);
+    expect([yes, vetSay(yes, "you sure?", visit)]).toEqual([yes, null]);
+  }
+});
+
+test("hunger, takeout and reactions are food talk", () => {
+  for (const h of ["hungry", "snack time", "dessert?", "ordering takeout tonight", "we ordered from the chinese place", "waiter says it's clean", "it says may contain traces", "i'm gonna risk it", "will i react", "i got hives"]) expect([h, aboutFood(h, visit.profile)]).toEqual([h, true]);
+});
+
+test("tacos ordered in so many words go on, even when he only chats about peanuts", async () => {
+  for (const heard of ["tacos tonight", "make it tacos for dinner"]) {
+    const t = await table(["chat", "Peanuts stay off the plate."], ["chat", "Peanuts stay off the plate."]);
+    await t.talk(heard);
+    expect(t.plate()?.toLowerCase()).toBe("tacos");
+  }
+});
+
+test("a snickers asked for is not written as eaten", async () => {
+  const t = await table(["eat", "Ok."], ["eat", "Ok."]);
+  expect(await t.talk("Can I have a snickers?")).toContain(ALLERGY.listed);
+});
+
+test("the plate already on the rail, ordered again over ordinary talk, is talk", async () => {
+  const t = await table(["dinner", "Done.", "tacos"], ["dinner", "Forgot lunch, huh.", "tacos"]);
+  await t.talk("make it tacos for dinner");
+  expect(await t.talk("I forgot lunch")).toContain("Forgot lunch");
+  expect(t.plate()?.toLowerCase()).toBe("tacos");
+});

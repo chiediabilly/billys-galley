@@ -78,7 +78,8 @@ describe("at an allergy table his brain's words about food never come out", () =
     for (const q of ["is pad thai ok for me?", "can i have the zorblat", "what about this one?"]) {
       const k = open(brain("chat", "Go on."), ["peanuts"]);
       await k.seated;
-      expect((await k.say(q)).body.say).toContain(ALLERGY.ask);
+      // A listed food named (pad thai) is said by code, by the allergen's name.
+      expect((await k.say(q)).body.say).toContain(q.includes("pad thai") ? ALLERGY.listed : ALLERGY.ask);
     }
   });
 

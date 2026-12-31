@@ -148,7 +148,7 @@ describe("the brain's words", () => {
 });
 
 test("the fixed lines never say a food is safe", () => {
-  expect(Object.keys(ALLERGY).sort()).toEqual(["ask", "changed", "saw", "vouch", "vouchOffer"]);
+  expect(Object.keys(ALLERGY).sort()).toEqual(["ask", "changed", "listed", "saw", "vouch", "vouchOffer"]);
   expect(ALLERGY.vouchOffer).toContain("PLATE");
   for (const line of Object.values(ALLERGY)) expect(line).not.toMatch(/\bsafe\b|\bfine\b|\bfree\b|\bwithout\b/i);
 });
