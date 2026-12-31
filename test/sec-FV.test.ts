@@ -1,6 +1,6 @@
 // With an allergy at the table his brain does not talk about food: what may pass is named, the rest is code's.
 import { describe, expect, test } from "bun:test";
-import { asksOfFood, brokenRule, vetSay } from "../lib/billy";
+import { asksOfFood, brokenRule, onYourList, vetSay } from "../lib/billy";
 import { ALLERGY } from "../lib/character";
 import { barred, judge } from "../lib/recipes";
 import { blankVisit, type Profile } from "../lib/store";
@@ -145,4 +145,17 @@ const NAMES: [string, string][] = [
 ];
 test("names that were still missing are known", () => {
   expect(NAMES.filter(([a, d]) => !brokenRule(d, profile([a])))).toEqual([]);
+});
+
+describe("leave asked for without asking", () => {
+  const visit = { profile: { name: "T", table: [{ name: "T", kind: "me", nevers: [] }], plates: [], allergies: ["eggs"], nevers: [], loud: "loud", checkAfterHours: 4, dinnerAt: "16:00", tz: "UTC" }, lines: [], said: [] } as any;
+  test("no bare yes from his brain", () => {
+    for (const heard of ["so i can have some", "i should get some", "then i could have more", "you said i can", "so i had some", "good then", "ok"])
+      for (const say of ["Always, pal.", "Very much so.", "All of it.", "So much.", "Really, buddy."]) expect([heard, say, vetSay(say, heard, visit)]).toEqual([heard, say, null]);
+    expect(asksOfFood("so i can have some")).toBe(true);
+  });
+  test("egg rolls hold egg, and the last names found", () => {
+    for (const [allergy, dish] of [["eggs", "eggrolls"], ["eggs", "egg rolls"], ["peanuts", "sichuan cold noodles"], ["peanuts", "cacahuete"], ["nuts", "baklawa"], ["nuts", "gubana"], ["milk", "creamed spinach"], ["milk", "tortelli di zucca"], ["eggs", "sformato"], ["fish", "tonkatsu sauce"], ["sesame", "chinese cold noodles"]])
+      expect([dish, !!onYourList([{ what: dish! }], { ...visit.profile, allergies: [allergy] })]).toEqual([dish, true]);
+  });
 });

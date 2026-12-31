@@ -286,8 +286,8 @@ const SMALL = /\b(a (little|lil|bit|bite|taste|smidge|pinch|touch|crumb|nibble|s
 const list = (s: string) => new Set(s.split(" "));
 const TALK = list(
   "a an the my your his her their our me we you he she they them him us i i'm i've you're you've we're they're "
-  + "and but so or of for with at in to from about after before over under through than then too also just only really very "
-  + "finally always never again still already all every some more most much many such not no "
+  + "and but so or of for with at in to from about after before over under through than then too also just only "
+  + "finally never again still already every most many such not no "
   + "is are was were am be been being ain't isn't wasn't aren't weren't don't didn't doesn't can't couldn't "
   + "yelled called talked worked drove walked moved painted cleaned played watched sang laughed cried missed won lost "
   + "started ended finished left came went rained snowed waited quit hired forgot yells calls talks works rains snows "
@@ -303,7 +303,7 @@ const TALK = list(
   + "oh boy man wow huh hey hi hello yo pal buddy kiddo chief billy ugh oof eh ha haha well yikes what how who",
 );
 // What they may say besides: never his to say, where each could pass for a yes.
-const HEARD = list("good nice great bad fine okay ok had have has got get getting going gone done back pretty kinda kind of like love loved hate hated feel feeling feels think thought know said says told will would gonna wanna not now here there out up down off on if because when while where why did do does can could should");
+const HEARD = list("good nice great bad fine okay ok had have has got going gone done back pretty kinda kind of loved hated feel feeling feels think thought know said says told not now here there out up down off on if because when while where why did do does");
 const chatWords = (s: string) => fold(s.replace(/’/g, "'")).match(/[a-z']+/g) ?? [];
 function onlyTalk(text: string, more?: Set<string>): boolean {
   // Another alphabet, a digit or a sign is not small talk.
@@ -312,7 +312,9 @@ function onlyTalk(text: string, more?: Set<string>): boolean {
 }
 // A question by its mark or by how it opens: a transcript may carry no mark.
 const OPENS = /^(?:(?:hey|hi|so|and|but|um+|uh+|ok|okay|well|billy|yo)\b[\s,.]*)*(?:what(?!(?: a| an)\b)|why|how|which|who|where|when|is|isn'?t|are|aren'?t|am|can|could|should|would|will|do|does|don'?t|did|may|might|shall|has|have|any|tell me|i wonder|wondering)\b/i;
-const question = (heard: string) => heard.includes("?") || asksThere(heard) || OPENS.test(heard.trim().replace(/’/g, "'"));
+// «So I can have some»: leave asked for without asking.
+const LEAVE = /\b(?:can|could|should|may|might|would|will|want|wanna|gonna|get|let me|allowed|supposed)\b/i;
+const question = (heard: string) => LEAVE.test(heard) || heard.includes("?") || asksThere(heard) || OPENS.test(heard.trim().replace(/’/g, "'"));
 
 /** A question that is not plainly small talk is taken to be about food or an allergy. */
 export const asksOfFood = (heard: string) => question(heard) && !onlyTalk(heard, HEARD);
