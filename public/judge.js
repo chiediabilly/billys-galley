@@ -51,6 +51,7 @@ export function createTour(app) {
   if (!asked) under(false);
   let on = asked && under();
   let beat = 0;
+  let dead = false; // the demo was asked for and the kitchen never answered
   let waiting = 0; // the picture's and the last card's timers
   let carding = 0;
   const MET_HIM = "gc-toured"; // kept him once: not offered again
@@ -129,9 +130,11 @@ export function createTour(app) {
     beat = 1;
     draw();
     app.show(JUDGE.start);
+    dead = true;
     return app.order(async () => {
       beat = 0;
       const out = await app.post("/api/judge", { do: what });
+      dead = false;
       app.fresh();
       app.apply(out.state, out.mood);
       app.show(out.say, out.speech);
@@ -178,6 +181,7 @@ export function createTour(app) {
   el.skip.addEventListener("click", () => {
     app.unlock();
     hidePicture();
+    if (dead) return void enter("again");
     app.order(async () => {
       const out = await app.post("/api/judge", { do: "skip" });
       app.apply(out.state, out.mood);

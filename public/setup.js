@@ -1,5 +1,6 @@
 // Setup: Billy takes your order in five steps. Somebody who has a table gets the five parts as a list instead.
 // openSetup(el, {profile, onDone(profile), speak(text), onClose(), onWipe() -> true once it is wiped}) -> {close()}
+// onDone saves: false when it did not, else what to run once setup is off the screen.
 // openAllergies(el, {onDone(allergies), onClose(), speak(text)}) -> {close()}
 
 import { allergyLine, noticeButton } from "./sign.js";
@@ -24,6 +25,7 @@ export const GOALS = [
   ["write", "Just write it down", ""],
 ];
 const GOAL_ASK = "What am I here for?";
+const NOT_SAVED = "That didn't save, pal. Hit it again.";
 export const NEVERS = ["mushrooms", "onions", "olives", "spicy food", "pork", "beef", "seafood"];
 const LOUD = [["easy", "Easy"], ["loud", "Loud"], ["newyork", "New York"]];
 
@@ -176,7 +178,7 @@ function readDraft() {
   try { return JSON.parse(sessionStorage.getItem(DRAFT_KEY)); } catch { return null; }
 }
 
-export function openSetup(el, { profile = null, onDone = () => {}, speak = () => {}, onClose = null, onWipe = null, goal = null } = {}) {
+export function openSetup(el, { profile = null, onDone = () => () => {}, speak = () => {}, onClose = null, onWipe = null, goal = null } = {}) {
   loadStyles();
   const d = (!profile && readDraft()) || draftFrom(profile);
   if (goal) d.goal = goal; // what they said out loud shows as chosen
@@ -231,6 +233,7 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
     finish(now);
   };
   const goBack = () => {
+    if (finished) return; // it is on its way to the kitchen
     if (listed) return listing ? saveAndLeave() : openList();
     if (d.step) go(d.step - 1);
     else if (onClose) leave();
@@ -509,18 +512,30 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
     form.remove();
   }
 
-  function finish(result, line) {
+  /** Nothing typed is let go, and nothing closes, until the kitchen has it. */
+  async function finish(result, line) {
     if (finished) return;
     finished = true;
+    const backWas = back.disabled;
+    scroll.inert = back.disabled = skip.disabled = next.disabled = true;
+    const saved = await Promise.resolve(onDone(result)).catch(() => false);
+    if (!saved) {
+      finished = scroll.inert = skip.disabled = next.disabled = false;
+      back.disabled = backWas;
+      react.textContent = NOT_SAVED;
+      mood("worried");
+      say(NOT_SAVED);
+      return;
+    }
     try { sessionStorage.removeItem(DRAFT_KEY); } catch { /* private mode */ }
-    if (!line) { close(); onDone(result); return; }
+    if (!line) { close(); saved(); return; }
     react.textContent = line;
     mood(manner(STEPS - 1, d)[0]);
     billy?.act("serve");
     say(line);
     form.append(h("p", { class: "su-stamp", role: "status" }, "Order in!"));
     form.classList.add("su-leaving");
-    setTimeout(() => { close(); onDone(result); }, 700);
+    setTimeout(() => { close(); saved(); }, 700);
   }
 
   el.append(form);
