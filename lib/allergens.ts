@@ -207,20 +207,22 @@ const KRAPAO = "pad kra pao, pad krapao, pad krapow, pad gaprao, pad kaprao";
 const SEA_SOUP = "sopa de mariscos, sopa de marisco, mariscada, zarzuela de mariscos, caldeirada";
 const LADYFINGERS = "ladyfinger, lady finger, savoiardi, pavesini";
 const LICORICE = "licorice, liquorice, twizzler, red vine";
+const COLD_PLAIN = "chinese cold noodle, sichuan cold noodle, szechuan cold noodle, cold noodle";
 const EGG_ROLLS = "egg roll, eggroll";
+const PEANUT_LAST = `${COLD_NOODLES}, ${COLD_PLAIN}, ${PECEL}, ${EGG_ROLLS}, cacahuete, cacahuate`;
 const LAST: Record<string, string> = {
-  peanut: `${COLD_NOODLES}, ${EGG_ROLLS}`,
-  nut: `${COLD_NOODLES}, ${EGG_ROLLS}, ${MONT_BLANC}, bacio, baci di dama, brutti ma buoni`,
-  sesame: `${COLD_NOODLES}, ${KBBQ}`,
-  soy: `${COLD_NOODLES}, ${KBBQ}, ${KRAPAO}, ${EGG_ROLLS}, gado gado, tonkotsu`,
-  gluten: `${COLD_NOODLES}, ${KBBQ}, ${SACHER}, ${KRAPAO}, ${LADYFINGERS}, ${LICORICE}, ${EGG_ROLLS}, bacio di dama, baci di dama, tonkotsu, currywurst, bloody mary, fritto misto`,
-  dairy: `${SACHER}, ${MONT_BLANC}, bacio, baci di dama, meringata, vichyssoise, potage parmentier`,
-  egg: `${SACHER}, ${MONT_BLANC}, ${LADYFINGERS}, meringa, meringue, meringata, brutti ma buoni, tonkotsu`,
+  peanut: PEANUT_LAST,
+  nut: `${PEANUT_LAST}, tortelli di zucca, ${MONT_BLANC}, bacio, baci di dama, brutti ma buoni, baklawa, baclava, gubana, presnitz`,
+  sesame: `${COLD_NOODLES}, ${COLD_PLAIN}, ${KBBQ}`,
+  soy: `${COLD_NOODLES}, ${COLD_PLAIN}, ${KBBQ}, ${KRAPAO}, ${EGG_ROLLS}, gado gado, tonkotsu`,
+  gluten: `${COLD_NOODLES}, ${COLD_PLAIN}, gubana, presnitz, baklawa, baclava, tortelli di zucca, ${KBBQ}, ${SACHER}, ${KRAPAO}, ${LADYFINGERS}, ${LICORICE}, ${EGG_ROLLS}, bacio di dama, baci di dama, tonkotsu, currywurst, bloody mary, fritto misto`,
+  dairy: `${SACHER}, ${MONT_BLANC}, bacio, baci di dama, meringata, vichyssoise, potage parmentier, creamed spinach, creamed corn, creamed, tortelli di zucca, sformato, gubana, presnitz, baklawa, baclava`,
+  egg: `${SACHER}, ${MONT_BLANC}, ${LADYFINGERS}, meringa, meringue, meringata, brutti ma buoni, tonkotsu, ${EGG_ROLLS}, sformato, tortelli di zucca, gubana, presnitz`,
   crustacean: `${PECEL}, ${SEA_SOUP}, gado gado, fritto misto, ${EGG_ROLLS}`,
   mollusc: `${SEA_SOUP}, ${KRAPAO}, clamato`,
-  fish: `${SEA_SOUP}, ${KRAPAO}, gado gado, fritto misto, bloody mary, michelada, clamato`,
+  fish: `${SEA_SOUP}, tonkatsu sauce, ${KRAPAO}, gado gado, fritto misto, bloody mary, michelada, clamato`,
   celery: `vichyssoise, tonkatsu, currywurst, ${EGG_ROLLS}, sopa de mariscos, sopa de marisco`,
-  mustard: "currywurst",
+  mustard: "currywurst, tortelli di zucca",
   pork: `tonkatsu, tonkotsu, currywurst, ${EGG_ROLLS}`,
   meat: `tonkatsu, tonkotsu, currywurst, ${EGG_ROLLS}, ${KBBQ}`,
   tomato: "bloody mary, currywurst",
