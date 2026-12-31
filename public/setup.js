@@ -236,7 +236,7 @@ export function openSetup(el, { profile = null, onDone = () => {}, speak = () =>
     else if (onClose) leave();
   };
   const back = h("button", { type: "button", class: "su-btn su-back", "aria-label": "Back", onclick: goBack }, "‹");
-  const skip = h("button", { type: "button", class: "su-btn su-skip", onclick: () => (listed && onClose ? leave() : finish(profile || demoProfile())) },
+  const skip = h("button", { type: "button", class: "su-btn su-skip", onclick: () => (listed && onClose ? leave() : finish(profile || buildProfile(d))) },
     profile ? "Never mind" : "Just feed me");
   const rail = h("ol", { class: "su-rail", "aria-hidden": "true" },
     ...Array.from({ length: STEPS }, (_, i) => h("li", { class: "su-stub" }, h("span", {}, String(i + 1)))));

@@ -287,7 +287,7 @@ const list = (s: string) => new Set(s.split(" "));
 const TALK = list(
   "a an the my your his her their our me we you he she they them him us i i'm i've you're you've we're they're "
   + "and but so or of for with at in to from about after before over under through than then too also just only "
-  + "finally never again still already many such not no "
+  + "finally never again still already such not no "
   + "is are was were am be been being ain't isn't wasn't aren't weren't don't didn't doesn't can't couldn't "
   + "yelled called talked worked drove walked moved painted cleaned played watched sang laughed cried missed won lost "
   + "started ended finished left came went rained snowed waited quit hired forgot yells calls talks works rains snows "

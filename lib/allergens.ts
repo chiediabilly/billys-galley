@@ -223,6 +223,7 @@ const LAST: Record<string, string> = {
   fish: `${SEA_SOUP}, tonkatsu sauce, ${KRAPAO}, gado gado, fritto misto, bloody mary, michelada, clamato`,
   celery: `vichyssoise, tonkatsu, currywurst, ${EGG_ROLLS}, sopa de mariscos, sopa de marisco`,
   mustard: "currywurst, tortelli di zucca",
+  sulphite: "tortelli di zucca",
   pork: `tonkatsu, tonkotsu, currywurst, ${EGG_ROLLS}`,
   meat: `tonkatsu, tonkotsu, currywurst, ${EGG_ROLLS}, ${KBBQ}`,
   tomato: "bloody mary, currywurst",

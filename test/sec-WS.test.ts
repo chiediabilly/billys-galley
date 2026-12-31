@@ -54,3 +54,14 @@ describe("the ways through", () => {
     expect(judge.slice(judge.indexOf('el.keep.addEventListener'))).toContain("location.replace(url)");
   });
 });
+
+describe("«Just feed me»", () => {
+  test("their own answers so far, never the made-up family's", async () => {
+    const setup = await read("setup.js");
+    expect(setup).toContain("finish(profile || buildProfile(d))");
+    const { buildProfile } = await import("../public/setup.js");
+    const none = { name: "", me: [], goal: "feed", stools: [], plates: [], allergies: [], extraAllergy: "", nevers: [], extraNever: "", loud: "loud", checkAfterHours: 4, dinnerAt: "16:00" };
+    expect(buildProfile(none)).toMatchObject({ name: "Stranger", allergies: [], nevers: [], table: [{ kind: "me" }] });
+    expect(buildProfile({ ...none, extraAllergy: "eggs" }).allergies).toEqual(["eggs"]);
+  });
+});
